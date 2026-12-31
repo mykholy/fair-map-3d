@@ -7,9 +7,8 @@
   <meta name="description" content="الخريطة التفاعلية ثنائية وثلاثية الأبعاد لمعرض الرياض الدولي للكتاب — بحث فوري في دور النشر والكتب وتوجيه داخلي خطوة بخطوة." />
   <title>الخريطة التفاعلية · معرض الرياض الدولي للكتاب</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='4' width='6' height='24' rx='2' fill='%23d9825b'/%3E%3Crect x='11' y='4' width='6' height='24' rx='2' fill='%2314212e'/%3E%3Crect x='20' y='9' width='10' height='19' rx='2' fill='%230b7a43'/%3E%3C/svg%3E" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" />
+  <!-- Non-blocking progressive enhancement font loading so offline/kiosk boots instantly -->
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'" />
   <link rel="stylesheet" href="./styles.css" />
   <script type="importmap">
   {
@@ -20,8 +19,9 @@
   }
   </script>
 </head>
-<body data-view="3d">
+<body data-view="3d" data-kiosk="0" data-hc="0">
   <a href="#q" class="skip" id="skipLink">انتقل إلى البحث</a>
+  <div id="srAnnouncer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 
   <!-- Map Stage: Dual Renderer (Three.js r170 3D + Custom Inline 2D SVG) -->
   <main id="map" class="map" aria-label="Interactive Exhibition Map">
@@ -34,13 +34,19 @@
       <div class="scale-line"></div>
       <span class="scale-lbl">20 م</span>
     </div>
+
+    <!-- Guided Tour Floating Bar -->
+    <div class="tour-bar glass" id="tourBar" hidden></div>
+
+    <!-- First-Person Walkthrough HUD Bar -->
+    <div class="fp-bar glass" id="fpBar" hidden></div>
   </main>
 
   <!-- Mobile Top Floating Brand Bar (<760px) -->
   <header class="mobile-brand glass" id="mobileBrand">
     <div class="brand-lockup compact">
       <span class="brand-mark" aria-hidden="true">
-        <svg viewBox="0 0 32 32" width="24" height="24"><rect x="2" y="4" width="6" height="24" rx="2" fill="#d9825b"/><rect x="11" y="4" width="6" height="24" rx="2" fill="#14212e"/><rect x="20" y="9" width="10" height="19" rx="2" fill="#0b7a43"/></svg>
+        <svg viewBox="0 0 32 32" width="24" height="24"><rect x="2" y="4" width="6" height="24" rx="2" fill="#d9825b"/><rect x="11" y="4" width="6" height="24" rx="2" fill="currentColor"/><rect x="20" y="9" width="10" height="19" rx="2" fill="#0b7a43"/></svg>
       </span>
       <div>
         <div class="brand-title" id="mobileTitle">معرض الرياض الدولي للكتاب</div>
@@ -50,7 +56,7 @@
     <button type="button" class="pill-btn" id="mobileLangBtn">EN</button>
   </header>
 
-  <!-- Floating Liquid Glass Sidebar (Desktop) / Collapsible Bottom Sheet (Mobile) -->
+  <!-- Floating Sidebar (Desktop) / 3-State Bottom Sheet (Mobile) -->
   <aside id="panel" class="panel glass" role="complementary" aria-label="Map Search & Navigation">
     <button type="button" class="sheet-handle" id="sheetHandle" aria-label="توسيع أو طي القائمة">
       <span></span>
@@ -71,12 +77,17 @@
             <p class="brand-sub" id="brandSub">الخريطة التفاعلية</p>
           </div>
         </div>
-        <button type="button" class="pill-btn" id="langBtn">English</button>
+        <div style="display:flex;gap:6px;align-items:center">
+          <button type="button" class="icon-pill" id="settingsBtn" title="العرض والجودة والوصول" aria-label="العرض والجودة والوصول">
+            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10" cy="10" r="3"/><path d="M10 2v2M10 16v2M2 10h2M16 10h2M4.3 4.3l1.4 1.4M14.3 14.3l1.4 1.4M15.7 4.3l-1.4 1.4M5.7 14.3l-1.4 1.4" stroke-linecap="round"/></svg>
+          </button>
+          <button type="button" class="pill-btn" id="langBtn">English</button>
+        </div>
       </div>
 
       <!-- Search Input -->
       <div class="search-box">
-        <svg class="search-ico" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+        <svg class="search-ico" viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2">
           <circle cx="9" cy="9" r="6"/><path d="M13.5 13.5L18 18" stroke-linecap="round"/>
         </svg>
         <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="ابحث عن دار نشر، كتاب، مؤلف، ISBN أو رقم جناح" />
@@ -87,7 +98,7 @@
       <div class="filter-strip" id="filterStrip" role="list" aria-label="تصفية سريعة"></div>
     </div>
 
-    <!-- Dynamic Scrollable Body (Home / Search / Filter / Detail / Route / Visit) -->
+    <!-- Dynamic Scrollable Body -->
     <div class="panel-body" id="panelBody"></div>
 
     <!-- Persistent Panel Footer -->
@@ -104,6 +115,9 @@
 
   <!-- Map Action Toolbar -->
   <div class="controls" role="toolbar" aria-label="Map Controls">
+    <!-- Multi-Floor Switcher (F1 / F2) -->
+    <div class="ctrl-group glass view-switch" id="floorSwitch" role="group" aria-label="Floor Switcher"></div>
+
     <div class="ctrl-group glass zoom-grp">
       <button type="button" class="ctrl-btn" id="zin" title="تكبير" aria-label="تكبير">+</button>
       <button type="button" class="ctrl-btn" id="zout" title="تصغير" aria-label="تصغير">−</button>
@@ -112,8 +126,8 @@
     <div class="ctrl-group glass only3d">
       <button type="button" class="ctrl-btn" id="rotl" title="تدوير لليسار 30°" aria-label="تدوير لليسار">↺</button>
       <button type="button" class="ctrl-btn" id="rotr" title="تدوير لليمين 30°" aria-label="تدوير لليمين">↻</button>
-      <button type="button" class="ctrl-btn" id="topBtn" title="منظور علوي" aria-label="منظور علوي">
-        <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="14" height="14" rx="2"/><circle cx="10" cy="10" r="2.2" fill="currentColor"/></svg>
+      <button type="button" class="ctrl-btn" id="topBtn" title="منظور علوي" aria-label="منظور علوي" aria-pressed="false">
+        <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="14" height="14" rx="2"/><path d="M10 3v14M3 10h14"/></svg>
       </button>
     </div>
 
@@ -127,6 +141,9 @@
       <button type="button" class="ctrl-btn" id="resetBtn" title="عرض المعرض كاملًا" aria-label="عرض المعرض كاملًا">
         <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7V3h4M17 7V3h-4M3 13v4h4M17 13v4h-4" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
+      <button type="button" class="ctrl-btn" id="fsBtn" title="ملء الشاشة" aria-label="ملء الشاشة">
+        <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 8V4h4M16 8V4h-4M4 12v4h4M16 12v4h-4" stroke-linecap="round" stroke-linejoin="round"/><rect x="7.5" y="7.5" width="5" height="5" rx="1"/></svg>
+      </button>
     </div>
 
     <!-- 2D / 3D Segmented Switcher -->
@@ -137,7 +154,7 @@
 
     <!-- Compass (3D Bearing Reset) -->
     <button type="button" class="compass glass only3d" id="compassBtn" title="إعادة التوجيه للشمال" aria-label="إعادة التوجيه للشمال">
-      <span>N</span>
+      <span>▲<br><small>N</small></span>
     </button>
   </div>
 
@@ -156,10 +173,11 @@
     <p class="qr-caption" id="desktopQrCaption">امسح الرمز لفتح الخريطة على هاتفك</p>
   </div>
 
-  <!-- Native Dialogs: Facilities List, Mobile Route QR, Visit QR -->
+  <!-- Native Dialogs: Facilities Directory, Mobile Route QR, Visit QR, Location Share QR -->
   <dialog id="facilitiesDialog" class="modal glass"></dialog>
   <dialog id="routeQrDialog" class="modal modal-sm glass"></dialog>
   <dialog id="visitQrDialog" class="modal modal-sm glass"></dialog>
+  <dialog id="locationQrDialog" class="modal modal-sm glass"></dialog>
 
   <!-- Toast Notification -->
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
