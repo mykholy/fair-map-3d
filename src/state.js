@@ -226,16 +226,16 @@ export class AppState extends EventTarget {
       params.delete('to');
     }
 
+    params.delete('stops');
+    params.delete('back');
     if (this.visitList.length > 0) {
       params.set('visit', this.visitList.join(','));
       params.set('start', this.visitStartId);
       if (this.visitRoundTrip) params.set('round', '1'); else params.delete('round');
     } else {
       params.delete('visit');
-      params.delete('stops');
       params.delete('start');
       params.delete('round');
-      params.delete('back');
     }
 
     const qs = params.toString();

@@ -11,9 +11,18 @@
  */
 import { chromium } from '@playwright/test';
 import { spawn } from 'node:child_process';
-import { writeFileSync, mkdirSync } from 'node:fs';
+import { writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+function resolveExecutablePath() {
+  if (process.env.PLAYWRIGHT_EXECUTABLE_PATH) return process.env.PLAYWRIGHT_EXECUTABLE_PATH;
+  try {
+    const managed = chromium.executablePath();
+    if (managed && existsSync(managed)) return undefined;
+  } catch { /* ignore */ }
+  return existsSync('/usr/bin/google-chrome') ? '/usr/bin/google-chrome' : undefined;
+}
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(__dirname, '..');
@@ -36,8 +45,9 @@ const SCALES = [
 ];
 
 try {
+  const executablePath = resolveExecutablePath();
   const browser = await chromium.launch({
-    executablePath: '/usr/bin/google-chrome',
+    ...(executablePath ? { executablePath } : {}),
     headless: true,
     args: [
       '--no-sandbox',
@@ -159,14 +169,18 @@ try {
       return { avgRenderMs: +avg.toFixed(2), p95RenderMs: +p95.toFixed(2) };
     });
 
-    // 5. 10-Cycle Churn Test (Repeated route creation, booth selection & 2D/3D switching)
-    const churn = await page.evaluate(() => {
+    // 5. 10-Cycle Churn Test (Rendered route GPU upload + disposal & 2D/3D switching)
+    const churn = await page.evaluate(async () => {
       const eng = window.fairMapEngine;
       const firstId = eng.data.booths[0].id;
       const midId = eng.data.booths[Math.floor(eng.data.booths.length / 2)].id;
+      const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
 
-      // Warm up first route allocation
+      // Warm up first route allocation AND force WebGL buffer upload via render
       eng.navigate('gate-1', firstId);
+      eng.map3d.renderer.render(eng.map3d.scene, eng.map3d.camera);
+      await nextFrame();
+
       const before = {
         geometries: eng.map3d.renderer.info.memory.geometries,
         textures: eng.map3d.renderer.info.memory.textures,
@@ -175,9 +189,13 @@ try {
 
       for (let i = 0; i < 10; i++) {
         eng.navigate('gate-1', i % 2 === 0 ? midId : firstId);
+        eng.map3d.renderer.render(eng.map3d.scene, eng.map3d.camera);
+        await nextFrame();
         eng.setView('2d');
         eng.setView('3d');
+        eng.map3d.renderer.render(eng.map3d.scene, eng.map3d.camera);
       }
+      await nextFrame();
 
       const after = {
         geometries: eng.map3d.renderer.info.memory.geometries,

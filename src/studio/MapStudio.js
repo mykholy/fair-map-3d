@@ -51,10 +51,31 @@ export class MapStudio {
   canUndo() { return this.undoStack.length > 0; }
   canRedo() { return this.redoStack.length > 0; }
 
+  resetHistory() {
+    this.undoStack = [];
+    this.redoStack = [];
+  }
+
+  syncClosedEdges(dataset) {
+    this.state.closedEdges = new Set(
+      (dataset?.navgraph?.edges || []).filter(e => e.closed).map(e => e.id)
+    );
+  }
+
+  computeBoothEntrance(b) {
+    const open = Array.isArray(b.openSides) && b.openSides.length ? b.openSides : ['south'];
+    const primary = open[0];
+    if (primary === 'north') return [+(b.x + b.w / 2).toFixed(2), +(b.y - 1.5).toFixed(2)];
+    if (primary === 'east') return [+(b.x + b.w + 1.5).toFixed(2), +(b.y + b.d / 2).toFixed(2)];
+    if (primary === 'west') return [+(b.x - 1.5).toFixed(2), +(b.y + b.d / 2).toFixed(2)];
+    return [+(b.x + b.w / 2).toFixed(2), +(b.y + b.d + 1.5).toFixed(2)];
+  }
+
   undo() {
     if (!this.canUndo()) return false;
     this.redoStack.push(cloneDataset(this.getData()));
     const prev = normalizeVenueDataset(this.undoStack.pop());
+    this.syncClosedEdges(prev);
     this.applyDataChange(prev);
     return true;
   }
@@ -63,6 +84,7 @@ export class MapStudio {
     if (!this.canRedo()) return false;
     this.undoStack.push(cloneDataset(this.getData()));
     const next = normalizeVenueDataset(this.redoStack.pop());
+    this.syncClosedEdges(next);
     this.applyDataChange(next);
     return true;
   }
@@ -71,18 +93,41 @@ export class MapStudio {
     const current = this.getData();
     const idx = current.booths.findIndex(b => b.id === boothId);
     if (idx === -1) return false;
+
+    const existing = current.booths[idx];
+    let nextCode = null;
+    if (patch.code !== undefined && patch.code.trim()) {
+      nextCode = patch.code.trim().toUpperCase();
+      if (nextCode !== existing.code.toUpperCase()) {
+        const duplicate = current.booths.some((other, i) =>
+          i !== idx && (other.code.toUpperCase() === nextCode || String(other.id).toUpperCase() === nextCode)
+        );
+        if (duplicate) return false;
+      }
+    }
+
     this.pushSnapshot();
 
     const copy = cloneDataset(current);
     const b = copy.booths[idx];
+    const geomChanged = (
+      (patch.x !== undefined && this.snap(patch.x) !== b.x) ||
+      (patch.y !== undefined && this.snap(patch.y) !== b.y) ||
+      (patch.w !== undefined && Math.max(1.5, this.snap(patch.w)) !== b.w) ||
+      (patch.d !== undefined && Math.max(1.5, this.snap(patch.d)) !== b.d) ||
+      (patch.rotation !== undefined && (Number(patch.rotation) || 0) !== (b.rotation || 0)) ||
+      patch.openSides !== undefined
+    );
+
     if (patch.x !== undefined) b.x = this.snap(patch.x);
     if (patch.y !== undefined) b.y = this.snap(patch.y);
     if (patch.w !== undefined) b.w = Math.max(1.5, this.snap(patch.w));
     if (patch.d !== undefined) b.d = Math.max(1.5, this.snap(patch.d));
     if (patch.rotation !== undefined) b.rotation = Number(patch.rotation) || 0;
-    if (patch.code !== undefined && patch.code.trim()) {
-      b.code = patch.code.trim().toUpperCase();
-      b.id = b.code;
+    if (Array.isArray(patch.openSides) && patch.openSides.length) b.openSides = patch.openSides;
+    if (nextCode) {
+      // Preserve primary b.id so visitList, routes, and external exhibitor references never break
+      b.code = nextCode;
     }
     if (patch.publisherAr !== undefined) b.publisherAr = patch.publisherAr;
     if (patch.publisherEn !== undefined) b.publisherEn = patch.publisherEn;
@@ -96,11 +141,13 @@ export class MapStudio {
       b.height = BOOTH_TEMPLATES[patch.template].wallH;
     }
 
-    // Recompute entry & snap navNodeId to nearest walkable node on same floor
-    const cx = +(b.x + b.w / 2).toFixed(2);
-    const cy = b.openSides?.includes('north') ? +(b.y - 1.5).toFixed(2) : +(b.y + b.d + 1.5).toFixed(2);
-    b.entry = [cx, cy];
-    b.navNodeId = this.findClosestNodeId(copy.navgraph.nodes, cx, cy, b.floorId || 'F1');
+    // Recompute entry & snap navNodeId only when geometry/openSides changed or entry/navNodeId is absent
+    if (geomChanged || !Array.isArray(b.entry) || b.entry.length !== 2) {
+      b.entry = this.computeBoothEntrance(b);
+      b.navNodeId = this.findClosestNodeId(copy.navgraph.nodes, b.entry[0], b.entry[1], b.floorId || 'F1');
+    } else if (!b.navNodeId) {
+      b.navNodeId = this.findClosestNodeId(copy.navgraph.nodes, b.entry[0], b.entry[1], b.floorId || 'F1');
+    }
 
     const normalized = normalizeVenueDataset(copy);
     this.applyDataChange(normalized, b.id);
@@ -111,14 +158,22 @@ export class MapStudio {
     const current = this.getData();
     this.pushSnapshot();
     const copy = cloneDataset(current);
-    const num = copy.booths.filter(b => b.section === sectionId).length + 1;
-    const code = `${sectionId}-${String(num + 50).padStart(2, '0')}`;
+    const floorId = this.state.activeFloor || 'F1';
+    const used = new Set(copy.booths.flatMap(b => [String(b.id).toUpperCase(), String(b.code).toUpperCase()]));
+    let seq = copy.booths.filter(b => b.section === sectionId).length + 51;
+    let code = `${sectionId}-${String(seq).padStart(2, '0')}`;
+    while (used.has(code.toUpperCase())) {
+      seq++;
+      code = `${sectionId}-${String(seq).padStart(2, '0')}`;
+    }
+
     const x = 66, y = 44, w = 3, d = 3;
-    const navNodeId = this.findClosestNodeId(copy.navgraph.nodes, x + 1.5, y + 4.5, 'F1');
+    const entry = [x + 1.5, y + 4.5];
+    const navNodeId = this.findClosestNodeId(copy.navgraph.nodes, entry[0], entry[1], floorId);
     copy.booths.push({
       id: code,
       code,
-      floorId: this.state.activeFloor || 'F1',
+      floorId,
       section: sectionId,
       x,
       y,
@@ -126,7 +181,7 @@ export class MapStudio {
       d,
       template: 'standard',
       openSides: ['south'],
-      entry: [x + 1.5, y + 4.5],
+      entry,
       navNodeId,
       publisherAr: `عارض جديد ${code}`,
       publisherEn: `New Exhibitor ${code}`,
@@ -142,8 +197,13 @@ export class MapStudio {
     const current = this.getData();
     this.pushSnapshot();
     const copy = cloneDataset(current);
-    const idx = copy.facilities.filter(f => f.type === type).length + 1;
-    const id = `${type}-custom-${idx}`;
+    const usedIds = new Set(copy.facilities.map(f => String(f.id).toLowerCase()));
+    let idx = copy.facilities.filter(f => f.type === type).length + 1;
+    let id = `${type}-custom-${idx}`;
+    while (usedIds.has(id.toLowerCase())) {
+      idx++;
+      id = `${type}-custom-${idx}`;
+    }
     const x = 75, y = 66;
     const floorId = this.state.activeFloor || 'F1';
     copy.facilities.push({
@@ -185,21 +245,21 @@ export class MapStudio {
     const edge = copy.navgraph.edges.find(e => e.id === edgeId);
     if (!edge) return false;
     edge.closed = !edge.closed;
-    if (edge.closed) this.state.closedEdges.add(edgeId);
-    else this.state.closedEdges.delete(edgeId);
+    this.syncClosedEdges(copy);
     const normalized = normalizeVenueDataset(copy);
     this.applyDataChange(normalized);
     return edge.closed;
   }
 
   findClosestNodeId(nodes, x, y, floorId = 'F1') {
-    let best = nodes[0];
+    let best = null;
     let bestD = Infinity;
     for (const n of nodes) {
       if ((n.floorId || 'F1') !== floorId) continue;
       const d = Math.hypot(n.x - x, n.y - y);
       if (d < bestD) { bestD = d; best = n; }
     }
+    if (!best && nodes.length > 0) best = nodes[0];
     return best?.id || '';
   }
 
@@ -224,6 +284,7 @@ export class MapStudio {
     const parsed = JSON.parse(jsonText);
     this.pushSnapshot();
     const normalized = normalizeVenueDataset(parsed);
+    this.syncClosedEdges(normalized);
     this.applyDataChange(normalized);
     return this.validate();
   }

@@ -140,17 +140,16 @@ export class Map2DEngine {
     // 3. Booths (single lightweight <rect> per booth; delegated click listener for 2,000-booth scalability!)
     this.gBooths = el('g', { class: 'booths' }, this.svg);
     this.boothMap = new Map();
-    if (activeFloor === 'F1') {
-      for (const b of this.data.booths) {
-        const fill = b.color || secColor.get(b.section) || '#6495c4';
-        el('rect', {
-          class: `booth sec-${b.section}`,
-          x: b.x, y: b.y, width: b.w, height: b.d, rx: 0.22,
-          fill,
-          'data-booth-id': b.id,
-        }, this.gBooths);
-        this.boothMap.set(b.id, b);
-      }
+    for (const b of this.data.booths) {
+      if ((b.floorId || 'F1') !== activeFloor) continue;
+      const fill = b.color || secColor.get(b.section) || '#6495c4';
+      el('rect', {
+        class: `booth sec-${b.section}`,
+        x: b.x, y: b.y, width: b.w, height: b.d, rx: 0.22,
+        fill,
+        'data-booth-id': b.id,
+      }, this.gBooths);
+      this.boothMap.set(b.id, b);
     }
 
     // 4. Pooled / Viewport-Culled Booth Codes & Dimensions (g.codes)
@@ -158,13 +157,12 @@ export class Map2DEngine {
 
     // 5. Section badges (g.secl)
     this.gSecL = el('g', { class: 'secl' }, this.svg);
-    if (activeFloor === 'F1') {
-      for (const s of sections) {
-        const g = el('g', { class: 'sec-badge', transform: `translate(${s.center[0]}, ${s.center[1]})` }, this.gSecL);
-        el('circle', { r: 2.5, fill: s.color, class: 'sec-bg' }, g);
-        const txt = el('text', { class: 'sec-txt', 'text-anchor': 'middle', 'dominant-baseline': 'central' }, g);
-        txt.textContent = s.id;
-      }
+    for (const s of sections) {
+      if ((s.floorId || 'F1') !== activeFloor || (s.count !== undefined && s.count === 0)) continue;
+      const g = el('g', { class: 'sec-badge', transform: `translate(${s.center[0]}, ${s.center[1]})` }, this.gSecL);
+      el('circle', { r: 2.5, fill: s.color, class: 'sec-bg' }, g);
+      const txt = el('text', { class: 'sec-txt', 'text-anchor': 'middle', 'dominant-baseline': 'central' }, g);
+      txt.textContent = s.id;
     }
 
     // 6. Zone labels (g.zl)
@@ -173,7 +171,7 @@ export class Map2DEngine {
 
     // 7. Gates (g.gates)
     this.gGates = el('g', { class: 'gates' }, this.svg);
-    if (activeFloor === 'F1') this.renderGates();
+    this.renderGates();
 
     // 8. Studio NavGraph Overlay (hidden unless Map Studio nav editing is active)
     this.gStudio = el('g', { class: 'studio-layer' }, this.svg);
@@ -194,11 +192,12 @@ export class Map2DEngine {
    */
   renderVisibleCodes(u) {
     if (!this.gCodes) return;
-    if (u > 0.165 || (this.state.activeFloor || 'F1') !== 'F1') {
+    if (u > 0.165) {
       if (this.gCodes.childElementCount > 0) this.gCodes.innerHTML = '';
       return;
     }
 
+    const activeFloor = this.state.activeFloor || 'F1';
     const pad = 6;
     const minX = this.vb.x - pad, maxX = this.vb.x + this.vb.w + pad;
     const minY = this.vb.y - pad, maxY = this.vb.y + this.vb.h + pad;
@@ -208,6 +207,7 @@ export class Map2DEngine {
     const frag = document.createDocumentFragment();
     let count = 0;
     for (const b of this.data.booths) {
+      if ((b.floorId || 'F1') !== activeFloor) continue;
       if (b.x + b.w < minX || b.x > maxX || b.y + b.d < minY || b.y > maxY) continue;
       if (++count > 260) break; // Hard cap prevents DOM overload at intermediate zoom on 2000 booths
       const cx = b.x + b.w / 2;
@@ -257,7 +257,8 @@ export class Map2DEngine {
   renderGates() {
     this.gGates.innerHTML = '';
     const lang = this.state.lang;
-    for (const gate of this.data.venue.gates) {
+    const activeFloor = this.state.activeFloor || 'F1';
+    for (const gate of this.data.venue.gates.filter(g => (g.floorId || 'F1') === activeFloor)) {
       const g = el('g', {
         class: `gate-marker ${gate.main ? 'main-gate' : ''} ${gate.emergency ? 'emerg-gate' : ''}`,
         transform: `translate(${gate.x}, ${gate.y})`,
@@ -516,9 +517,10 @@ export class Map2DEngine {
     this.svg.addEventListener('pointerup', endPointer);
     this.svg.addEventListener('pointercancel', endPointer);
 
-    window.addEventListener('resize', () => {
+    this.onWindowResize = () => {
       if (this.state.view === '2d') this.applyViewBox();
-    });
+    };
+    window.addEventListener('resize', this.onWindowResize);
   }
 
   renderHighlight() {
@@ -566,8 +568,9 @@ export class Map2DEngine {
 
   renderSearchHighlights(booths) {
     this.gSearchHL.innerHTML = '';
-    if (!booths || booths.length === 0 || (this.state.activeFloor || 'F1') !== 'F1') return;
-    for (const b of booths.slice(0, 16)) {
+    if (!booths || booths.length === 0) return;
+    const activeFloor = this.state.activeFloor || 'F1';
+    for (const b of booths.filter(item => (item.floorId || 'F1') === activeFloor).slice(0, 16)) {
       if (b.id === this.state.selected?.id) continue;
       el('rect', {
         class: 'srch-rect',
@@ -584,19 +587,36 @@ export class Map2DEngine {
     if (!route || !route.points || route.points.length < 2) return;
 
     const activeFloor = this.state.activeFloor || 'F1';
-    const floorPts = route.points.filter(p => (p[2] || 'F1') === activeFloor);
-    if (floorPts.length < 2) return;
+    // Split route points into contiguous same-floor segments so returning to a floor never connects across transitions
+    const segments = [];
+    let currentSeg = [];
+    for (const p of route.points) {
+      if ((p[2] || 'F1') === activeFloor) {
+        currentSeg.push(p);
+      } else {
+        if (currentSeg.length >= 2) segments.push(currentSeg);
+        currentSeg = [];
+      }
+    }
+    if (currentSeg.length >= 2) segments.push(currentSeg);
+    if (segments.length === 0) return;
 
-    const ptStr = floorPts.map(p => `${p[0]},${p[1]}`).join(' ');
-    el('polyline', { class: 'rc', points: ptStr, fill: 'none' }, this.gRoute);
-    el('polyline', { class: 'rl', points: ptStr, fill: 'none' }, this.gRoute);
-    el('polyline', { class: 'flow', points: ptStr, fill: 'none' }, this.gRoute);
+    for (const seg of segments) {
+      const ptStr = seg.map(p => `${p[0]},${p[1]}`).join(' ');
+      el('polyline', { class: 'rc', points: ptStr, fill: 'none' }, this.gRoute);
+      el('polyline', { class: 'rl', points: ptStr, fill: 'none' }, this.gRoute);
+      el('polyline', { class: 'flow', points: ptStr, fill: 'none' }, this.gRoute);
+    }
 
-    // Start marker & Exact Entrance Terminal Dot (Reference Screenshot 5!)
-    const startPt = floorPts[0];
-    const endPt = floorPts[floorPts.length - 1];
-    el('circle', { class: 'rt-start', cx: startPt[0], cy: startPt[1], r: 1.25 }, this.gRoute);
-    el('circle', { class: 'rt-end', cx: endPt[0], cy: endPt[1], r: 1.05 }, this.gRoute);
+    // Start marker & Exact Entrance Terminal Dot when respective endpoints reside on activeFloor
+    const firstPt = route.points[0];
+    const lastPt = route.points[route.points.length - 1];
+    if ((firstPt[2] || 'F1') === activeFloor) {
+      el('circle', { class: 'rt-start', cx: firstPt[0], cy: firstPt[1], r: 1.25 }, this.gRoute);
+    }
+    if ((lastPt[2] || 'F1') === activeFloor) {
+      el('circle', { class: 'rt-end', cx: lastPt[0], cy: lastPt[1], r: 1.05 }, this.gRoute);
+    }
 
     if (route.isMultiStop && route.stops) {
       route.stops.forEach((st, idx) => {
@@ -668,6 +688,17 @@ export class Map2DEngine {
     for (const n of this.data.navgraph.nodes) {
       if ((n.floorId || 'F1') !== activeFloor) continue;
       el('circle', { class: 'studio-node', cx: n.x, cy: n.y, r: 0.7 }, this.gStudio);
+    }
+  }
+
+  destroy() {
+    if (this.animId) {
+      cancelAnimationFrame(this.animId);
+      this.animId = null;
+    }
+    if (this.onWindowResize) {
+      window.removeEventListener('resize', this.onWindowResize);
+      this.onWindowResize = null;
     }
   }
 }

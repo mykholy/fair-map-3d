@@ -38,6 +38,9 @@ export class BoothFactory {
     const dummy = new THREE.Object3D();
     const color = new THREE.Color();
 
+    this.floorElevMap = new Map((this.data.venue?.floors || []).map(f => [f.id, Number(f.elevation || 0)]));
+    const getElev = (b) => this.floorElevMap.get(b.floorId || 'F1') ?? ((b.floorId === 'F2') ? 5.5 : 0);
+
     // -------------------------------------------------------------------------
     // 1. BASE BLOCKS / CARPETS + O(1) PICKING INSTANCED MESH (1 Draw Call!)
     // -------------------------------------------------------------------------
@@ -52,9 +55,10 @@ export class BoothFactory {
     this.baseBlocksInst.name = 'BoothBasePicker';
 
     booths.forEach((b, idx) => {
+      const elev = getElev(b);
       const cx = b.x + b.w / 2;
       const cz = b.y + b.d / 2;
-      dummy.position.set(cx, 0.72, cz);
+      dummy.position.set(cx, elev + 0.72, cz);
       dummy.rotation.set(0, (b.rotation || 0) * (Math.PI / 180), 0);
       dummy.scale.set(Math.max(0.5, b.w - 0.12), 1.44, Math.max(0.5, b.d - 0.12));
       dummy.updateMatrix();
@@ -88,6 +92,7 @@ export class BoothFactory {
     const fasciaH = 0.56;
 
     booths.forEach((b, idx) => {
+      const elev = getElev(b);
       const tpl = BOOTH_TEMPLATES[b.template] || BOOTH_TEMPLATES.standard;
       const wallH = b.height || tpl.wallH || 2.75;
       const cx = b.x + b.w / 2;
@@ -98,19 +103,19 @@ export class BoothFactory {
 
       // Closed perimeter walls
       const walls = [];
-      if (!open.has('north')) walls.push([cx, wallH / 2, b.y + wallT / 2, b.w, wallH, wallT]);
-      if (!open.has('south')) walls.push([cx, wallH / 2, b.y + b.d - wallT / 2, b.w, wallH, wallT]);
-      if (!open.has('west')) walls.push([b.x + wallT / 2, wallH / 2, cz, wallT, wallH, b.d]);
-      if (!open.has('east')) walls.push([b.x + b.w - wallT / 2, wallH / 2, cz, wallT, wallH, b.d]);
+      if (!open.has('north')) walls.push([cx, elev + wallH / 2, b.y + wallT / 2, b.w, wallH, wallT]);
+      if (!open.has('south')) walls.push([cx, elev + wallH / 2, b.y + b.d - wallT / 2, b.w, wallH, wallT]);
+      if (!open.has('west')) walls.push([b.x + wallT / 2, elev + wallH / 2, cz, wallT, wallH, b.d]);
+      if (!open.has('east')) walls.push([b.x + b.w - wallT / 2, elev + wallH / 2, cz, wallT, wallH, b.d]);
 
       // Island booths: add crisp central spine partition + 4 corner architectural towers
       if (b.template === 'island') {
-        walls.push([cx, (wallH * 0.78) / 2, cz, b.w * 0.55, wallH * 0.78, 0.22]);
+        walls.push([cx, elev + (wallH * 0.78) / 2, cz, b.w * 0.55, wallH * 0.78, 0.22]);
       }
 
       for (const [wx, wy, wz, ww, wh, wd] of walls) {
         wallItems.push({ pos: [wx, wy, wz], scale: [ww, wh, wd], color: wallColorHex });
-        rimItems.push({ pos: [wx, wh + 0.09, wz], scale: [ww + 0.03, 0.18, wd + 0.03], color: rimColorHex });
+        rimItems.push({ pos: [wx, elev + wh + 0.09, wz], scale: [ww + 0.03, 0.18, wd + 0.03], color: rimColorHex });
       }
 
       // Corner structural frame columns + Fascia Signboard along primary open aisle side
@@ -120,22 +125,22 @@ export class BoothFactory {
       const fx = isNS ? cx : (frontSide === 'east' ? b.x + b.w - 0.09 : b.x + 0.09);
 
       if (isNS) {
-        rimItems.push({ pos: [b.x + 0.09, wallH / 2, fz], scale: [0.14, wallH + 0.18, 0.14], color: rimColorHex });
-        rimItems.push({ pos: [b.x + b.w - 0.09, wallH / 2, fz], scale: [0.14, wallH + 0.18, 0.14], color: rimColorHex });
-        rimItems.push({ pos: [cx, wallH - fasciaH / 2 + 0.16, fz], scale: [b.w, fasciaH, 0.11], color: '#ffffff' });
+        rimItems.push({ pos: [b.x + 0.09, elev + wallH / 2, fz], scale: [0.14, wallH + 0.18, 0.14], color: rimColorHex });
+        rimItems.push({ pos: [b.x + b.w - 0.09, elev + wallH / 2, fz], scale: [0.14, wallH + 0.18, 0.14], color: rimColorHex });
+        rimItems.push({ pos: [cx, elev + wallH - fasciaH / 2 + 0.16, fz], scale: [b.w, fasciaH, 0.11], color: '#ffffff' });
         fasciaItems.push({
           boothIdx: idx,
-          pos: [cx, wallH - fasciaH / 2 + 0.16, frontSide === 'south' ? fz + 0.065 : fz - 0.065],
+          pos: [cx, elev + wallH - fasciaH / 2 + 0.16, frontSide === 'south' ? fz + 0.065 : fz - 0.065],
           rotY: frontSide === 'south' ? 0 : Math.PI,
           scale: [b.w - 0.04, fasciaH - 0.02, 1],
         });
       } else {
-        rimItems.push({ pos: [fx, wallH / 2, b.y + 0.09], scale: [0.14, wallH + 0.18, 0.14], color: rimColorHex });
-        rimItems.push({ pos: [fx, wallH / 2, b.y + b.d - 0.09], scale: [0.14, wallH + 0.18, 0.14], color: rimColorHex });
-        rimItems.push({ pos: [fx, wallH - fasciaH / 2 + 0.16, cz], scale: [0.11, fasciaH, b.d], color: '#ffffff' });
+        rimItems.push({ pos: [fx, elev + wallH / 2, b.y + 0.09], scale: [0.14, wallH + 0.18, 0.14], color: rimColorHex });
+        rimItems.push({ pos: [fx, elev + wallH / 2, b.y + b.d - 0.09], scale: [0.14, wallH + 0.18, 0.14], color: rimColorHex });
+        rimItems.push({ pos: [fx, elev + wallH - fasciaH / 2 + 0.16, cz], scale: [0.11, fasciaH, b.d], color: '#ffffff' });
         fasciaItems.push({
           boothIdx: idx,
-          pos: [frontSide === 'east' ? fx + 0.065 : fx - 0.065, wallH - fasciaH / 2 + 0.16, cz],
+          pos: [frontSide === 'east' ? fx + 0.065 : fx - 0.065, elev + wallH - fasciaH / 2 + 0.16, cz],
           rotY: frontSide === 'east' ? Math.PI / 2 : -Math.PI / 2,
           scale: [b.d - 0.04, fasciaH - 0.02, 1],
         });
@@ -143,51 +148,51 @@ export class BoothFactory {
 
       // Sponsor / Premium overhead crown arch
       if (b.template === 'sponsor' || b.template === 'premium') {
-        rimItems.push({ pos: [cx, wallH + 0.35, cz], scale: [b.w - 0.4, 0.14, 0.22], color: b.color });
+        rimItems.push({ pos: [cx, elev + wallH + 0.35, cz], scale: [b.w - 0.4, 0.14, 0.22], color: b.color });
       }
 
       // LOD 2: Dark-Navy Multi-Tier Bookshelves & Reception Sales Counter
       const backZ = frontSide === 'south' ? b.y + 0.32 : b.y + b.d - 0.32;
       if (b.template === 'island') {
-        shelfItems.push({ pos: [cx, 1.05, cz - 0.2], rotY: 0, scale: [b.w * 0.52, 2.0, 0.32] });
-        shelfItems.push({ pos: [cx, 1.05, cz + 0.2], rotY: Math.PI, scale: [b.w * 0.52, 2.0, 0.32] });
+        shelfItems.push({ pos: [cx, elev + 1.05, cz - 0.2], rotY: 0, scale: [b.w * 0.52, 2.0, 0.32] });
+        shelfItems.push({ pos: [cx, elev + 1.05, cz + 0.2], rotY: Math.PI, scale: [b.w * 0.52, 2.0, 0.32] });
       } else {
-        shelfItems.push({ pos: [cx, 1.08, backZ], rotY: 0, scale: [Math.max(1.2, b.w - 0.55), 2.1, 0.32] });
+        shelfItems.push({ pos: [cx, elev + 1.08, backZ], rotY: 0, scale: [Math.max(1.2, b.w - 0.55), 2.1, 0.32] });
         if (b.d >= 4 && !open.has('west')) {
-          shelfItems.push({ pos: [b.x + 0.32, 1.08, cz], rotY: Math.PI / 2, scale: [b.d - 0.9, 2.1, 0.32] });
+          shelfItems.push({ pos: [b.x + 0.32, elev + 1.08, cz], rotY: Math.PI / 2, scale: [b.d - 0.9, 2.1, 0.32] });
         }
         if (b.d >= 5 && !open.has('east')) {
-          shelfItems.push({ pos: [b.x + b.w - 0.32, 1.08, cz], rotY: -Math.PI / 2, scale: [b.d - 0.9, 2.1, 0.32] });
+          shelfItems.push({ pos: [b.x + b.w - 0.32, elev + 1.08, cz], rotY: -Math.PI / 2, scale: [b.d - 0.9, 2.1, 0.32] });
         }
       }
 
       // Reception podium / sales counter
       const deskZ = frontSide === 'south' ? cz + b.d * 0.2 : cz - b.d * 0.2;
       const deskX = b.w >= 5 ? cx - b.w * 0.22 : cx + b.w * 0.16;
-      counterItems.push({ pos: [deskX, 0.48, deskZ], scale: [Math.min(1.45, b.w * 0.38), 0.96, 0.55], color: '#1b2838' });
+      counterItems.push({ pos: [deskX, elev + 0.48, deskZ], scale: [Math.min(1.45, b.w * 0.38), 0.96, 0.55], color: '#1b2838' });
       // White POS screen / register book display on counter
-      counterItems.push({ pos: [deskX, 1.04, deskZ], scale: [0.36, 0.22, 0.24], color: '#f1f5f9' });
+      counterItems.push({ pos: [deskX, elev + 1.04, deskZ], scale: [0.36, 0.22, 0.24], color: '#f1f5f9' });
 
       // LOD 3 Close-Up Details: Tables, Chairs, Potted Plants & Miniature Track Spotlights
-      chairItems.push({ pos: [deskX, 0.34, frontSide === 'south' ? deskZ - 0.55 : deskZ + 0.55], color: '#2b394a' });
+      chairItems.push({ pos: [deskX, elev + 0.34, frontSide === 'south' ? deskZ - 0.55 : deskZ + 0.55], color: '#2b394a' });
 
       if (tpl.tables >= 1 && b.w >= 5) {
         const tx = cx + b.w * 0.18;
         const tz = cz;
-        tableItems.push({ pos: [tx, 0.38, tz], scale: [1.1, 0.76, 1.1] });
-        chairItems.push({ pos: [tx - 0.72, 0.34, tz], color: b.color });
-        chairItems.push({ pos: [tx + 0.72, 0.34, tz], color: b.color });
+        tableItems.push({ pos: [tx, elev + 0.38, tz], scale: [1.1, 0.76, 1.1] });
+        chairItems.push({ pos: [tx - 0.72, elev + 0.34, tz], color: b.color });
+        chairItems.push({ pos: [tx + 0.72, elev + 0.34, tz], color: b.color });
       }
 
       if (tpl.plants >= 1) {
         const px = b.x + b.w - 0.38;
         const pz = frontSide === 'south' ? b.y + b.d - 0.38 : b.y + 0.38;
-        plantItems.push({ pos: [px, 0, pz] });
+        plantItems.push({ pos: [px, elev, pz] });
       }
 
       // Miniature black track spotlights along upper fascia rim (Reference Screenshot 3!)
       for (const sx of [cx - b.w * 0.28, cx + b.w * 0.28]) {
-        spotItems.push({ pos: [sx, wallH + 0.24, fz] });
+        spotItems.push({ pos: [sx, elev + wallH + 0.24, fz] });
       }
     });
 
@@ -350,13 +355,13 @@ export class BoothFactory {
         plantItems.length
       );
       plantItems.forEach((it, i) => {
-        dummy.position.set(it.pos[0], 0.24, it.pos[2]);
+        dummy.position.set(it.pos[0], it.pos[1] + 0.24, it.pos[2]);
         dummy.rotation.set(0, 0, 0);
         dummy.scale.set(0.38, 0.48, 0.38);
         dummy.updateMatrix();
         potInst.setMatrixAt(i, dummy.matrix);
 
-        dummy.position.set(it.pos[0], 0.72, it.pos[2]);
+        dummy.position.set(it.pos[0], it.pos[1] + 0.72, it.pos[2]);
         dummy.scale.set(1, 1.25, 1);
         dummy.updateMatrix();
         folInst.setMatrixAt(i, dummy.matrix);
@@ -405,10 +410,11 @@ export class BoothFactory {
       const white = new THREE.Color(isDark ? '#2a3442' : '#f8fafc');
 
       booths.forEach((b, idx) => {
+        const elev = this.floorElevMap?.get(b.floorId || 'F1') ?? ((b.floorId === 'F2') ? 5.5 : 0);
         const cx = b.x + b.w / 2;
         const cz = b.y + b.d / 2;
         const h = isOverview ? 1.45 : 0.08;
-        dummy.position.set(cx, h / 2, cz);
+        dummy.position.set(cx, elev + h / 2, cz);
         dummy.rotation.set(0, (b.rotation || 0) * (Math.PI / 180), 0);
         dummy.scale.set(Math.max(0.5, b.w - 0.12), h, Math.max(0.5, b.d - 0.12));
         dummy.updateMatrix();
@@ -426,6 +432,7 @@ export class BoothFactory {
         this.baseBlocksInst.setColorAt(idx, color);
       });
       this.baseBlocksInst.instanceMatrix.needsUpdate = true;
+      this.baseBlocksInst.computeBoundingSphere();
       if (this.baseBlocksInst.instanceColor) this.baseBlocksInst.instanceColor.needsUpdate = true;
       this.lastDark = isDark;
     }

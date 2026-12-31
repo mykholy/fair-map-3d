@@ -60,15 +60,34 @@ export class CameraController {
       steps: [],
     };
 
+    this.activeFloor = 'F1';
+    this.floorElevation = 0;
+
     this.buildCollisionBoxes();
     this.bindInputs();
+  }
+
+  setActiveFloor(floorId = 'F1', elevation = 0) {
+    this.activeFloor = floorId || 'F1';
+    this.floorElevation = Number(elevation || 0);
+    this.groundPlane.constant = -this.floorElevation;
+    this.buildCollisionBoxes();
+    if (this.mode === 'first-person') {
+      this.fp.pos.y = this.floorElevation + 1.68;
+      if (this.isBlocked(this.fp.pos.x, this.fp.pos.z)) {
+        this.fp.pos.set(this.data.venue.hall.width / 2, this.floorElevation + 1.68, this.data.venue.hall.depth - 9);
+      }
+      this.syncFirstPersonCamera();
+      this.scheduler.invalidate('fp-floor-change');
+    }
   }
 
   buildCollisionBoxes() {
     this.obstacles = [];
     const pad = 0.45; // Personal collision radius
+    const floor = this.activeFloor || 'F1';
     for (const b of this.data.booths) {
-      if (b.floorId !== 'F1') continue;
+      if ((b.floorId || 'F1') !== floor) continue;
       this.obstacles.push({
         minX: b.x - pad,
         maxX: b.x + b.w + pad,
@@ -77,7 +96,7 @@ export class CameraController {
       });
     }
     for (const z of this.data.venue.zones) {
-      if (z.floorId !== 'F1') continue;
+      if ((z.floorId || 'F1') !== floor) continue;
       // Allow walking onto open cafe pads, block enclosed pavilions/stage
       if (z.type !== 'cafe') {
         this.obstacles.push({
@@ -237,8 +256,12 @@ export class CameraController {
       this.cancelTransition(false);
       this.controls.enabled = false;
       const [ax, az] = anchorCoords || [this.data.venue.hall.width / 2, this.data.venue.hall.depth - 9];
-      // Ensure starting position isn't inside a booth
-      this.fp.pos.set(ax, 1.68, this.isBlocked(ax, az) ? Math.min(this.data.venue.hall.depth - 5, az + 4) : az);
+      // Ensure starting position isn't inside a booth and respects active floor elevation
+      this.fp.pos.set(
+        ax,
+        this.floorElevation + 1.68,
+        this.isBlocked(ax, az) ? Math.min(this.data.venue.hall.depth - 5, az + 4) : az
+      );
       this.fp.yaw = 0;
       this.fp.pitch = -0.04;
       this.syncFirstPersonCamera();
@@ -246,20 +269,24 @@ export class CameraController {
     } else {
       this.controls.enabled = true;
       if (prev === 'first-person') {
-        const tgt = new THREE.Vector3(this.fp.pos.x, 0, this.fp.pos.z);
-        const pos = new THREE.Vector3(this.fp.pos.x, 34, this.fp.pos.z + 36);
+        const tgt = new THREE.Vector3(this.fp.pos.x, this.floorElevation, this.fp.pos.z);
+        const pos = new THREE.Vector3(this.fp.pos.x, this.floorElevation + 34, this.fp.pos.z + 36);
         this.animateTo(pos, tgt, animate ? 480 : 0);
       } else if (mode === 'isometric') {
-        this.fitAll(animate);
+        this.fitAll(animate, this.floorElevation);
       } else if (mode === 'top') {
         this.setTopView(animate);
       } else if (mode === 'perspective') {
-        const t = anchorCoords ? new THREE.Vector3(anchorCoords[0], 0.5, anchorCoords[1]) : this.controls.target.clone();
-        const pos = new THREE.Vector3(t.x + 18, 30, t.z + 38);
+        const t = anchorCoords
+          ? new THREE.Vector3(anchorCoords[0], this.floorElevation + 0.5, anchorCoords[1])
+          : this.controls.target.clone();
+        const pos = new THREE.Vector3(t.x + 18, this.floorElevation + 30, t.z + 38);
         this.animateTo(pos, t, animate ? 520 : 0);
       } else if (mode === 'closeup') {
-        const t = anchorCoords ? new THREE.Vector3(anchorCoords[0], 1.2, anchorCoords[1]) : this.controls.target.clone();
-        const pos = new THREE.Vector3(t.x + 5, 11.5, t.z + 15);
+        const t = anchorCoords
+          ? new THREE.Vector3(anchorCoords[0], this.floorElevation + 1.2, anchorCoords[1])
+          : this.controls.target.clone();
+        const pos = new THREE.Vector3(t.x + 5, this.floorElevation + 11.5, t.z + 15);
         this.animateTo(pos, t, animate ? 500 : 0);
       }
     }

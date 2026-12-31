@@ -396,7 +396,7 @@ export class WayfindingEngine {
 
     for (let i = 0; i < sequence.length - 1; i++) {
       const leg = this.computeRoute(sequence[i], sequence[i + 1], lang, options);
-      if (!leg) continue;
+      if (!leg) return null;
       totalDistance += leg.distance;
       legs.push(leg);
       if (allSmooth.length > 0) allSmooth = allSmooth.concat(leg.points.slice(1));

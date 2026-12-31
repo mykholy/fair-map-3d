@@ -102,10 +102,11 @@ Architectural zones and custom pavilions:
 - **Edges:**
   ```json
   {
+    "id": "E_12",
     "from": "N_12",
     "to": "N_13",
     "floorId": "F1",
-    "weight": 14.0,
+    "dist": 14.0,
     "aisleWidth": 6.0,
     "accessible": true,
     "restricted": false,

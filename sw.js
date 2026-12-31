@@ -71,6 +71,13 @@ self.addEventListener('fetch', (event) => {
         }
         return res;
       })
-      .catch(() => caches.match(req))
+      .catch(async () => {
+        const exact = await caches.match(req);
+        if (exact) return exact;
+        if (req.mode === 'navigate' || req.destination === 'document') {
+          return (await caches.match('./index.html')) || (await caches.match('./'));
+        }
+        return undefined;
+      })
   );
 });

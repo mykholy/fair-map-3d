@@ -14,7 +14,8 @@ Mount the HTML shell (or web component container) and initialize `FairMapEngine.
 <script type="importmap">
   {
     "imports": {
-      "three": "/vendor/fair-map-3d/vendor/three.module.js"
+      "three": "/vendor/fair-map-3d/vendor/three.module.min.js",
+      "three/addons/": "/vendor/fair-map-3d/vendor/"
     }
   }
 </script>

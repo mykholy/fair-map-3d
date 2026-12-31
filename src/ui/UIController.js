@@ -61,6 +61,7 @@ export class UIController {
     this.studioValidation = null;
     this.toastTimer = null;
     this.kioskTimer = null;
+    this.windowListeners = [];
 
     this.els = {
       panel: document.getElementById('panel'),
@@ -71,6 +72,7 @@ export class UIController {
       panelBody: document.getElementById('panelBody'),
       langBtn: document.getElementById('langBtn'),
       mobileLangBtn: document.getElementById('mobileLangBtn'),
+      mobileSettingsBtn: document.getElementById('mobileSettingsBtn'),
       settingsBtn: document.getElementById('settingsBtn'),
       openVisitBtn: document.getElementById('openVisitBtn'),
       openFacilitiesBtn: document.getElementById('openFacilitiesBtn'),
@@ -100,6 +102,34 @@ export class UIController {
 
     if (this.state.debugHud) {
       this.perfOverlay?.setEnabled(true);
+    }
+  }
+
+  addWindowListener(type, fn, options) {
+    window.addEventListener(type, fn, options);
+    this.windowListeners.push({ type, fn, options });
+  }
+
+  recomputeActiveRoute() {
+    const route = this.state.route;
+    if (!route) return;
+    if (route.isMultiStop) {
+      const startT = this.state.resolveTarget(this.state.visitStartId) || this.state.resolveTarget('gate-1');
+      const stopsT = this.state.visitList.map(id => this.state.resolveTarget(id));
+      const allValid = Boolean(startT) && stopsT.length > 0 && stopsT.every(Boolean);
+      const nextMulti = allValid
+        ? this.router.computeMultiStopRoute(startT, stopsT, this.state.visitRoundTrip, this.state.lang, this.routeOptions())
+        : null;
+      this.state.setRoute(nextMulti);
+    } else {
+      const f = this.state.resolveTarget(this.state.routeFromId || route.from?.id);
+      const dest = this.state.resolveTarget(this.state.routeToId || route.to?.id);
+      if (f && dest) {
+        const nextRoute = this.router.computeRoute(f, dest, this.state.lang, this.routeOptions());
+        this.state.setRoute(nextRoute, nextRoute ? f.id : null, nextRoute ? dest.id : null);
+      } else {
+        this.state.setRoute(null);
+      }
     }
   }
 
@@ -167,7 +197,7 @@ export class UIController {
     };
 
     ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach(ev => {
-      window.addEventListener(ev, bump, { passive: true });
+      this.addWindowListener(ev, bump, { passive: true });
     });
     this.state.addEventListener('kioskchange', () => {
       clearTimeout(this.kioskTimer);
@@ -215,14 +245,19 @@ export class UIController {
 
     this.els.clearSearchBtn.addEventListener('click', () => this.clearSearch());
 
-    // Language & Settings
+    // Language & Settings (Desktop + Mobile Header)
     const onLang = () => this.state.toggleLang();
     this.els.langBtn.addEventListener('click', onLang);
     this.els.mobileLangBtn.addEventListener('click', onLang);
-    this.els.settingsBtn?.addEventListener('click', () => {
+    const toggleSettings = () => {
       this.state.panelMode = this.state.panelMode === 'settings' ? 'home' : 'settings';
+      if (this.state.panelMode === 'settings' && window.innerWidth <= 760) {
+        this.setMobileSheetState('expanded');
+      }
       this.renderPanel();
-    });
+    };
+    this.els.settingsBtn?.addEventListener('click', toggleSettings);
+    this.els.mobileSettingsBtn?.addEventListener('click', toggleSettings);
 
     // 2D / 3D Switcher
     document.getElementById('btn2d').addEventListener('click', () => this.state.setView('2d'));
@@ -295,7 +330,7 @@ export class UIController {
     }
 
     // Undo / Redo keyboard shortcuts in Map Studio
-    window.addEventListener('keydown', (e) => {
+    this.addWindowListener('keydown', (e) => {
       if (this.state.panelMode !== 'studio') return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
         e.preventDefault();
@@ -558,7 +593,7 @@ export class UIController {
     }
     this.els.floorSwitch.hidden = false;
     this.els.floorSwitch.innerHTML = floors.map(f => `
-      <button type="button" class="view-btn ${this.state.activeFloor === f.id ? 'active' : ''}" data-floor="${f.id}" title="${esc(this.state.lang === 'ar' ? f.nameAr : f.nameEn)}">
+      <button type="button" class="view-btn ${this.state.activeFloor === f.id ? 'active' : ''}" data-floor="${esc(f.id)}" title="${esc(this.state.lang === 'ar' ? f.nameAr : f.nameEn)}">
         ${esc(f.id)}
       </button>
     `).join('');
@@ -589,29 +624,47 @@ export class UIController {
     }
     const lang = this.state.lang;
     this.els.tourBar.hidden = false;
-    this.els.tourBar.innerHTML = `
-      <div class="tour-meta">
-        <strong>${esc(tourState.upcomingStep || t(lang, 'guidedTourBtn'))}</strong>
-        <div class="tour-prog"><div style="width:${tourState.progressPct}%"></div></div>
-      </div>
-      <div class="tour-ctrls">
-        <button type="button" class="pill-btn" id="tourPlayPauseBtn">${esc(tourState.paused ? t(lang, 'tourResume') : t(lang, 'tourPause'))}</button>
-        <select id="tourSpeedSel" aria-label="Speed">
-          ${[0.5, 1, 2].map(s => `<option value="${s}" ${tourState.speed === s ? 'selected' : ''}>${s}×</option>`).join('')}
-        </select>
-        <button type="button" class="pill-btn" id="tourStopBtn">${esc(t(lang, 'tourStop'))}</button>
-      </div>
-    `;
-    this.els.tourBar.querySelector('#tourPlayPauseBtn')?.addEventListener('click', () => {
-      if (tourState.paused) this.map3d.cameraCtrl.resumeTour();
-      else this.map3d.cameraCtrl.pauseTour();
-    });
-    this.els.tourBar.querySelector('#tourSpeedSel')?.addEventListener('change', (e) => {
-      this.map3d.cameraCtrl.setTourSpeed(Number(e.target.value));
-    });
-    this.els.tourBar.querySelector('#tourStopBtn')?.addEventListener('click', () => {
-      this.map3d.cameraCtrl.stopTour(true);
-    });
+
+    if (!this.els.tourBar.dataset.initialized) {
+      this.els.tourBar.innerHTML = `
+        <div class="tour-meta">
+          <strong class="tour-step-txt"></strong>
+          <div class="tour-prog"><div class="tour-prog-fill"></div></div>
+        </div>
+        <div class="tour-ctrls">
+          <button type="button" class="pill-btn" id="tourPlayPauseBtn"></button>
+          <select id="tourSpeedSel" aria-label="Speed">
+            <option value="0.5">0.5×</option>
+            <option value="1">1×</option>
+            <option value="2">2×</option>
+          </select>
+          <button type="button" class="pill-btn" id="tourStopBtn"></button>
+        </div>
+      `;
+      this.els.tourBar.dataset.initialized = '1';
+      this.els.tourBar.querySelector('#tourPlayPauseBtn')?.addEventListener('click', () => {
+        if (this.map3d.cameraCtrl.tour.paused) this.map3d.cameraCtrl.resumeTour();
+        else this.map3d.cameraCtrl.pauseTour();
+      });
+      this.els.tourBar.querySelector('#tourSpeedSel')?.addEventListener('change', (e) => {
+        this.map3d.cameraCtrl.setTourSpeed(Number(e.target.value));
+      });
+      this.els.tourBar.querySelector('#tourStopBtn')?.addEventListener('click', () => {
+        this.map3d.cameraCtrl.stopTour(true);
+      });
+    }
+
+    const stepEl = this.els.tourBar.querySelector('.tour-step-txt');
+    const progEl = this.els.tourBar.querySelector('.tour-prog-fill');
+    const playBtn = this.els.tourBar.querySelector('#tourPlayPauseBtn');
+    const speedSel = this.els.tourBar.querySelector('#tourSpeedSel');
+    const stopBtn = this.els.tourBar.querySelector('#tourStopBtn');
+
+    if (stepEl) stepEl.textContent = tourState.upcomingStep || t(lang, 'guidedTourBtn');
+    if (progEl) progEl.style.width = `${tourState.progressPct}%`;
+    if (playBtn) playBtn.textContent = tourState.paused ? t(lang, 'tourResume') : t(lang, 'tourPause');
+    if (speedSel && document.activeElement !== speedSel) speedSel.value = String(tourState.speed);
+    if (stopBtn) stopBtn.textContent = t(lang, 'tourStop');
   }
 
   renderFirstPersonBar() {
@@ -1121,13 +1174,19 @@ export class UIController {
   renderRouteView() {
     const lang = this.state.lang;
     const route = this.state.route;
-    const allTargets = [
-      ...this.data.facilities.map(f => ({ id: f.id, label: lang === 'ar' ? f.nameAr : f.nameEn })),
-      ...this.data.booths.map(b => ({ id: b.id, label: `${b.code} · ${lang === 'ar' ? b.publisherAr : b.publisherEn}` })),
-    ];
-    if (route?.from?.kind === 'point') {
-      allTargets.unshift({ id: route.from.id, label: this.state.getTargetName(route.from) });
-    }
+    const seenIds = new Set();
+    const allTargets = [];
+    const pushOption = (id, label) => {
+      if (!id || seenIds.has(id)) return;
+      seenIds.add(id);
+      allTargets.push({ id, label });
+    };
+
+    if (route?.from?.kind === 'point') pushOption(route.from.id, this.state.getTargetName(route.from));
+    if (route?.to?.kind === 'point') pushOption(route.to.id, this.state.getTargetName(route.to));
+    for (const f of this.data.facilities) pushOption(f.id, lang === 'ar' ? f.nameAr : f.nameEn);
+    for (const z of (this.data.venue?.zones || [])) pushOption(z.id, lang === 'ar' ? z.nameAr : z.nameEn);
+    for (const b of this.data.booths) pushOption(b.id, `${b.code} · ${lang === 'ar' ? b.publisherAr : b.publisherEn}`);
 
     const fromId = route?.from?.id || this.state.routeFromId || 'gate-1';
     const toId = route?.to?.id || this.state.routeToId || '';
@@ -1458,6 +1517,7 @@ export class UIController {
     this.els.panelBody.querySelector('#setA11yChk')?.addEventListener('change', (e) => {
       this.state.accessibleOnly = e.target.checked;
       this.state.syncURL();
+      this.recomputeActiveRoute();
     });
     this.els.panelBody.querySelector('#setHcChk')?.addEventListener('change', (e) => {
       this.state.setHighContrast(e.target.checked);
@@ -1831,5 +1891,14 @@ export class UIController {
       ta.remove();
     }
     this.showToast(t(this.state.lang, 'linkCopied'));
+  }
+
+  destroy() {
+    clearTimeout(this.kioskTimer);
+    clearTimeout(this.toastTimer);
+    for (const { type, fn, options } of this.windowListeners) {
+      window.removeEventListener(type, fn, options);
+    }
+    this.windowListeners = [];
   }
 }

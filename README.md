@@ -24,8 +24,9 @@
 ## التشغيل السريع والاختبارات
 
 ```bash
-# تثبيت أدوات الاختبار (Playwright)
+# تثبيت أدوات الاختبار ومتصفح Playwright Chromium
 npm install
+npx playwright install chromium
 
 # تشغيل الخادم المحلي (يدعم الملفات الثابتة + نقطة /api/books)
 npm start
@@ -40,6 +41,14 @@ npm test
 # تشغيل اختبارات الأداء وقابلية التوسع (106 و 100 و 500 و 1000 و 2000 جناح)
 npm run benchmark
 ```
+
+### النشر المباشر على Laravel Forge
+التطبيق لا يحتاج إلى أي خطوة بناء (`Zero Build Step` — يعمل بـ ES Modules قياسية مع ملفات `vendor/` محلية)، ويدعم النشر على **Laravel Forge** بطريقتين:
+1. **موقع ثابت عبر Nginx مباشرة (الأسرع والأخف)**:
+   - أنشئ موقعًا من نوع **Static HTML** (أو PHP)، واضبط **Web Directory** على `/` بدلًا من `/public`.
+   - يعمل البحث في الأجنحة والمرافق والكتب تلقائيًا من ملفات `data/*.json` دون الحاجة إلى تشغيل خادم Node.
+2. **مع خادم Node للـ API الخلفي (`/api/books`) (اختياري)**:
+   - شغّل `PORT=4173 node server.mjs` كـ **Daemon** في Forge ووجّه Nginx عبر `proxy_pass http://127.0.0.1:4173;`.
 
 ### معاملات الروابط السريعة (URL Query Parameters)
 - `?q=A-26` أو `?q=جورس` — البحث المباشر أو تحديد جناح.

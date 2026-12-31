@@ -123,6 +123,7 @@ export function normalizeVenueDataset(raw) {
   }));
   const normalizedEdges = (navgraph.edges || []).map(e => ({
     ...e,
+    dist: Number(e.dist ?? e.weight ?? 1),
     floorId: e.floorId || 'F1',
     accessible: e.accessible !== false,
     restricted: Boolean(e.restricted),

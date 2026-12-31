@@ -127,7 +127,7 @@ export class RenderScheduler {
   }
 
   schedule() {
-    if (this.rafId !== null || !this.canRun()) return;
+    if (this.rafId !== null || this.inFrame || !this.canRun()) return;
     this.activeLoops = 1;
     this.lastTimestamp = performance.now();
     this.rafId = requestAnimationFrame((now) => this.step(now));
@@ -138,6 +138,7 @@ export class RenderScheduler {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
+    this.inFrame = false;
     this.activeLoops = 0;
   }
 
@@ -151,12 +152,23 @@ export class RenderScheduler {
     this.lastTimestamp = now;
 
     const frameStart = performance.now();
-    const { needsMoreFrames = false, rendered = false } = this.onFrame({
-      now,
-      dt: dtSec,
-      dirty: this.dirty,
-      reducedMotion: this.reducedMotion,
-    }) || {};
+    let needsMoreFrames = false;
+    let rendered = false;
+    this.inFrame = true;
+    try {
+      const res = this.onFrame({
+        now,
+        dt: dtSec,
+        dirty: this.dirty,
+        reducedMotion: this.reducedMotion,
+      }) || {};
+      needsMoreFrames = Boolean(res.needsMoreFrames);
+      rendered = Boolean(res.rendered);
+    } finally {
+      this.inFrame = false;
+    }
+
+    if (!this.canRun()) return;
 
     if (rendered) {
       const workMs = performance.now() - frameStart;
@@ -174,7 +186,7 @@ export class RenderScheduler {
     const hasDecorativeTasksOnly = this.reducedMotion &&
       [...this.continuousTasks].every(t => t === 'route-flow' || t === 'selection-pulse' || t === 'filter-pulse');
 
-    if (needsMoreFrames || (this.continuousTasks.size > 0 && !hasDecorativeTasksOnly) || this.dirty) {
+    if (this.rafId === null && (needsMoreFrames || (this.continuousTasks.size > 0 && !hasDecorativeTasksOnly) || this.dirty)) {
       this.activeLoops = 1;
       this.rafId = requestAnimationFrame((nextNow) => this.step(nextNow));
     }

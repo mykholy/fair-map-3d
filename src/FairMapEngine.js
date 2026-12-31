@@ -135,21 +135,51 @@ export class FairMapEngine {
   applyLiveVenueUpdate(nextData, selectId = null) {
     this.data = nextData;
     this.state.data = nextData;
+    this.state.closedEdges = new Set(
+      (nextData.navgraph?.edges || []).filter(e => e.closed).map(e => e.id)
+    );
+
+    // Rebind retained venue-owned targets against nextData BEFORE rebuilding maps
+    if (this.state.userLocation) {
+      const nextLoc = this.state.userLocation.kind === 'point'
+        ? this.state.userLocation
+        : (this.state.resolveTarget(this.state.userLocation.id) || this.state.resolveTarget('gate-1'));
+      this.state.userLocation = nextLoc;
+    }
+
+    const desiredSelId = selectId ?? this.state.selected?.id ?? null;
+    this.state.selected = desiredSelId ? this.state.resolveTarget(desiredSelId) : null;
+
     this.searchEngine.setData(nextData);
     this.router.setData(nextData);
     this.map2d.rebuildScene(nextData);
     this.map3d.rebuildScene(nextData);
-    if (selectId) {
-      const resolved = this.state.resolveTarget(selectId);
-      if (resolved) this.state.setSelected(resolved, false);
+
+    if (selectId && this.state.selected) {
+      this.state.setSelected(this.state.selected, false);
     }
-    if (this.state.route && !this.state.route.isMultiStop) {
-      const f = this.state.resolveTarget(this.state.routeFromId);
-      const dest = this.state.resolveTarget(this.state.routeToId);
-      if (f && dest) {
-        this.state.setRoute(this.router.computeRoute(f, dest, this.state.lang, this.ui.routeOptions()), f.id, dest.id);
+
+    if (this.state.route) {
+      if (this.state.route.isMultiStop) {
+        const startT = this.state.resolveTarget(this.state.visitStartId) || this.state.resolveTarget('gate-1');
+        const stopsT = this.state.visitList.map(id => this.state.resolveTarget(id));
+        const allValid = Boolean(startT) && stopsT.length > 0 && stopsT.every(Boolean);
+        const nextMulti = allValid
+          ? this.router.computeMultiStopRoute(startT, stopsT, this.state.visitRoundTrip, this.state.lang, this.ui.routeOptions())
+          : null;
+        this.state.setRoute(nextMulti);
+      } else {
+        const f = this.state.resolveTarget(this.state.routeFromId);
+        const dest = this.state.resolveTarget(this.state.routeToId);
+        if (f && dest) {
+          const nextRoute = this.router.computeRoute(f, dest, this.state.lang, this.ui.routeOptions());
+          this.state.setRoute(nextRoute, nextRoute ? f.id : null, nextRoute ? dest.id : null);
+        } else {
+          this.state.setRoute(null);
+        }
       }
     }
+
     this.ui.setData(nextData);
     if (this.studio.showNavGraph) this.map2d.renderStudioOverlay(true, this.state.closedEdges);
   }
@@ -160,6 +190,7 @@ export class FairMapEngine {
       ? { venueData: venuePayloadOrOptions }
       : venuePayloadOrOptions;
     const { data } = await VenueLoader.load(opts);
+    this.studio?.resetHistory();
     this.applyLiveVenueUpdate(data);
     return data;
   }
@@ -192,7 +223,10 @@ export class FairMapEngine {
   off(event, handler) { this.state.removeEventListener(event, handler); }
 
   destroy() {
-    this.perfOverlay?.destroy();
-    this.map3d?.destroy();
+    this.searchEngine?.abort?.();
+    this.ui?.destroy?.();
+    this.map2d?.destroy?.();
+    this.perfOverlay?.destroy?.();
+    this.map3d?.destroy?.();
   }
 }

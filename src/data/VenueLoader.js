@@ -24,9 +24,17 @@ export class VenueLoader {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const json = await res.json();
         const normalized = normalizeVenueDataset(json);
-        VenueLoader.saveOfflineSnapshot(normalized);
+        VenueLoader.saveOfflineSnapshot(normalized, options.apiUrl);
         return { data: normalized, warnings, fromCache: false };
       } catch (err) {
+        const cachedApi = VenueLoader.loadOfflineSnapshot(options.apiUrl);
+        if (cachedApi) {
+          warnings.push({ code: 'OFFLINE_CACHE_RESTORED', message: 'Offline cached API venue restored.' });
+          return { data: cachedApi, warnings, fromCache: true };
+        }
+        if (!options.fallbackToBundled) {
+          throw err;
+        }
         warnings.push({ code: 'API_LOAD_FAILED', message: err.message });
       }
     }
@@ -62,10 +70,10 @@ export class VenueLoader {
       }
 
       const normalized = normalizeVenueDataset(rawPayload);
-      if (syntheticCount === 0) VenueLoader.saveOfflineSnapshot(normalized);
+      if (syntheticCount === 0) VenueLoader.saveOfflineSnapshot(normalized, basePath);
       return { data: normalized, warnings, fromCache: false };
     } catch (err) {
-      const cached = VenueLoader.loadOfflineSnapshot();
+      const cached = VenueLoader.loadOfflineSnapshot(basePath);
       if (cached) {
         warnings.push({ code: 'OFFLINE_CACHE_RESTORED', message: 'Offline cached venue restored.' });
         return { data: cached, warnings, fromCache: true };
@@ -74,20 +82,24 @@ export class VenueLoader {
     }
   }
 
-  static saveOfflineSnapshot(normalized) {
+  static getSnapshotKey(sourceKey = './data') {
+    return `${STORAGE_KEY}:${sourceKey}`;
+  }
+
+  static saveOfflineSnapshot(normalized, sourceKey = './data') {
     try {
       if (typeof localStorage !== 'undefined' && normalized.booths.length <= 500) {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
+        localStorage.setItem(VenueLoader.getSnapshotKey(sourceKey), JSON.stringify(normalized));
       }
     } catch {
       // Ignore storage quota errors cleanly
     }
   }
 
-  static loadOfflineSnapshot() {
+  static loadOfflineSnapshot(sourceKey = './data') {
     try {
       if (typeof localStorage === 'undefined') return null;
-      const raw = localStorage.getItem(STORAGE_KEY);
+      const raw = localStorage.getItem(VenueLoader.getSnapshotKey(sourceKey));
       return raw ? normalizeVenueDataset(JSON.parse(raw)) : null;
     } catch {
       return null;

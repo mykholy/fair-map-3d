@@ -247,9 +247,19 @@ export class DiscoveryEngine {
     });
   }
 
+  abort() {
+    if (this.debounceTimer) {
+      clearTimeout(this.debounceTimer);
+      this.debounceTimer = null;
+    }
+    if (this.abortController) {
+      this.abortController.abort();
+      this.abortController = null;
+    }
+  }
+
   searchBooksAsync(rawQuery, { onStart, onDone, onError }) {
-    if (this.debounceTimer) clearTimeout(this.debounceTimer);
-    if (this.abortController) this.abortController.abort();
+    this.abort();
 
     if (!this.hasBookCatalog) {
       onDone?.([]);
@@ -266,7 +276,7 @@ export class DiscoveryEngine {
     this.debounceTimer = setTimeout(async () => {
       this.abortController = new AbortController();
       try {
-        if (!this.booksEndpoint) {
+        if (!this.booksEndpoint || this.staticBooksFallback) {
           onDone?.(this.searchLocalBooks(trimmed));
           return;
         }
@@ -274,6 +284,13 @@ export class DiscoveryEngine {
           signal: this.abortController.signal,
           headers: { Accept: 'application/json' },
         });
+        // Static Nginx / Laravel Forge static deployments without a /api/books route return 404:
+        // seamlessly fall back to the loaded data/books.json catalog while keeping 5xx server failures reported.
+        if ((res.status === 404 || res.status === 403) && Array.isArray(this.data.books)) {
+          this.staticBooksFallback = true;
+          onDone?.(this.searchLocalBooks(trimmed));
+          return;
+        }
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const payload = await res.json();
         const apiBooks = payload.books || [];

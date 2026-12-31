@@ -54,6 +54,24 @@ export class ResourceTracker {
     }
   }
 
+  disposeObjectTree(root) {
+    if (!root) return;
+    root.traverse?.((obj) => {
+      if (obj.isInstancedMesh && typeof obj.dispose === 'function') {
+        obj.dispose();
+      }
+      if (obj.geometry && !obj.userData?.sharedGeometry && !this.geometries.has(obj.geometry)) {
+        obj.geometry.dispose();
+      }
+      if (obj.material && !obj.userData?.sharedMaterial) {
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of mats) {
+          if (m && !this.materials.has(m)) m.dispose();
+        }
+      }
+    });
+  }
+
   disposeSceneResources() {
     for (const g of this.geometries) g.dispose();
     for (const m of this.materials) m.dispose();
