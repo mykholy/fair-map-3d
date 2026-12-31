@@ -129,7 +129,9 @@ Key visual highlights:
 ### Git Deliverables
 - **Repository:** `https://github.com/mykholy/fair-map-3d`
 - **Branch:** `feature/next-gen-premium-map-engine`
-- **Pull Request:** Created against `main` (see repository Pull Requests tab / PR link in release notes).
+- **Baseline Commit (`main`):** `b92afaf`
+- **Implementation Commit SHA:** `f9d344c`
+- **Pull Request:** [#1 — `feat: Fair Map 3D v2.0 — Next-Generation Premium Indoor Mapping Engine`](https://github.com/mykholy/fair-map-3d/pull/1)
 
 ### Running & Testing Locally
 ```bash
