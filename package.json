@@ -1,14 +1,19 @@
 {
   "name": "fair-map-3d",
-  "version": "1.0.0",
-  "description": "Interactive 2D/3D Indoor Exhibition Map (Three.js r170 + Inline SVG)",
+  "version": "2.0.0",
+  "description": "Next-Generation Reusable 2D/3D Indoor Mapping & Wayfinding Engine (Three.js r170 + Inline SVG)",
   "type": "module",
   "scripts": {
     "generate-data": "node scripts/generate-data.mjs",
     "start": "node server.mjs",
-    "dev": "node server.mjs"
+    "dev": "node server.mjs",
+    "test": "npx playwright test",
+    "benchmark": "node tests/benchmark-scalability.mjs"
   },
   "dependencies": {
     "three": "0.170.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.59.1"
   }
 }

@@ -1,6 +1,7 @@
 [
   {
     "id": "gate-1",
+    "floorId": "F1",
     "type": "gate",
     "code": "G1",
     "nameAr": "بوابة 1 · المدخل الرئيسي",
@@ -17,6 +18,7 @@
   },
   {
     "id": "gate-2",
+    "floorId": "F1",
     "type": "gate",
     "code": "G2",
     "nameAr": "بوابة 2 · مدخل كبار الشخصيات",
@@ -33,6 +35,7 @@
   },
   {
     "id": "gate-3",
+    "floorId": "F1",
     "type": "gate",
     "code": "G3",
     "nameAr": "بوابة 3 · إلى المصلى ودورات المياه",
@@ -49,6 +52,7 @@
   },
   {
     "id": "gate-4",
+    "floorId": "F1",
     "type": "gate",
     "code": "G4",
     "nameAr": "بوابة 4 · المدخل الجنوبي الغربي",
@@ -65,6 +69,7 @@
   },
   {
     "id": "gate-5",
+    "floorId": "F1",
     "type": "gate",
     "code": "G5",
     "nameAr": "بوابة 5 · المدخل الجنوبي الشرقي",
@@ -80,7 +85,42 @@
     "navNodeId": "g_5_6"
   },
   {
+    "id": "exit-1",
+    "floorId": "F1",
+    "type": "gate",
+    "code": "E1",
+    "nameAr": "مخرج طوارئ شمالي غربي",
+    "nameEn": "NW Emergency Exit",
+    "x": 12,
+    "y": 1,
+    "entry": [
+      12,
+      12
+    ],
+    "noteAr": "مخرج طوارئ معتمد",
+    "noteEn": "Emergency egress only",
+    "navNodeId": "g_0_0"
+  },
+  {
+    "id": "exit-2",
+    "floorId": "F1",
+    "type": "gate",
+    "code": "E2",
+    "nameAr": "مخرج طوارئ شمالي شرقي",
+    "nameEn": "NE Emergency Exit",
+    "x": 138,
+    "y": 1,
+    "entry": [
+      138,
+      12
+    ],
+    "noteAr": "مخرج طوارئ معتمد",
+    "noteEn": "Emergency egress only",
+    "navNodeId": "g_6_0"
+  },
+  {
     "id": "wc-1",
+    "floorId": "F1",
     "type": "restroom",
     "code": "WC-1",
     "nameAr": "دورات مياه الجناح الغربي",
@@ -92,33 +132,35 @@
       92
     ],
     "noteAr": "مجهزة لذوي الإعاقة",
-    "noteEn": "Accessible facility",
+    "noteEn": "Wheelchair accessible",
     "navNodeId": "n_12_92"
   },
   {
     "id": "wc-2",
+    "floorId": "F1",
     "type": "restroom",
     "code": "WC-2",
     "nameAr": "دورات مياه الجناح الشرقي",
     "nameEn": "East Wing Restrooms",
     "x": 140,
-    "y": 54,
+    "y": 52,
     "entry": [
       138,
-      54
+      51
     ],
     "noteAr": "بجوار بوابة 3",
     "noteEn": "Near Gate 3",
-    "navNodeId": "n_138_54"
+    "navNodeId": "g_6_3"
   },
   {
     "id": "wc-3",
+    "floorId": "F1",
     "type": "restroom",
     "code": "WC-3",
     "nameAr": "دورات مياه منطقة الأطفال",
     "nameEn": "Kids Area Restrooms",
     "x": 22,
-    "y": 9,
+    "y": 9.5,
     "entry": [
       22,
       12
@@ -129,22 +171,25 @@
   },
   {
     "id": "wc-4",
+    "floorId": "F1",
     "type": "restroom",
     "code": "WC-4",
     "nameAr": "دورات مياه كبار الشخصيات",
     "nameEn": "VIP Restrooms",
-    "x": 9,
+    "x": 9.5,
     "y": 20,
     "entry": [
       12,
       20
     ],
+    "restricted": true,
     "noteAr": "لكبار الشخصيات فقط",
     "noteEn": "VIP access only",
     "navNodeId": "n_12_20"
   },
   {
     "id": "prayer-1",
+    "floorId": "F1",
     "type": "prayer",
     "code": "PR-1",
     "nameAr": "مصلى الرجال",
@@ -161,60 +206,64 @@
   },
   {
     "id": "prayer-2",
+    "floorId": "F1",
     "type": "prayer",
     "code": "PR-2",
     "nameAr": "مصلى النساء",
     "nameEn": "Women Prayer Room",
     "x": 140,
-    "y": 57,
+    "y": 50,
     "entry": [
       138,
-      57
+      51
     ],
     "noteAr": "مدخل مستقل بجوار بوابة 3",
     "noteEn": "Dedicated entrance near Gate 3",
-    "navNodeId": "n_138_57"
+    "navNodeId": "g_6_3"
   },
   {
     "id": "info-1",
+    "floorId": "F1",
     "type": "info",
     "code": "INFO-1",
     "nameAr": "نقطة معلومات 1 · المدخل الرئيسي",
     "nameEn": "Info Point 1 · Main Entrance",
     "x": 69,
-    "y": 96,
+    "y": 96.5,
     "entry": [
       69,
       95
     ],
-    "noteAr": "استعلامات وكراسي متحركة",
-    "noteEn": "Helpdesk & wheelchairs",
+    "noteAr": "استعلامات وإرشاد الزوار",
+    "noteEn": "Visitor helpdesk",
     "navNodeId": "n_69_95"
   },
   {
     "id": "info-2",
+    "floorId": "F1",
     "type": "info",
     "code": "INFO-2",
     "nameAr": "نقطة معلومات 2 · الساحة الوسطى",
     "nameEn": "Info Point 2 · Central Hub",
-    "x": 75,
-    "y": 47,
+    "x": 81,
+    "y": 96.5,
     "entry": [
-      75,
-      51
+      81,
+      95
     ],
     "noteAr": "خرائط ورقية وإرشاد",
     "noteEn": "Printed guides & assistance",
-    "navNodeId": "g_3_3"
+    "navNodeId": "n_81_95"
   },
   {
     "id": "info-3",
+    "floorId": "F1",
     "type": "info",
     "code": "INFO-3",
     "nameAr": "نقطة معلومات 3 · الممر الشمالي",
     "nameEn": "Info Point 3 · North Concourse",
     "x": 83,
-    "y": 10,
+    "y": 10.5,
     "entry": [
       83,
       12
@@ -224,7 +273,145 @@
     "navNodeId": "n_83_12"
   },
   {
+    "id": "reg-1",
+    "floorId": "F1",
+    "type": "registration",
+    "code": "REG-1",
+    "nameAr": "مكتب التسجيل والتذاكر",
+    "nameEn": "Registration & Badges Desk",
+    "x": 101,
+    "y": 99,
+    "entry": [
+      101,
+      95
+    ],
+    "noteAr": "إصدار بطاقات الزوار والعارضين",
+    "noteEn": "Visitor & exhibitor badges",
+    "navNodeId": "n_101_95"
+  },
+  {
+    "id": "med-1",
+    "floorId": "F1",
+    "type": "medical",
+    "code": "MED-1",
+    "nameAr": "العيادة الطبية والإسعافات الأولية",
+    "nameEn": "Medical & First Aid Station",
+    "x": 10,
+    "y": 49,
+    "entry": [
+      12,
+      51
+    ],
+    "noteAr": "رعاية طبية طارئة على مدار الساعة",
+    "noteEn": "24/7 emergency medical care",
+    "navNodeId": "g_0_3"
+  },
+  {
+    "id": "sec-1",
+    "floorId": "F1",
+    "type": "security",
+    "code": "SEC-1",
+    "nameAr": "مكتب الأمن والمفقودات",
+    "nameEn": "Security & Lost-and-Found",
+    "x": 64,
+    "y": 98,
+    "entry": [
+      64,
+      95
+    ],
+    "noteAr": "بجوار المدخل الرئيسي",
+    "noteEn": "Adjacent to Main Entrance",
+    "navNodeId": "n_64_95"
+  },
+  {
+    "id": "acc-1",
+    "floorId": "F1",
+    "type": "accessibility",
+    "code": "ACC-1",
+    "nameAr": "خدمات ذوي الإعاقة والكراسي المتحركة",
+    "nameEn": "Accessibility & Wheelchair Services",
+    "x": 86,
+    "y": 98,
+    "entry": [
+      86,
+      95
+    ],
+    "noteAr": "إعارة كراسي متحركة ومسارات ميسّرة",
+    "noteEn": "Wheelchair loan & accessible assistance",
+    "navNodeId": "n_86_95"
+  },
+  {
+    "id": "elev-1",
+    "floorId": "F1",
+    "type": "elevator",
+    "code": "ELV-1",
+    "nameAr": "المصعد الكهربائي (إلى الميزانين)",
+    "nameEn": "Accessible Elevator (to Mezzanine)",
+    "x": 54,
+    "y": 10.5,
+    "entry": [
+      54,
+      12
+    ],
+    "noteAr": "مسار ميسّر لذوي الإعاقة والعربات",
+    "noteEn": "Step-free wheelchair elevator to F2",
+    "navNodeId": "g_2_0"
+  },
+  {
+    "id": "stairs-1",
+    "floorId": "F1",
+    "type": "stairs",
+    "code": "STR-1",
+    "nameAr": "السلم والدرج الكهربائي (إلى الميزانين)",
+    "nameEn": "Stairs & Escalator (to Mezzanine)",
+    "x": 96,
+    "y": 10.5,
+    "entry": [
+      96,
+      12
+    ],
+    "accessible": false,
+    "noteAr": "غير مخصص للكراسي المتحركة",
+    "noteEn": "Not wheelchair accessible",
+    "navNodeId": "g_4_0"
+  },
+  {
+    "id": "conf-f2-1",
+    "floorId": "F2",
+    "type": "conference",
+    "code": "CONF-1",
+    "nameAr": "قاعة المؤتمرات الكبرى (الميزانين)",
+    "nameEn": "Grand Conference Hall (Mezzanine)",
+    "x": 61,
+    "y": 21,
+    "entry": [
+      61,
+      30
+    ],
+    "noteAr": "الطابق الثاني · الميزانين",
+    "noteEn": "Floor 2 · Mezzanine",
+    "navNodeId": "f2_conf1"
+  },
+  {
+    "id": "conf-f2-2",
+    "floorId": "F2",
+    "type": "conference",
+    "code": "CONF-2",
+    "nameAr": "ملتقى الناشرين الدوليين (الميزانين)",
+    "nameEn": "International Publishers Forum (Mezzanine)",
+    "x": 89,
+    "y": 21,
+    "entry": [
+      89,
+      30
+    ],
+    "noteAr": "الطابق الثاني · الميزانين",
+    "noteEn": "Floor 2 · Mezzanine",
+    "navNodeId": "f2_conf2"
+  },
+  {
     "id": "cafe-1",
+    "floorId": "F1",
     "type": "cafe",
     "code": "CAF-1",
     "nameAr": "مقهى القراء 1",
@@ -241,22 +428,24 @@
   },
   {
     "id": "cafe-2",
+    "floorId": "F1",
     "type": "cafe",
     "code": "CAF-2",
     "nameAr": "مقهى الأدب 2",
     "nameEn": "Literature Café 2",
-    "x": 145,
-    "y": 67,
+    "x": 144.5,
+    "y": 72,
     "entry": [
       138,
-      67
+      72
     ],
     "noteAr": "مشروبات ومخبوزات",
     "noteEn": "Drinks & pastries",
-    "navNodeId": "n_138_67"
+    "navNodeId": "n_138_72"
   },
   {
     "id": "cafe-3",
+    "floorId": "F1",
     "type": "cafe",
     "code": "CAF-3",
     "nameAr": "مقهى الرواق 3",
@@ -272,44 +461,64 @@
     "navNodeId": "n_126_95"
   },
   {
+    "id": "rest-1",
+    "floorId": "F1",
+    "type": "restaurant",
+    "code": "DIN-1",
+    "nameAr": "ردهة المطاعم",
+    "nameEn": "Dining Court",
+    "x": 49,
+    "y": 100,
+    "entry": [
+      49,
+      95
+    ],
+    "noteAr": "وجبات سريعة ومأكولات متنوعة",
+    "noteEn": "Food court & refreshments",
+    "navNodeId": "n_49_95"
+  },
+  {
     "id": "fac-kids",
+    "floorId": "F1",
     "type": "kids",
     "code": "KIDS",
     "nameAr": "منطقة الأطفال",
     "nameEn": "Kids Area",
     "x": 33,
-    "y": 5,
+    "y": 5.5,
     "entry": [
       33,
       12
     ],
-    "noteAr": "ورش رسم وحكايات للأطفال",
-    "noteEn": "Children workshops & stories",
+    "noteAr": "ورش رسم ومسرح عرائس وحكايات",
+    "noteEn": "Children workshops, puppet stage & stories",
     "navNodeId": "n_33_12"
   },
   {
     "id": "fac-stage",
+    "floorId": "F1",
     "type": "stage",
     "code": "STAGE",
     "nameAr": "المسرح الرئيسي",
-    "nameEn": "Main Stage",
+    "nameEn": "Main Stage & Theater",
     "x": 75,
-    "y": 5,
+    "y": 5.5,
     "entry": [
       75,
       12
     ],
-    "noteAr": "الندوات الثقافية والأمسيات",
-    "noteEn": "Cultural talks & panels",
+    "noteAr": "الندوات الثقافية والأمسيات الشعرية",
+    "noteEn": "Cultural talks & poetry evenings",
     "navNodeId": "g_3_0"
   },
   {
     "id": "fac-workshop-1",
+    "floorId": "F1",
     "type": "workshop",
     "code": "WS-1",
-    "nameAr": "ورشة العمل 1",
+    "nameAr": "ورشة عمل 1",
     "nameEn": "Workshop 1",
-    "x": 145,
+    "x": 144.5,
     "y": 22,
     "entry": [
       138,
@@ -321,34 +530,88 @@
   },
   {
     "id": "fac-workshop-2",
+    "floorId": "F1",
     "type": "workshop",
     "code": "WS-2",
-    "nameAr": "ورشة العمل 2",
+    "nameAr": "ورشة عمل 2",
     "nameEn": "Workshop 2",
-    "x": 145,
-    "y": 40,
+    "x": 144.5,
+    "y": 39,
     "entry": [
       138,
-      40
+      39
     ],
     "noteAr": "ورش الكتابة والترجمة",
     "noteEn": "Writing & translation workshops",
-    "navNodeId": "n_138_40"
+    "navNodeId": "g_6_2"
   },
   {
     "id": "fac-signing",
+    "floorId": "F1",
     "type": "signing",
     "code": "SIGN",
     "nameAr": "منصة توقيع الكتب",
     "nameEn": "Book Signing Stage",
     "x": 108,
-    "y": 5,
+    "y": 5.5,
     "entry": [
       108,
       12
     ],
-    "noteAr": "جدول التوقيع اليومي",
+    "noteAr": "جدول التوقيع اليومي للمؤلفين",
     "noteEn": "Daily author signing schedule",
     "navNodeId": "n_108_12"
+  },
+  {
+    "id": "fac-companion",
+    "floorId": "F1",
+    "type": "exhibition",
+    "code": "EXH-1",
+    "nameAr": "المعرض المصاحب للمخطوطات",
+    "nameEn": "Companion Manuscripts Exhibition",
+    "x": 144.5,
+    "y": 60,
+    "entry": [
+      138,
+      60
+    ],
+    "noteAr": "نوادر المخطوطات والمصاحف التاريخية",
+    "noteEn": "Rare historic manuscripts gallery",
+    "navNodeId": "n_138_60"
+  },
+  {
+    "id": "fac-honor",
+    "floorId": "F1",
+    "type": "exhibition",
+    "code": "HONOR",
+    "nameAr": "جناح ضيف الشرف",
+    "nameEn": "Guest of Honour Pavilion",
+    "x": 64.5,
+    "y": 45.2,
+    "entry": [
+      64.5,
+      51
+    ],
+    "noteAr": "إصدارات وفعاليات الدولة ضيف الشرف",
+    "noteEn": "Guest of Honour cultural showcase",
+    "navNodeId": "n_64.5_51"
+  },
+  {
+    "id": "fac-vip-1",
+    "floorId": "F1",
+    "type": "vip",
+    "code": "VIP-1",
+    "nameAr": "صالة كبار الشخصيات 1",
+    "nameEn": "VIP Lounge 1",
+    "x": 5.4,
+    "y": 23,
+    "entry": [
+      12,
+      23
+    ],
+    "restricted": true,
+    "noteAr": "بطاقة VIP مطلوبة",
+    "noteEn": "VIP badge required",
+    "navNodeId": "n_12_23"
   }
 ]

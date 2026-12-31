@@ -2,2317 +2,3323 @@
   "nodes": [
     {
       "id": "g_0_0",
+      "floorId": "F1",
       "x": 12,
       "y": 12,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_1_0",
+      "floorId": "F1",
       "x": 34,
       "y": 12,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_2_0",
+      "floorId": "F1",
       "x": 54,
       "y": 12,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_3_0",
+      "floorId": "F1",
       "x": 75,
       "y": 12,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_4_0",
+      "floorId": "F1",
       "x": 96,
       "y": 12,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_5_0",
+      "floorId": "F1",
       "x": 116,
       "y": 12,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_6_0",
+      "floorId": "F1",
       "x": 138,
       "y": 12,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_0_1",
+      "floorId": "F1",
       "x": 12,
       "y": 26,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_1_1",
+      "floorId": "F1",
       "x": 34,
       "y": 26,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_2_1",
+      "floorId": "F1",
       "x": 54,
       "y": 26,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_3_1",
+      "floorId": "F1",
       "x": 75,
       "y": 26,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_4_1",
+      "floorId": "F1",
       "x": 96,
       "y": 26,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_5_1",
+      "floorId": "F1",
       "x": 116,
       "y": 26,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_6_1",
+      "floorId": "F1",
       "x": 138,
       "y": 26,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_0_2",
+      "floorId": "F1",
       "x": 12,
       "y": 39,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_1_2",
+      "floorId": "F1",
       "x": 34,
       "y": 39,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_2_2",
+      "floorId": "F1",
       "x": 54,
       "y": 39,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_3_2",
+      "floorId": "F1",
       "x": 75,
       "y": 39,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_4_2",
+      "floorId": "F1",
       "x": 96,
       "y": 39,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_5_2",
+      "floorId": "F1",
       "x": 116,
       "y": 39,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_6_2",
+      "floorId": "F1",
       "x": 138,
       "y": 39,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_0_3",
+      "floorId": "F1",
       "x": 12,
       "y": 51,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_1_3",
+      "floorId": "F1",
       "x": 34,
       "y": 51,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_2_3",
+      "floorId": "F1",
       "x": 54,
       "y": 51,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_3_3",
+      "floorId": "F1",
       "x": 75,
       "y": 51,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_4_3",
+      "floorId": "F1",
       "x": 96,
       "y": 51,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_5_3",
+      "floorId": "F1",
       "x": 116,
       "y": 51,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_6_3",
+      "floorId": "F1",
       "x": 138,
       "y": 51,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_0_4",
+      "floorId": "F1",
       "x": 12,
       "y": 66,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_1_4",
+      "floorId": "F1",
       "x": 34,
       "y": 66,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_2_4",
+      "floorId": "F1",
       "x": 54,
       "y": 66,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_3_4",
+      "floorId": "F1",
       "x": 75,
       "y": 66,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_4_4",
+      "floorId": "F1",
       "x": 96,
       "y": 66,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_5_4",
+      "floorId": "F1",
       "x": 116,
       "y": 66,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_6_4",
+      "floorId": "F1",
       "x": 138,
       "y": 66,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_0_5",
+      "floorId": "F1",
       "x": 12,
       "y": 81,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_1_5",
+      "floorId": "F1",
       "x": 34,
       "y": 81,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_2_5",
+      "floorId": "F1",
       "x": 54,
       "y": 81,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_3_5",
+      "floorId": "F1",
       "x": 75,
       "y": 81,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_4_5",
+      "floorId": "F1",
       "x": 96,
       "y": 81,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_5_5",
+      "floorId": "F1",
       "x": 116,
       "y": 81,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_6_5",
+      "floorId": "F1",
       "x": 138,
       "y": 81,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_0_6",
+      "floorId": "F1",
       "x": 12,
       "y": 95,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_1_6",
+      "floorId": "F1",
       "x": 34,
       "y": 95,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_2_6",
+      "floorId": "F1",
       "x": 54,
       "y": 95,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_3_6",
+      "floorId": "F1",
       "x": 75,
       "y": 95,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_4_6",
+      "floorId": "F1",
       "x": 96,
       "y": 95,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_5_6",
+      "floorId": "F1",
       "x": 116,
       "y": 95,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "g_6_6",
+      "floorId": "F1",
       "x": 138,
       "y": 95,
-      "kind": "intersection"
+      "kind": "intersection",
+      "accessible": true
     },
     {
       "id": "n_17_12",
+      "floorId": "F1",
       "x": 17,
       "y": 12,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_21_12",
+      "floorId": "F1",
       "x": 21,
       "y": 12,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_22_12",
+      "floorId": "F1",
       "x": 22,
       "y": 12,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_25_12",
+      "floorId": "F1",
       "x": 25,
       "y": 12,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_29_12",
+      "floorId": "F1",
       "x": 29,
       "y": 12,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_33_12",
+      "floorId": "F1",
       "x": 33,
       "y": 12,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_40.5_12",
+      "floorId": "F1",
       "x": 40.5,
       "y": 12,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_48_12",
+      "floorId": "F1",
       "x": 48,
       "y": 12,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_60.5_12",
+      "floorId": "F1",
       "x": 60.5,
       "y": 12,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_68_12",
+      "floorId": "F1",
       "x": 68,
       "y": 12,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_81_12",
+      "floorId": "F1",
       "x": 81,
       "y": 12,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_83_12",
+      "floorId": "F1",
       "x": 83,
       "y": 12,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_84.5_12",
+      "floorId": "F1",
       "x": 84.5,
       "y": 12,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_88_12",
+      "floorId": "F1",
       "x": 88,
       "y": 12,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_91.5_12",
+      "floorId": "F1",
       "x": 91.5,
       "y": 12,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_102.5_12",
+      "floorId": "F1",
       "x": 102.5,
       "y": 12,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_108_12",
+      "floorId": "F1",
       "x": 108,
       "y": 12,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_110_12",
+      "floorId": "F1",
       "x": 110,
       "y": 12,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_121_12",
+      "floorId": "F1",
       "x": 121,
       "y": 12,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_125_12",
+      "floorId": "F1",
       "x": 125,
       "y": 12,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_129_12",
+      "floorId": "F1",
       "x": 129,
       "y": 12,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_133_12",
+      "floorId": "F1",
       "x": 133,
       "y": 12,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_17_26",
+      "floorId": "F1",
       "x": 17,
       "y": 26,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_21_26",
+      "floorId": "F1",
       "x": 21,
       "y": 26,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_25_26",
+      "floorId": "F1",
       "x": 25,
       "y": 26,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_29_26",
+      "floorId": "F1",
       "x": 29,
       "y": 26,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
+    },
+    {
+      "id": "n_40.5_26",
+      "floorId": "F1",
+      "x": 40.5,
+      "y": 26,
+      "kind": "aisle",
+      "accessible": true
+    },
+    {
+      "id": "n_48_26",
+      "floorId": "F1",
+      "x": 48,
+      "y": 26,
+      "kind": "aisle",
+      "accessible": true
+    },
+    {
+      "id": "n_64.5_26",
+      "floorId": "F1",
+      "x": 64.5,
+      "y": 26,
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_81_26",
+      "floorId": "F1",
       "x": 81,
       "y": 26,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_84.5_26",
+      "floorId": "F1",
       "x": 84.5,
       "y": 26,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_88_26",
+      "floorId": "F1",
       "x": 88,
       "y": 26,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_91.5_26",
+      "floorId": "F1",
       "x": 91.5,
       "y": 26,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
+    },
+    {
+      "id": "n_102.5_26",
+      "floorId": "F1",
+      "x": 102.5,
+      "y": 26,
+      "kind": "aisle",
+      "accessible": true
+    },
+    {
+      "id": "n_110_26",
+      "floorId": "F1",
+      "x": 110,
+      "y": 26,
+      "kind": "aisle",
+      "accessible": true
+    },
+    {
+      "id": "n_121_26",
+      "floorId": "F1",
+      "x": 121,
+      "y": 26,
+      "kind": "aisle",
+      "accessible": true
+    },
+    {
+      "id": "n_125_26",
+      "floorId": "F1",
+      "x": 125,
+      "y": 26,
+      "kind": "aisle",
+      "accessible": true
+    },
+    {
+      "id": "n_129_26",
+      "floorId": "F1",
+      "x": 129,
+      "y": 26,
+      "kind": "aisle",
+      "accessible": true
+    },
+    {
+      "id": "n_133_26",
+      "floorId": "F1",
+      "x": 133,
+      "y": 26,
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_17_51",
+      "floorId": "F1",
       "x": 17,
       "y": 51,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_18.5_51",
+      "floorId": "F1",
       "x": 18.5,
       "y": 51,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_21_51",
+      "floorId": "F1",
       "x": 21,
       "y": 51,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_25_51",
+      "floorId": "F1",
       "x": 25,
       "y": 51,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_27_51",
+      "floorId": "F1",
       "x": 27,
       "y": 51,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_29_51",
+      "floorId": "F1",
       "x": 29,
       "y": 51,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_40.5_51",
+      "floorId": "F1",
       "x": 40.5,
       "y": 51,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_48_51",
+      "floorId": "F1",
       "x": 48,
       "y": 51,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_60.5_51",
+      "floorId": "F1",
       "x": 60.5,
       "y": 51,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
+    },
+    {
+      "id": "n_64.5_51",
+      "floorId": "F1",
+      "x": 64.5,
+      "y": 51,
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_68_51",
+      "floorId": "F1",
       "x": 68,
       "y": 51,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_82.5_51",
+      "floorId": "F1",
       "x": 82.5,
       "y": 51,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_90_51",
+      "floorId": "F1",
       "x": 90,
       "y": 51,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_102.5_51",
+      "floorId": "F1",
       "x": 102.5,
       "y": 51,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_110_51",
+      "floorId": "F1",
       "x": 110,
       "y": 51,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
+    },
+    {
+      "id": "n_127_51",
+      "floorId": "F1",
+      "x": 127,
+      "y": 51,
+      "kind": "aisle",
+      "accessible": true
+    },
+    {
+      "id": "n_102.5_66",
+      "floorId": "F1",
+      "x": 102.5,
+      "y": 66,
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_17_81",
+      "floorId": "F1",
       "x": 17,
       "y": 81,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_18.5_81",
+      "floorId": "F1",
       "x": 18.5,
       "y": 81,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_21_81",
+      "floorId": "F1",
       "x": 21,
       "y": 81,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_25_81",
+      "floorId": "F1",
       "x": 25,
       "y": 81,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_27_81",
+      "floorId": "F1",
       "x": 27,
       "y": 81,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_29_81",
+      "floorId": "F1",
       "x": 29,
       "y": 81,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_39_81",
+      "floorId": "F1",
       "x": 39,
       "y": 81,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_40.5_81",
+      "floorId": "F1",
       "x": 40.5,
       "y": 81,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_42.5_81",
+      "floorId": "F1",
       "x": 42.5,
       "y": 81,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_46_81",
+      "floorId": "F1",
       "x": 46,
       "y": 81,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_48_81",
+      "floorId": "F1",
       "x": 48,
       "y": 81,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_49.5_81",
+      "floorId": "F1",
       "x": 49.5,
       "y": 81,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_60.5_81",
+      "floorId": "F1",
       "x": 60.5,
       "y": 81,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_68_81",
+      "floorId": "F1",
       "x": 68,
       "y": 81,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_81_81",
+      "floorId": "F1",
       "x": 81,
       "y": 81,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_82.5_81",
+      "floorId": "F1",
       "x": 82.5,
       "y": 81,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_84.5_81",
+      "floorId": "F1",
       "x": 84.5,
       "y": 81,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_88_81",
+      "floorId": "F1",
       "x": 88,
       "y": 81,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_90_81",
+      "floorId": "F1",
       "x": 90,
       "y": 81,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_91.5_81",
+      "floorId": "F1",
       "x": 91.5,
       "y": 81,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_102.5_81",
+      "floorId": "F1",
       "x": 102.5,
       "y": 81,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_110_81",
+      "floorId": "F1",
       "x": 110,
       "y": 81,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_121_81",
+      "floorId": "F1",
       "x": 121,
       "y": 81,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_125_81",
+      "floorId": "F1",
       "x": 125,
       "y": 81,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_129_81",
+      "floorId": "F1",
       "x": 129,
       "y": 81,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_133_81",
+      "floorId": "F1",
       "x": 133,
       "y": 81,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_17_95",
+      "floorId": "F1",
       "x": 17,
       "y": 95,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_21_95",
+      "floorId": "F1",
       "x": 21,
       "y": 95,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_23_95",
+      "floorId": "F1",
       "x": 23,
       "y": 95,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_25_95",
+      "floorId": "F1",
       "x": 25,
       "y": 95,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_29_95",
+      "floorId": "F1",
       "x": 29,
       "y": 95,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_39_95",
+      "floorId": "F1",
       "x": 39,
       "y": 95,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_42.5_95",
+      "floorId": "F1",
       "x": 42.5,
       "y": 95,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_46_95",
+      "floorId": "F1",
       "x": 46,
       "y": 95,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
+    },
+    {
+      "id": "n_49_95",
+      "floorId": "F1",
+      "x": 49,
+      "y": 95,
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_49.5_95",
+      "floorId": "F1",
       "x": 49.5,
       "y": 95,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_59_95",
+      "floorId": "F1",
       "x": 59,
       "y": 95,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_62.5_95",
+      "floorId": "F1",
       "x": 62.5,
       "y": 95,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
+    },
+    {
+      "id": "n_64_95",
+      "floorId": "F1",
+      "x": 64,
+      "y": 95,
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_66_95",
+      "floorId": "F1",
       "x": 66,
       "y": 95,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_69_95",
+      "floorId": "F1",
       "x": 69,
       "y": 95,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_69.5_95",
+      "floorId": "F1",
       "x": 69.5,
       "y": 95,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_81_95",
+      "floorId": "F1",
       "x": 81,
       "y": 95,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_84.5_95",
+      "floorId": "F1",
       "x": 84.5,
       "y": 95,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
+    },
+    {
+      "id": "n_86_95",
+      "floorId": "F1",
+      "x": 86,
+      "y": 95,
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_88_95",
+      "floorId": "F1",
       "x": 88,
       "y": 95,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_91.5_95",
+      "floorId": "F1",
       "x": 91.5,
       "y": 95,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_101_95",
+      "floorId": "F1",
       "x": 101,
       "y": 95,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_104.5_95",
+      "floorId": "F1",
       "x": 104.5,
       "y": 95,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_108_95",
+      "floorId": "F1",
       "x": 108,
       "y": 95,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_111.5_95",
+      "floorId": "F1",
       "x": 111.5,
       "y": 95,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_121_95",
+      "floorId": "F1",
       "x": 121,
       "y": 95,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_125_95",
+      "floorId": "F1",
       "x": 125,
       "y": 95,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_126_95",
+      "floorId": "F1",
       "x": 126,
       "y": 95,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_129_95",
+      "floorId": "F1",
       "x": 129,
       "y": 95,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_133_95",
+      "floorId": "F1",
       "x": 133,
       "y": 95,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_12_20",
+      "floorId": "F1",
       "x": 12,
       "y": 20,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_12_23",
+      "floorId": "F1",
       "x": 12,
       "y": 23,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_12_41",
+      "floorId": "F1",
       "x": 12,
       "y": 41,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_12_64",
+      "floorId": "F1",
       "x": 12,
       "y": 64,
-      "kind": "aisle"
-    },
-    {
-      "id": "n_12_83",
-      "x": 12,
-      "y": 83,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_12_92",
+      "floorId": "F1",
       "x": 12,
       "y": 92,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_138_22",
+      "floorId": "F1",
       "x": 138,
       "y": 22,
-      "kind": "aisle"
-    },
-    {
-      "id": "n_138_40",
-      "x": 138,
-      "y": 40,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_138_47",
+      "floorId": "F1",
       "x": 138,
       "y": 47,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
     },
     {
-      "id": "n_138_54",
+      "id": "n_138_60",
+      "floorId": "F1",
       "x": 138,
-      "y": 54,
-      "kind": "aisle"
+      "y": 60,
+      "kind": "aisle",
+      "accessible": true
     },
     {
-      "id": "n_138_57",
+      "id": "n_138_72",
+      "floorId": "F1",
       "x": 138,
-      "y": 57,
-      "kind": "aisle"
-    },
-    {
-      "id": "n_138_67",
-      "x": 138,
-      "y": 67,
-      "kind": "aisle"
+      "y": 72,
+      "kind": "aisle",
+      "accessible": true
     },
     {
       "id": "n_138_84",
+      "floorId": "F1",
       "x": 138,
       "y": 84,
-      "kind": "aisle"
+      "kind": "aisle",
+      "accessible": true
+    },
+    {
+      "id": "f2_elev",
+      "floorId": "F2",
+      "x": 54,
+      "y": 30,
+      "kind": "elevator",
+      "accessible": true
+    },
+    {
+      "id": "f2_conf1",
+      "floorId": "F2",
+      "x": 61,
+      "y": 30,
+      "kind": "aisle",
+      "accessible": true
+    },
+    {
+      "id": "f2_mid",
+      "floorId": "F2",
+      "x": 75,
+      "y": 30,
+      "kind": "aisle",
+      "accessible": true
+    },
+    {
+      "id": "f2_conf2",
+      "floorId": "F2",
+      "x": 89,
+      "y": 30,
+      "kind": "aisle",
+      "accessible": true
+    },
+    {
+      "id": "f2_stairs",
+      "floorId": "F2",
+      "x": 96,
+      "y": 30,
+      "kind": "stairs",
+      "accessible": true
     }
   ],
   "edges": [
     {
       "id": "e1",
+      "floorId": "F1",
       "from": "g_0_0",
       "to": "n_17_12",
       "dist": 5,
-      "aisleWidth": 5.5
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e2",
+      "floorId": "F1",
       "from": "n_17_12",
       "to": "n_21_12",
       "dist": 4,
-      "aisleWidth": 5.5
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e3",
+      "floorId": "F1",
       "from": "n_21_12",
       "to": "n_22_12",
       "dist": 1,
-      "aisleWidth": 5.5
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e4",
+      "floorId": "F1",
       "from": "n_22_12",
       "to": "n_25_12",
       "dist": 3,
-      "aisleWidth": 5.5
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e5",
+      "floorId": "F1",
       "from": "n_25_12",
       "to": "n_29_12",
       "dist": 4,
-      "aisleWidth": 5.5
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e6",
+      "floorId": "F1",
       "from": "n_29_12",
       "to": "n_33_12",
       "dist": 4,
-      "aisleWidth": 5.5
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e7",
+      "floorId": "F1",
       "from": "n_33_12",
       "to": "g_1_0",
       "dist": 1,
-      "aisleWidth": 5.5
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e8",
+      "floorId": "F1",
       "from": "g_1_0",
       "to": "n_40.5_12",
       "dist": 6.5,
-      "aisleWidth": 5.5
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e9",
+      "floorId": "F1",
       "from": "n_40.5_12",
       "to": "n_48_12",
       "dist": 7.5,
-      "aisleWidth": 5.5
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e10",
+      "floorId": "F1",
       "from": "n_48_12",
       "to": "g_2_0",
       "dist": 6,
-      "aisleWidth": 5.5
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e11",
+      "floorId": "F1",
       "from": "g_2_0",
       "to": "n_60.5_12",
       "dist": 6.5,
-      "aisleWidth": 5.5
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e12",
+      "floorId": "F1",
       "from": "n_60.5_12",
       "to": "n_68_12",
       "dist": 7.5,
-      "aisleWidth": 5.5
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e13",
+      "floorId": "F1",
       "from": "n_68_12",
       "to": "g_3_0",
       "dist": 7,
-      "aisleWidth": 5.5
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e14",
+      "floorId": "F1",
       "from": "g_3_0",
       "to": "n_81_12",
       "dist": 6,
-      "aisleWidth": 5.5
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e15",
+      "floorId": "F1",
       "from": "n_81_12",
       "to": "n_83_12",
       "dist": 2,
-      "aisleWidth": 5.5
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e16",
+      "floorId": "F1",
       "from": "n_83_12",
       "to": "n_84.5_12",
       "dist": 1.5,
-      "aisleWidth": 5.5
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e17",
+      "floorId": "F1",
       "from": "n_84.5_12",
       "to": "n_88_12",
       "dist": 3.5,
-      "aisleWidth": 5.5
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e18",
+      "floorId": "F1",
       "from": "n_88_12",
       "to": "n_91.5_12",
       "dist": 3.5,
-      "aisleWidth": 5.5
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e19",
+      "floorId": "F1",
       "from": "n_91.5_12",
       "to": "g_4_0",
       "dist": 4.5,
-      "aisleWidth": 5.5
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e20",
+      "floorId": "F1",
       "from": "g_4_0",
       "to": "n_102.5_12",
       "dist": 6.5,
-      "aisleWidth": 5.5
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e21",
+      "floorId": "F1",
       "from": "n_102.5_12",
       "to": "n_108_12",
       "dist": 5.5,
-      "aisleWidth": 5.5
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e22",
+      "floorId": "F1",
       "from": "n_108_12",
       "to": "n_110_12",
       "dist": 2,
-      "aisleWidth": 5.5
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e23",
+      "floorId": "F1",
       "from": "n_110_12",
       "to": "g_5_0",
       "dist": 6,
-      "aisleWidth": 5.5
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e24",
+      "floorId": "F1",
       "from": "g_5_0",
       "to": "n_121_12",
       "dist": 5,
-      "aisleWidth": 5.5
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e25",
+      "floorId": "F1",
       "from": "n_121_12",
       "to": "n_125_12",
       "dist": 4,
-      "aisleWidth": 5.5
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e26",
+      "floorId": "F1",
       "from": "n_125_12",
       "to": "n_129_12",
       "dist": 4,
-      "aisleWidth": 5.5
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e27",
+      "floorId": "F1",
       "from": "n_129_12",
       "to": "n_133_12",
       "dist": 4,
-      "aisleWidth": 5.5
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e28",
+      "floorId": "F1",
       "from": "n_133_12",
       "to": "g_6_0",
       "dist": 5,
-      "aisleWidth": 5.5
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e29",
+      "floorId": "F1",
       "from": "g_0_1",
       "to": "n_17_26",
       "dist": 5,
-      "aisleWidth": 3.6
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e30",
+      "floorId": "F1",
       "from": "n_17_26",
       "to": "n_21_26",
       "dist": 4,
-      "aisleWidth": 3.6
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e31",
+      "floorId": "F1",
       "from": "n_21_26",
       "to": "n_25_26",
       "dist": 4,
-      "aisleWidth": 3.6
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e32",
+      "floorId": "F1",
       "from": "n_25_26",
       "to": "n_29_26",
       "dist": 4,
-      "aisleWidth": 3.6
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e33",
+      "floorId": "F1",
       "from": "n_29_26",
       "to": "g_1_1",
       "dist": 5,
-      "aisleWidth": 3.6
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e34",
+      "floorId": "F1",
       "from": "g_1_1",
-      "to": "g_2_1",
-      "dist": 20,
-      "aisleWidth": 3.6
+      "to": "n_40.5_26",
+      "dist": 6.5,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e35",
-      "from": "g_2_1",
-      "to": "g_3_1",
-      "dist": 21,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "n_40.5_26",
+      "to": "n_48_26",
+      "dist": 7.5,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e36",
-      "from": "g_3_1",
-      "to": "n_81_26",
+      "floorId": "F1",
+      "from": "n_48_26",
+      "to": "g_2_1",
       "dist": 6,
-      "aisleWidth": 3.6
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e37",
-      "from": "n_81_26",
-      "to": "n_84.5_26",
-      "dist": 3.5,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "g_2_1",
+      "to": "n_64.5_26",
+      "dist": 10.5,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e38",
-      "from": "n_84.5_26",
-      "to": "n_88_26",
-      "dist": 3.5,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "n_64.5_26",
+      "to": "g_3_1",
+      "dist": 10.5,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e39",
-      "from": "n_88_26",
-      "to": "n_91.5_26",
-      "dist": 3.5,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "g_3_1",
+      "to": "n_81_26",
+      "dist": 6,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e40",
-      "from": "n_91.5_26",
-      "to": "g_4_1",
-      "dist": 4.5,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "n_81_26",
+      "to": "n_84.5_26",
+      "dist": 3.5,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e41",
-      "from": "g_4_1",
-      "to": "g_5_1",
-      "dist": 20,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "n_84.5_26",
+      "to": "n_88_26",
+      "dist": 3.5,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e42",
-      "from": "g_5_1",
-      "to": "g_6_1",
-      "dist": 22,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "n_88_26",
+      "to": "n_91.5_26",
+      "dist": 3.5,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e43",
-      "from": "g_0_2",
-      "to": "g_1_2",
-      "dist": 22,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "n_91.5_26",
+      "to": "g_4_1",
+      "dist": 4.5,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e44",
-      "from": "g_1_2",
-      "to": "g_2_2",
-      "dist": 20,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "g_4_1",
+      "to": "n_102.5_26",
+      "dist": 6.5,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e45",
-      "from": "g_2_2",
-      "to": "g_3_2",
-      "dist": 21,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "n_102.5_26",
+      "to": "n_110_26",
+      "dist": 7.5,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e46",
-      "from": "g_3_2",
-      "to": "g_4_2",
-      "dist": 21,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "n_110_26",
+      "to": "g_5_1",
+      "dist": 6,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e47",
-      "from": "g_4_2",
-      "to": "g_5_2",
-      "dist": 20,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "g_5_1",
+      "to": "n_121_26",
+      "dist": 5,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e48",
-      "from": "g_5_2",
-      "to": "g_6_2",
-      "dist": 22,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "n_121_26",
+      "to": "n_125_26",
+      "dist": 4,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e49",
-      "from": "g_0_3",
-      "to": "n_17_51",
-      "dist": 5,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "n_125_26",
+      "to": "n_129_26",
+      "dist": 4,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e50",
-      "from": "n_17_51",
-      "to": "n_18.5_51",
-      "dist": 1.5,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "n_129_26",
+      "to": "n_133_26",
+      "dist": 4,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e51",
-      "from": "n_18.5_51",
-      "to": "n_21_51",
-      "dist": 2.5,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "n_133_26",
+      "to": "g_6_1",
+      "dist": 5,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e52",
-      "from": "n_21_51",
-      "to": "n_25_51",
-      "dist": 4,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "g_0_2",
+      "to": "g_1_2",
+      "dist": 22,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e53",
-      "from": "n_25_51",
-      "to": "n_27_51",
-      "dist": 2,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "g_1_2",
+      "to": "g_2_2",
+      "dist": 20,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e54",
-      "from": "n_27_51",
-      "to": "n_29_51",
-      "dist": 2,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "g_2_2",
+      "to": "g_3_2",
+      "dist": 21,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e55",
-      "from": "n_29_51",
-      "to": "g_1_3",
-      "dist": 5,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "g_3_2",
+      "to": "g_4_2",
+      "dist": 21,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e56",
-      "from": "g_1_3",
-      "to": "n_40.5_51",
-      "dist": 6.5,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "g_4_2",
+      "to": "g_5_2",
+      "dist": 20,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e57",
-      "from": "n_40.5_51",
-      "to": "n_48_51",
-      "dist": 7.5,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "g_5_2",
+      "to": "g_6_2",
+      "dist": 22,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e58",
-      "from": "n_48_51",
-      "to": "g_2_3",
-      "dist": 6,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "g_0_3",
+      "to": "n_17_51",
+      "dist": 5,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e59",
-      "from": "g_2_3",
-      "to": "n_60.5_51",
-      "dist": 6.5,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "n_17_51",
+      "to": "n_18.5_51",
+      "dist": 1.5,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e60",
-      "from": "n_60.5_51",
-      "to": "n_68_51",
-      "dist": 7.5,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "n_18.5_51",
+      "to": "n_21_51",
+      "dist": 2.5,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e61",
-      "from": "n_68_51",
-      "to": "g_3_3",
-      "dist": 7,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "n_21_51",
+      "to": "n_25_51",
+      "dist": 4,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e62",
-      "from": "g_3_3",
-      "to": "n_82.5_51",
-      "dist": 7.5,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "n_25_51",
+      "to": "n_27_51",
+      "dist": 2,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e63",
-      "from": "n_82.5_51",
-      "to": "n_90_51",
-      "dist": 7.5,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "n_27_51",
+      "to": "n_29_51",
+      "dist": 2,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e64",
-      "from": "n_90_51",
-      "to": "g_4_3",
-      "dist": 6,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "n_29_51",
+      "to": "g_1_3",
+      "dist": 5,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e65",
-      "from": "g_4_3",
-      "to": "n_102.5_51",
+      "floorId": "F1",
+      "from": "g_1_3",
+      "to": "n_40.5_51",
       "dist": 6.5,
-      "aisleWidth": 5.5
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e66",
-      "from": "n_102.5_51",
-      "to": "n_110_51",
+      "floorId": "F1",
+      "from": "n_40.5_51",
+      "to": "n_48_51",
       "dist": 7.5,
-      "aisleWidth": 5.5
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e67",
-      "from": "n_110_51",
-      "to": "g_5_3",
+      "floorId": "F1",
+      "from": "n_48_51",
+      "to": "g_2_3",
       "dist": 6,
-      "aisleWidth": 5.5
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e68",
-      "from": "g_5_3",
-      "to": "g_6_3",
-      "dist": 22,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "g_2_3",
+      "to": "n_60.5_51",
+      "dist": 6.5,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e69",
-      "from": "g_0_4",
-      "to": "g_1_4",
-      "dist": 22,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "n_60.5_51",
+      "to": "n_64.5_51",
+      "dist": 4,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e70",
-      "from": "g_1_4",
-      "to": "g_2_4",
-      "dist": 20,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "n_64.5_51",
+      "to": "n_68_51",
+      "dist": 3.5,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e71",
-      "from": "g_2_4",
-      "to": "g_3_4",
-      "dist": 21,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "n_68_51",
+      "to": "g_3_3",
+      "dist": 7,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e72",
-      "from": "g_3_4",
-      "to": "g_4_4",
-      "dist": 21,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "g_3_3",
+      "to": "n_82.5_51",
+      "dist": 7.5,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e73",
-      "from": "g_4_4",
-      "to": "g_5_4",
-      "dist": 20,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "n_82.5_51",
+      "to": "n_90_51",
+      "dist": 7.5,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e74",
-      "from": "g_5_4",
-      "to": "g_6_4",
-      "dist": 22,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "n_90_51",
+      "to": "g_4_3",
+      "dist": 6,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e75",
-      "from": "g_0_5",
-      "to": "n_17_81",
-      "dist": 5,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "g_4_3",
+      "to": "n_102.5_51",
+      "dist": 6.5,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e76",
-      "from": "n_17_81",
-      "to": "n_18.5_81",
-      "dist": 1.5,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "n_102.5_51",
+      "to": "n_110_51",
+      "dist": 7.5,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e77",
-      "from": "n_18.5_81",
-      "to": "n_21_81",
-      "dist": 2.5,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "n_110_51",
+      "to": "g_5_3",
+      "dist": 6,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e78",
-      "from": "n_21_81",
-      "to": "n_25_81",
-      "dist": 4,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "g_5_3",
+      "to": "n_127_51",
+      "dist": 11,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e79",
-      "from": "n_25_81",
-      "to": "n_27_81",
-      "dist": 2,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "n_127_51",
+      "to": "g_6_3",
+      "dist": 11,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e80",
-      "from": "n_27_81",
-      "to": "n_29_81",
-      "dist": 2,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "g_0_4",
+      "to": "g_1_4",
+      "dist": 22,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e81",
-      "from": "n_29_81",
-      "to": "g_1_5",
-      "dist": 5,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "g_1_4",
+      "to": "g_2_4",
+      "dist": 20,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e82",
-      "from": "g_1_5",
-      "to": "n_39_81",
-      "dist": 5,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "g_2_4",
+      "to": "g_3_4",
+      "dist": 21,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e83",
-      "from": "n_39_81",
-      "to": "n_40.5_81",
-      "dist": 1.5,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "g_3_4",
+      "to": "g_4_4",
+      "dist": 21,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e84",
-      "from": "n_40.5_81",
-      "to": "n_42.5_81",
-      "dist": 2,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "g_4_4",
+      "to": "n_102.5_66",
+      "dist": 6.5,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e85",
-      "from": "n_42.5_81",
-      "to": "n_46_81",
-      "dist": 3.5,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "n_102.5_66",
+      "to": "g_5_4",
+      "dist": 13.5,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e86",
-      "from": "n_46_81",
-      "to": "n_48_81",
-      "dist": 2,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "g_5_4",
+      "to": "g_6_4",
+      "dist": 22,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e87",
-      "from": "n_48_81",
-      "to": "n_49.5_81",
-      "dist": 1.5,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "g_0_5",
+      "to": "n_17_81",
+      "dist": 5,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e88",
-      "from": "n_49.5_81",
-      "to": "g_2_5",
-      "dist": 4.5,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "n_17_81",
+      "to": "n_18.5_81",
+      "dist": 1.5,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e89",
-      "from": "g_2_5",
-      "to": "n_60.5_81",
-      "dist": 6.5,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "n_18.5_81",
+      "to": "n_21_81",
+      "dist": 2.5,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e90",
-      "from": "n_60.5_81",
-      "to": "n_68_81",
-      "dist": 7.5,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "n_21_81",
+      "to": "n_25_81",
+      "dist": 4,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e91",
-      "from": "n_68_81",
-      "to": "g_3_5",
-      "dist": 7,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "n_25_81",
+      "to": "n_27_81",
+      "dist": 2,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e92",
-      "from": "g_3_5",
-      "to": "n_81_81",
-      "dist": 6,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "n_27_81",
+      "to": "n_29_81",
+      "dist": 2,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e93",
-      "from": "n_81_81",
-      "to": "n_82.5_81",
-      "dist": 1.5,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "n_29_81",
+      "to": "g_1_5",
+      "dist": 5,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e94",
-      "from": "n_82.5_81",
-      "to": "n_84.5_81",
-      "dist": 2,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "g_1_5",
+      "to": "n_39_81",
+      "dist": 5,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e95",
-      "from": "n_84.5_81",
-      "to": "n_88_81",
-      "dist": 3.5,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "n_39_81",
+      "to": "n_40.5_81",
+      "dist": 1.5,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e96",
-      "from": "n_88_81",
-      "to": "n_90_81",
+      "floorId": "F1",
+      "from": "n_40.5_81",
+      "to": "n_42.5_81",
       "dist": 2,
-      "aisleWidth": 3.6
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e97",
-      "from": "n_90_81",
-      "to": "n_91.5_81",
-      "dist": 1.5,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "n_42.5_81",
+      "to": "n_46_81",
+      "dist": 3.5,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e98",
-      "from": "n_91.5_81",
-      "to": "g_4_5",
-      "dist": 4.5,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "n_46_81",
+      "to": "n_48_81",
+      "dist": 2,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e99",
-      "from": "g_4_5",
-      "to": "n_102.5_81",
-      "dist": 6.5,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "n_48_81",
+      "to": "n_49.5_81",
+      "dist": 1.5,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e100",
-      "from": "n_102.5_81",
-      "to": "n_110_81",
-      "dist": 7.5,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "n_49.5_81",
+      "to": "g_2_5",
+      "dist": 4.5,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e101",
-      "from": "n_110_81",
-      "to": "g_5_5",
-      "dist": 6,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "g_2_5",
+      "to": "n_60.5_81",
+      "dist": 6.5,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e102",
-      "from": "g_5_5",
-      "to": "n_121_81",
-      "dist": 5,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "n_60.5_81",
+      "to": "n_68_81",
+      "dist": 7.5,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e103",
-      "from": "n_121_81",
-      "to": "n_125_81",
-      "dist": 4,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "n_68_81",
+      "to": "g_3_5",
+      "dist": 7,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e104",
-      "from": "n_125_81",
-      "to": "n_129_81",
-      "dist": 4,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "g_3_5",
+      "to": "n_81_81",
+      "dist": 6,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e105",
-      "from": "n_129_81",
-      "to": "n_133_81",
-      "dist": 4,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "n_81_81",
+      "to": "n_82.5_81",
+      "dist": 1.5,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e106",
-      "from": "n_133_81",
-      "to": "g_6_5",
-      "dist": 5,
-      "aisleWidth": 3.6
+      "floorId": "F1",
+      "from": "n_82.5_81",
+      "to": "n_84.5_81",
+      "dist": 2,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e107",
-      "from": "g_0_6",
-      "to": "n_17_95",
-      "dist": 5,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "n_84.5_81",
+      "to": "n_88_81",
+      "dist": 3.5,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e108",
-      "from": "n_17_95",
-      "to": "n_21_95",
-      "dist": 4,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "n_88_81",
+      "to": "n_90_81",
+      "dist": 2,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e109",
-      "from": "n_21_95",
-      "to": "n_23_95",
-      "dist": 2,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "n_90_81",
+      "to": "n_91.5_81",
+      "dist": 1.5,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e110",
-      "from": "n_23_95",
-      "to": "n_25_95",
-      "dist": 2,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "n_91.5_81",
+      "to": "g_4_5",
+      "dist": 4.5,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e111",
-      "from": "n_25_95",
-      "to": "n_29_95",
-      "dist": 4,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "g_4_5",
+      "to": "n_102.5_81",
+      "dist": 6.5,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e112",
-      "from": "n_29_95",
-      "to": "g_1_6",
-      "dist": 5,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "n_102.5_81",
+      "to": "n_110_81",
+      "dist": 7.5,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e113",
-      "from": "g_1_6",
-      "to": "n_39_95",
-      "dist": 5,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "n_110_81",
+      "to": "g_5_5",
+      "dist": 6,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e114",
-      "from": "n_39_95",
-      "to": "n_42.5_95",
-      "dist": 3.5,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "g_5_5",
+      "to": "n_121_81",
+      "dist": 5,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e115",
-      "from": "n_42.5_95",
-      "to": "n_46_95",
-      "dist": 3.5,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "n_121_81",
+      "to": "n_125_81",
+      "dist": 4,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e116",
-      "from": "n_46_95",
-      "to": "n_49.5_95",
-      "dist": 3.5,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "n_125_81",
+      "to": "n_129_81",
+      "dist": 4,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e117",
-      "from": "n_49.5_95",
-      "to": "g_2_6",
-      "dist": 4.5,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "n_129_81",
+      "to": "n_133_81",
+      "dist": 4,
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e118",
-      "from": "g_2_6",
-      "to": "n_59_95",
+      "floorId": "F1",
+      "from": "n_133_81",
+      "to": "g_6_5",
       "dist": 5,
-      "aisleWidth": 5.5
+      "aisleWidth": 3.8,
+      "accessible": true
     },
     {
       "id": "e119",
-      "from": "n_59_95",
-      "to": "n_62.5_95",
-      "dist": 3.5,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "g_0_6",
+      "to": "n_17_95",
+      "dist": 5,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e120",
-      "from": "n_62.5_95",
-      "to": "n_66_95",
-      "dist": 3.5,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "n_17_95",
+      "to": "n_21_95",
+      "dist": 4,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e121",
-      "from": "n_66_95",
-      "to": "n_69_95",
-      "dist": 3,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "n_21_95",
+      "to": "n_23_95",
+      "dist": 2,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e122",
-      "from": "n_69_95",
-      "to": "n_69.5_95",
-      "dist": 0.5,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "n_23_95",
+      "to": "n_25_95",
+      "dist": 2,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e123",
-      "from": "n_69.5_95",
-      "to": "g_3_6",
-      "dist": 5.5,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "n_25_95",
+      "to": "n_29_95",
+      "dist": 4,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e124",
-      "from": "g_3_6",
-      "to": "n_81_95",
-      "dist": 6,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "n_29_95",
+      "to": "g_1_6",
+      "dist": 5,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e125",
-      "from": "n_81_95",
-      "to": "n_84.5_95",
-      "dist": 3.5,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "g_1_6",
+      "to": "n_39_95",
+      "dist": 5,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e126",
-      "from": "n_84.5_95",
-      "to": "n_88_95",
+      "floorId": "F1",
+      "from": "n_39_95",
+      "to": "n_42.5_95",
       "dist": 3.5,
-      "aisleWidth": 5.5
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e127",
-      "from": "n_88_95",
-      "to": "n_91.5_95",
+      "floorId": "F1",
+      "from": "n_42.5_95",
+      "to": "n_46_95",
       "dist": 3.5,
-      "aisleWidth": 5.5
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e128",
-      "from": "n_91.5_95",
-      "to": "g_4_6",
-      "dist": 4.5,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "n_46_95",
+      "to": "n_49_95",
+      "dist": 3,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e129",
-      "from": "g_4_6",
-      "to": "n_101_95",
-      "dist": 5,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "n_49_95",
+      "to": "n_49.5_95",
+      "dist": 0.5,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e130",
-      "from": "n_101_95",
-      "to": "n_104.5_95",
-      "dist": 3.5,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "n_49.5_95",
+      "to": "g_2_6",
+      "dist": 4.5,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e131",
-      "from": "n_104.5_95",
-      "to": "n_108_95",
-      "dist": 3.5,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "g_2_6",
+      "to": "n_59_95",
+      "dist": 5,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e132",
-      "from": "n_108_95",
-      "to": "n_111.5_95",
+      "floorId": "F1",
+      "from": "n_59_95",
+      "to": "n_62.5_95",
       "dist": 3.5,
-      "aisleWidth": 5.5
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e133",
-      "from": "n_111.5_95",
-      "to": "g_5_6",
-      "dist": 4.5,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "n_62.5_95",
+      "to": "n_64_95",
+      "dist": 1.5,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e134",
-      "from": "g_5_6",
-      "to": "n_121_95",
-      "dist": 5,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "n_64_95",
+      "to": "n_66_95",
+      "dist": 2,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e135",
-      "from": "n_121_95",
-      "to": "n_125_95",
-      "dist": 4,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "n_66_95",
+      "to": "n_69_95",
+      "dist": 3,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e136",
-      "from": "n_125_95",
-      "to": "n_126_95",
-      "dist": 1,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "n_69_95",
+      "to": "n_69.5_95",
+      "dist": 0.5,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e137",
-      "from": "n_126_95",
-      "to": "n_129_95",
-      "dist": 3,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "n_69.5_95",
+      "to": "g_3_6",
+      "dist": 5.5,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e138",
-      "from": "n_129_95",
-      "to": "n_133_95",
-      "dist": 4,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "g_3_6",
+      "to": "n_81_95",
+      "dist": 6,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e139",
-      "from": "n_133_95",
-      "to": "g_6_6",
-      "dist": 5,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "n_81_95",
+      "to": "n_84.5_95",
+      "dist": 3.5,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e140",
-      "from": "g_0_0",
-      "to": "n_12_20",
-      "dist": 8,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "n_84.5_95",
+      "to": "n_86_95",
+      "dist": 1.5,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e141",
-      "from": "n_12_20",
-      "to": "n_12_23",
-      "dist": 3,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "n_86_95",
+      "to": "n_88_95",
+      "dist": 2,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e142",
-      "from": "n_12_23",
-      "to": "g_0_1",
-      "dist": 3,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "n_88_95",
+      "to": "n_91.5_95",
+      "dist": 3.5,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e143",
-      "from": "g_0_1",
-      "to": "g_0_2",
-      "dist": 13,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "n_91.5_95",
+      "to": "g_4_6",
+      "dist": 4.5,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e144",
-      "from": "g_0_2",
-      "to": "n_12_41",
-      "dist": 2,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "g_4_6",
+      "to": "n_101_95",
+      "dist": 5,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e145",
-      "from": "n_12_41",
-      "to": "g_0_3",
-      "dist": 10,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "n_101_95",
+      "to": "n_104.5_95",
+      "dist": 3.5,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e146",
-      "from": "g_0_3",
-      "to": "n_12_64",
-      "dist": 13,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "n_104.5_95",
+      "to": "n_108_95",
+      "dist": 3.5,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e147",
-      "from": "n_12_64",
-      "to": "g_0_4",
-      "dist": 2,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "n_108_95",
+      "to": "n_111.5_95",
+      "dist": 3.5,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e148",
-      "from": "g_0_4",
-      "to": "g_0_5",
-      "dist": 15,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "n_111.5_95",
+      "to": "g_5_6",
+      "dist": 4.5,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e149",
-      "from": "g_0_5",
-      "to": "n_12_83",
-      "dist": 2,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "g_5_6",
+      "to": "n_121_95",
+      "dist": 5,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e150",
-      "from": "n_12_83",
-      "to": "n_12_92",
-      "dist": 9,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "n_121_95",
+      "to": "n_125_95",
+      "dist": 4,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e151",
-      "from": "n_12_92",
-      "to": "g_0_6",
-      "dist": 3,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "n_125_95",
+      "to": "n_126_95",
+      "dist": 1,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e152",
-      "from": "g_1_0",
-      "to": "g_1_1",
-      "dist": 14,
-      "aisleWidth": 4.2
+      "floorId": "F1",
+      "from": "n_126_95",
+      "to": "n_129_95",
+      "dist": 3,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e153",
-      "from": "g_1_1",
-      "to": "g_1_2",
-      "dist": 13,
-      "aisleWidth": 4.2
+      "floorId": "F1",
+      "from": "n_129_95",
+      "to": "n_133_95",
+      "dist": 4,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e154",
-      "from": "g_1_2",
-      "to": "g_1_3",
-      "dist": 12,
-      "aisleWidth": 4.2
+      "floorId": "F1",
+      "from": "n_133_95",
+      "to": "g_6_6",
+      "dist": 5,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e155",
-      "from": "g_1_3",
-      "to": "g_1_4",
-      "dist": 15,
-      "aisleWidth": 4.2
+      "floorId": "F1",
+      "from": "g_0_0",
+      "to": "n_12_20",
+      "dist": 8,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e156",
-      "from": "g_1_4",
-      "to": "g_1_5",
-      "dist": 15,
-      "aisleWidth": 4.2
+      "floorId": "F1",
+      "from": "n_12_20",
+      "to": "n_12_23",
+      "dist": 3,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e157",
-      "from": "g_1_5",
-      "to": "g_1_6",
-      "dist": 14,
-      "aisleWidth": 4.2
+      "floorId": "F1",
+      "from": "n_12_23",
+      "to": "g_0_1",
+      "dist": 3,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e158",
-      "from": "g_2_0",
-      "to": "g_2_1",
-      "dist": 14,
-      "aisleWidth": 4.2
+      "floorId": "F1",
+      "from": "g_0_1",
+      "to": "g_0_2",
+      "dist": 13,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e159",
-      "from": "g_2_1",
-      "to": "g_2_2",
-      "dist": 13,
-      "aisleWidth": 4.2
+      "floorId": "F1",
+      "from": "g_0_2",
+      "to": "n_12_41",
+      "dist": 2,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e160",
-      "from": "g_2_2",
-      "to": "g_2_3",
-      "dist": 12,
-      "aisleWidth": 4.2
+      "floorId": "F1",
+      "from": "n_12_41",
+      "to": "g_0_3",
+      "dist": 10,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e161",
-      "from": "g_2_3",
-      "to": "g_2_4",
-      "dist": 15,
-      "aisleWidth": 4.2
+      "floorId": "F1",
+      "from": "g_0_3",
+      "to": "n_12_64",
+      "dist": 13,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e162",
-      "from": "g_2_4",
-      "to": "g_2_5",
-      "dist": 15,
-      "aisleWidth": 4.2
+      "floorId": "F1",
+      "from": "n_12_64",
+      "to": "g_0_4",
+      "dist": 2,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e163",
-      "from": "g_2_5",
-      "to": "g_2_6",
-      "dist": 14,
-      "aisleWidth": 4.2
+      "floorId": "F1",
+      "from": "g_0_4",
+      "to": "g_0_5",
+      "dist": 15,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e164",
-      "from": "g_3_0",
-      "to": "g_3_1",
-      "dist": 14,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "g_0_5",
+      "to": "n_12_92",
+      "dist": 11,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e165",
-      "from": "g_3_1",
-      "to": "g_3_2",
-      "dist": 13,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "n_12_92",
+      "to": "g_0_6",
+      "dist": 3,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e166",
-      "from": "g_3_2",
-      "to": "g_3_3",
-      "dist": 12,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "g_1_0",
+      "to": "g_1_1",
+      "dist": 14,
+      "aisleWidth": 4.2,
+      "accessible": true
     },
     {
       "id": "e167",
-      "from": "g_3_3",
-      "to": "g_3_4",
-      "dist": 15,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "g_1_1",
+      "to": "g_1_2",
+      "dist": 13,
+      "aisleWidth": 4.2,
+      "accessible": true
     },
     {
       "id": "e168",
-      "from": "g_3_4",
-      "to": "g_3_5",
-      "dist": 15,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "g_1_2",
+      "to": "g_1_3",
+      "dist": 12,
+      "aisleWidth": 4.2,
+      "accessible": true
     },
     {
       "id": "e169",
-      "from": "g_3_5",
-      "to": "g_3_6",
-      "dist": 14,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "g_1_3",
+      "to": "g_1_4",
+      "dist": 15,
+      "aisleWidth": 4.2,
+      "accessible": true
     },
     {
       "id": "e170",
-      "from": "g_4_0",
-      "to": "g_4_1",
-      "dist": 14,
-      "aisleWidth": 4.2
+      "floorId": "F1",
+      "from": "g_1_4",
+      "to": "g_1_5",
+      "dist": 15,
+      "aisleWidth": 4.2,
+      "accessible": true
     },
     {
       "id": "e171",
-      "from": "g_4_1",
-      "to": "g_4_2",
-      "dist": 13,
-      "aisleWidth": 4.2
+      "floorId": "F1",
+      "from": "g_1_5",
+      "to": "g_1_6",
+      "dist": 14,
+      "aisleWidth": 4.2,
+      "accessible": true
     },
     {
       "id": "e172",
-      "from": "g_4_2",
-      "to": "g_4_3",
-      "dist": 12,
-      "aisleWidth": 4.2
+      "floorId": "F1",
+      "from": "g_2_0",
+      "to": "g_2_1",
+      "dist": 14,
+      "aisleWidth": 4.2,
+      "accessible": true
     },
     {
       "id": "e173",
-      "from": "g_4_3",
-      "to": "g_4_4",
-      "dist": 15,
-      "aisleWidth": 4.2
+      "floorId": "F1",
+      "from": "g_2_1",
+      "to": "g_2_2",
+      "dist": 13,
+      "aisleWidth": 4.2,
+      "accessible": true
     },
     {
       "id": "e174",
-      "from": "g_4_4",
-      "to": "g_4_5",
-      "dist": 15,
-      "aisleWidth": 4.2
+      "floorId": "F1",
+      "from": "g_2_2",
+      "to": "g_2_3",
+      "dist": 12,
+      "aisleWidth": 4.2,
+      "accessible": true
     },
     {
       "id": "e175",
-      "from": "g_4_5",
-      "to": "g_4_6",
-      "dist": 14,
-      "aisleWidth": 4.2
+      "floorId": "F1",
+      "from": "g_2_3",
+      "to": "g_2_4",
+      "dist": 15,
+      "aisleWidth": 4.2,
+      "accessible": true
     },
     {
       "id": "e176",
-      "from": "g_5_0",
-      "to": "g_5_1",
-      "dist": 14,
-      "aisleWidth": 4.2
+      "floorId": "F1",
+      "from": "g_2_4",
+      "to": "g_2_5",
+      "dist": 15,
+      "aisleWidth": 4.2,
+      "accessible": true
     },
     {
       "id": "e177",
-      "from": "g_5_1",
-      "to": "g_5_2",
-      "dist": 13,
-      "aisleWidth": 4.2
+      "floorId": "F1",
+      "from": "g_2_5",
+      "to": "g_2_6",
+      "dist": 14,
+      "aisleWidth": 4.2,
+      "accessible": true
     },
     {
       "id": "e178",
-      "from": "g_5_2",
-      "to": "g_5_3",
-      "dist": 12,
-      "aisleWidth": 4.2
+      "floorId": "F1",
+      "from": "g_3_0",
+      "to": "g_3_1",
+      "dist": 14,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e179",
-      "from": "g_5_3",
-      "to": "g_5_4",
-      "dist": 15,
-      "aisleWidth": 4.2
+      "floorId": "F1",
+      "from": "g_3_1",
+      "to": "g_3_2",
+      "dist": 13,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e180",
-      "from": "g_5_4",
-      "to": "g_5_5",
-      "dist": 15,
-      "aisleWidth": 4.2
+      "floorId": "F1",
+      "from": "g_3_2",
+      "to": "g_3_3",
+      "dist": 12,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e181",
-      "from": "g_5_5",
-      "to": "g_5_6",
-      "dist": 14,
-      "aisleWidth": 4.2
+      "floorId": "F1",
+      "from": "g_3_3",
+      "to": "g_3_4",
+      "dist": 15,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e182",
-      "from": "g_6_0",
-      "to": "n_138_22",
-      "dist": 10,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "g_3_4",
+      "to": "g_3_5",
+      "dist": 15,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e183",
-      "from": "n_138_22",
-      "to": "g_6_1",
-      "dist": 4,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "g_3_5",
+      "to": "g_3_6",
+      "dist": 14,
+      "aisleWidth": 5.5,
+      "accessible": true
     },
     {
       "id": "e184",
-      "from": "g_6_1",
-      "to": "g_6_2",
-      "dist": 13,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "g_4_0",
+      "to": "g_4_1",
+      "dist": 14,
+      "aisleWidth": 4.2,
+      "accessible": true
     },
     {
       "id": "e185",
-      "from": "g_6_2",
-      "to": "n_138_40",
-      "dist": 1,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "g_4_1",
+      "to": "g_4_2",
+      "dist": 13,
+      "aisleWidth": 4.2,
+      "accessible": true
     },
     {
       "id": "e186",
-      "from": "n_138_40",
-      "to": "n_138_47",
-      "dist": 7,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "g_4_2",
+      "to": "g_4_3",
+      "dist": 12,
+      "aisleWidth": 4.2,
+      "accessible": true
     },
     {
       "id": "e187",
-      "from": "n_138_47",
-      "to": "g_6_3",
-      "dist": 4,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "g_4_3",
+      "to": "g_4_4",
+      "dist": 15,
+      "aisleWidth": 4.2,
+      "accessible": true
     },
     {
       "id": "e188",
-      "from": "g_6_3",
-      "to": "n_138_54",
-      "dist": 3,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "g_4_4",
+      "to": "g_4_5",
+      "dist": 15,
+      "aisleWidth": 4.2,
+      "accessible": true
     },
     {
       "id": "e189",
-      "from": "n_138_54",
-      "to": "n_138_57",
-      "dist": 3,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "g_4_5",
+      "to": "g_4_6",
+      "dist": 14,
+      "aisleWidth": 4.2,
+      "accessible": true
     },
     {
       "id": "e190",
-      "from": "n_138_57",
-      "to": "g_6_4",
-      "dist": 9,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "g_5_0",
+      "to": "g_5_1",
+      "dist": 14,
+      "aisleWidth": 4.2,
+      "accessible": true
     },
     {
       "id": "e191",
-      "from": "g_6_4",
-      "to": "n_138_67",
-      "dist": 1,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "g_5_1",
+      "to": "g_5_2",
+      "dist": 13,
+      "aisleWidth": 4.2,
+      "accessible": true
     },
     {
       "id": "e192",
-      "from": "n_138_67",
-      "to": "g_6_5",
-      "dist": 14,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "g_5_2",
+      "to": "g_5_3",
+      "dist": 12,
+      "aisleWidth": 4.2,
+      "accessible": true
     },
     {
       "id": "e193",
-      "from": "g_6_5",
-      "to": "n_138_84",
-      "dist": 3,
-      "aisleWidth": 5.5
+      "floorId": "F1",
+      "from": "g_5_3",
+      "to": "g_5_4",
+      "dist": 15,
+      "aisleWidth": 4.2,
+      "accessible": true
     },
     {
       "id": "e194",
+      "floorId": "F1",
+      "from": "g_5_4",
+      "to": "g_5_5",
+      "dist": 15,
+      "aisleWidth": 4.2,
+      "accessible": true
+    },
+    {
+      "id": "e195",
+      "floorId": "F1",
+      "from": "g_5_5",
+      "to": "g_5_6",
+      "dist": 14,
+      "aisleWidth": 4.2,
+      "accessible": true
+    },
+    {
+      "id": "e196",
+      "floorId": "F1",
+      "from": "g_6_0",
+      "to": "n_138_22",
+      "dist": 10,
+      "aisleWidth": 5.5,
+      "accessible": true
+    },
+    {
+      "id": "e197",
+      "floorId": "F1",
+      "from": "n_138_22",
+      "to": "g_6_1",
+      "dist": 4,
+      "aisleWidth": 5.5,
+      "accessible": true
+    },
+    {
+      "id": "e198",
+      "floorId": "F1",
+      "from": "g_6_1",
+      "to": "g_6_2",
+      "dist": 13,
+      "aisleWidth": 5.5,
+      "accessible": true
+    },
+    {
+      "id": "e199",
+      "floorId": "F1",
+      "from": "g_6_2",
+      "to": "n_138_47",
+      "dist": 8,
+      "aisleWidth": 5.5,
+      "accessible": true
+    },
+    {
+      "id": "e200",
+      "floorId": "F1",
+      "from": "n_138_47",
+      "to": "g_6_3",
+      "dist": 4,
+      "aisleWidth": 5.5,
+      "accessible": true
+    },
+    {
+      "id": "e201",
+      "floorId": "F1",
+      "from": "g_6_3",
+      "to": "n_138_60",
+      "dist": 9,
+      "aisleWidth": 5.5,
+      "accessible": true
+    },
+    {
+      "id": "e202",
+      "floorId": "F1",
+      "from": "n_138_60",
+      "to": "g_6_4",
+      "dist": 6,
+      "aisleWidth": 5.5,
+      "accessible": true
+    },
+    {
+      "id": "e203",
+      "floorId": "F1",
+      "from": "g_6_4",
+      "to": "n_138_72",
+      "dist": 6,
+      "aisleWidth": 5.5,
+      "accessible": true
+    },
+    {
+      "id": "e204",
+      "floorId": "F1",
+      "from": "n_138_72",
+      "to": "g_6_5",
+      "dist": 9,
+      "aisleWidth": 5.5,
+      "accessible": true
+    },
+    {
+      "id": "e205",
+      "floorId": "F1",
+      "from": "g_6_5",
+      "to": "n_138_84",
+      "dist": 3,
+      "aisleWidth": 5.5,
+      "accessible": true
+    },
+    {
+      "id": "e206",
+      "floorId": "F1",
       "from": "n_138_84",
       "to": "g_6_6",
       "dist": 11,
-      "aisleWidth": 5.5
+      "aisleWidth": 5.5,
+      "accessible": true
+    },
+    {
+      "id": "e207",
+      "floorId": "F2",
+      "from": "f2_elev",
+      "to": "f2_conf1",
+      "dist": 7,
+      "aisleWidth": 4.5,
+      "accessible": true
+    },
+    {
+      "id": "e208",
+      "floorId": "F2",
+      "from": "f2_conf1",
+      "to": "f2_mid",
+      "dist": 14,
+      "aisleWidth": 4.5,
+      "accessible": true
+    },
+    {
+      "id": "e209",
+      "floorId": "F2",
+      "from": "f2_mid",
+      "to": "f2_conf2",
+      "dist": 14,
+      "aisleWidth": 4.5,
+      "accessible": true
+    },
+    {
+      "id": "e210",
+      "floorId": "F2",
+      "from": "f2_conf2",
+      "to": "f2_stairs",
+      "dist": 7,
+      "aisleWidth": 4.5,
+      "accessible": true
+    },
+    {
+      "id": "e211",
+      "floorId": "F1",
+      "from": "g_2_0",
+      "to": "f2_elev",
+      "dist": 18,
+      "aisleWidth": 3,
+      "accessible": true,
+      "transitionType": "elevator"
+    },
+    {
+      "id": "e212",
+      "floorId": "F1",
+      "from": "g_4_0",
+      "to": "f2_stairs",
+      "dist": 10,
+      "aisleWidth": 3,
+      "accessible": false,
+      "transitionType": "stairs"
     }
   ]
 }
