@@ -1,0 +1,354 @@
+[
+  {
+    "id": "gate-1",
+    "type": "gate",
+    "code": "G1",
+    "nameAr": "بوابة 1 · المدخل الرئيسي",
+    "nameEn": "Gate 1 · Main Entrance",
+    "x": 75,
+    "y": 103,
+    "entry": [
+      75,
+      95
+    ],
+    "noteAr": "",
+    "noteEn": "",
+    "navNodeId": "g_3_6"
+  },
+  {
+    "id": "gate-2",
+    "type": "gate",
+    "code": "G2",
+    "nameAr": "بوابة 2 · مدخل كبار الشخصيات",
+    "nameEn": "Gate 2 · VIP Entrance",
+    "x": 1,
+    "y": 51,
+    "entry": [
+      12,
+      51
+    ],
+    "noteAr": "مدخل كبار الشخصيات والضيوف",
+    "noteEn": "VIP & Guests entrance",
+    "navNodeId": "g_0_3"
+  },
+  {
+    "id": "gate-3",
+    "type": "gate",
+    "code": "G3",
+    "nameAr": "بوابة 3 · إلى المصلى ودورات المياه",
+    "nameEn": "Gate 3 · To Prayer & Restrooms",
+    "x": 149,
+    "y": 51,
+    "entry": [
+      138,
+      51
+    ],
+    "noteAr": "",
+    "noteEn": "",
+    "navNodeId": "g_6_3"
+  },
+  {
+    "id": "gate-4",
+    "type": "gate",
+    "code": "G4",
+    "nameAr": "بوابة 4 · المدخل الجنوبي الغربي",
+    "nameEn": "Gate 4 · South-West Gate",
+    "x": 34,
+    "y": 103,
+    "entry": [
+      34,
+      95
+    ],
+    "noteAr": "",
+    "noteEn": "",
+    "navNodeId": "g_1_6"
+  },
+  {
+    "id": "gate-5",
+    "type": "gate",
+    "code": "G5",
+    "nameAr": "بوابة 5 · المدخل الجنوبي الشرقي",
+    "nameEn": "Gate 5 · South-East Gate",
+    "x": 116,
+    "y": 103,
+    "entry": [
+      116,
+      95
+    ],
+    "noteAr": "",
+    "noteEn": "",
+    "navNodeId": "g_5_6"
+  },
+  {
+    "id": "wc-1",
+    "type": "restroom",
+    "code": "WC-1",
+    "nameAr": "دورات مياه الجناح الغربي",
+    "nameEn": "West Wing Restrooms",
+    "x": 10,
+    "y": 92,
+    "entry": [
+      12,
+      92
+    ],
+    "noteAr": "مجهزة لذوي الإعاقة",
+    "noteEn": "Accessible facility",
+    "navNodeId": "n_12_92"
+  },
+  {
+    "id": "wc-2",
+    "type": "restroom",
+    "code": "WC-2",
+    "nameAr": "دورات مياه الجناح الشرقي",
+    "nameEn": "East Wing Restrooms",
+    "x": 140,
+    "y": 54,
+    "entry": [
+      138,
+      54
+    ],
+    "noteAr": "بجوار بوابة 3",
+    "noteEn": "Near Gate 3",
+    "navNodeId": "n_138_54"
+  },
+  {
+    "id": "wc-3",
+    "type": "restroom",
+    "code": "WC-3",
+    "nameAr": "دورات مياه منطقة الأطفال",
+    "nameEn": "Kids Area Restrooms",
+    "x": 22,
+    "y": 9,
+    "entry": [
+      22,
+      12
+    ],
+    "noteAr": "داخل منطقة الأطفال والعائلات",
+    "noteEn": "Inside Kids & Family Area",
+    "navNodeId": "n_22_12"
+  },
+  {
+    "id": "wc-4",
+    "type": "restroom",
+    "code": "WC-4",
+    "nameAr": "دورات مياه كبار الشخصيات",
+    "nameEn": "VIP Restrooms",
+    "x": 9,
+    "y": 20,
+    "entry": [
+      12,
+      20
+    ],
+    "noteAr": "لكبار الشخصيات فقط",
+    "noteEn": "VIP access only",
+    "navNodeId": "n_12_20"
+  },
+  {
+    "id": "prayer-1",
+    "type": "prayer",
+    "code": "PR-1",
+    "nameAr": "مصلى الرجال",
+    "nameEn": "Men Prayer Room",
+    "x": 140,
+    "y": 47,
+    "entry": [
+      138,
+      47
+    ],
+    "noteAr": "بجوار بوابة 3 مع مواضئ",
+    "noteEn": "Near Gate 3 with ablution",
+    "navNodeId": "n_138_47"
+  },
+  {
+    "id": "prayer-2",
+    "type": "prayer",
+    "code": "PR-2",
+    "nameAr": "مصلى النساء",
+    "nameEn": "Women Prayer Room",
+    "x": 140,
+    "y": 57,
+    "entry": [
+      138,
+      57
+    ],
+    "noteAr": "مدخل مستقل بجوار بوابة 3",
+    "noteEn": "Dedicated entrance near Gate 3",
+    "navNodeId": "n_138_57"
+  },
+  {
+    "id": "info-1",
+    "type": "info",
+    "code": "INFO-1",
+    "nameAr": "نقطة معلومات 1 · المدخل الرئيسي",
+    "nameEn": "Info Point 1 · Main Entrance",
+    "x": 69,
+    "y": 96,
+    "entry": [
+      69,
+      95
+    ],
+    "noteAr": "استعلامات وكراسي متحركة",
+    "noteEn": "Helpdesk & wheelchairs",
+    "navNodeId": "n_69_95"
+  },
+  {
+    "id": "info-2",
+    "type": "info",
+    "code": "INFO-2",
+    "nameAr": "نقطة معلومات 2 · الساحة الوسطى",
+    "nameEn": "Info Point 2 · Central Hub",
+    "x": 75,
+    "y": 47,
+    "entry": [
+      75,
+      51
+    ],
+    "noteAr": "خرائط ورقية وإرشاد",
+    "noteEn": "Printed guides & assistance",
+    "navNodeId": "g_3_3"
+  },
+  {
+    "id": "info-3",
+    "type": "info",
+    "code": "INFO-3",
+    "nameAr": "نقطة معلومات 3 · الممر الشمالي",
+    "nameEn": "Info Point 3 · North Concourse",
+    "x": 83,
+    "y": 10,
+    "entry": [
+      83,
+      12
+    ],
+    "noteAr": "استعلامات الفعاليات والمسرح",
+    "noteEn": "Events & Main Stage info",
+    "navNodeId": "n_83_12"
+  },
+  {
+    "id": "cafe-1",
+    "type": "cafe",
+    "code": "CAF-1",
+    "nameAr": "مقهى القراء 1",
+    "nameEn": "Readers Café 1",
+    "x": 23,
+    "y": 100,
+    "entry": [
+      23,
+      95
+    ],
+    "noteAr": "قهوة مختصة وجلسات هادئة",
+    "noteEn": "Specialty coffee & seating",
+    "navNodeId": "n_23_95"
+  },
+  {
+    "id": "cafe-2",
+    "type": "cafe",
+    "code": "CAF-2",
+    "nameAr": "مقهى الأدب 2",
+    "nameEn": "Literature Café 2",
+    "x": 145,
+    "y": 67,
+    "entry": [
+      138,
+      67
+    ],
+    "noteAr": "مشروبات ومخبوزات",
+    "noteEn": "Drinks & pastries",
+    "navNodeId": "n_138_67"
+  },
+  {
+    "id": "cafe-3",
+    "type": "cafe",
+    "code": "CAF-3",
+    "nameAr": "مقهى الرواق 3",
+    "nameEn": "Gallery Café 3",
+    "x": 126,
+    "y": 100,
+    "entry": [
+      126,
+      95
+    ],
+    "noteAr": "بجوار البوابة الجنوبية الشرقية",
+    "noteEn": "Near SE Entrance",
+    "navNodeId": "n_126_95"
+  },
+  {
+    "id": "fac-kids",
+    "type": "kids",
+    "code": "KIDS",
+    "nameAr": "منطقة الأطفال",
+    "nameEn": "Kids Area",
+    "x": 33,
+    "y": 5,
+    "entry": [
+      33,
+      12
+    ],
+    "noteAr": "ورش رسم وحكايات للأطفال",
+    "noteEn": "Children workshops & stories",
+    "navNodeId": "n_33_12"
+  },
+  {
+    "id": "fac-stage",
+    "type": "stage",
+    "code": "STAGE",
+    "nameAr": "المسرح الرئيسي",
+    "nameEn": "Main Stage",
+    "x": 75,
+    "y": 5,
+    "entry": [
+      75,
+      12
+    ],
+    "noteAr": "الندوات الثقافية والأمسيات",
+    "noteEn": "Cultural talks & panels",
+    "navNodeId": "g_3_0"
+  },
+  {
+    "id": "fac-workshop-1",
+    "type": "workshop",
+    "code": "WS-1",
+    "nameAr": "ورشة العمل 1",
+    "nameEn": "Workshop 1",
+    "x": 145,
+    "y": 22,
+    "entry": [
+      138,
+      22
+    ],
+    "noteAr": "التسجيل المسبق مفضّل",
+    "noteEn": "Pre-registration preferred",
+    "navNodeId": "n_138_22"
+  },
+  {
+    "id": "fac-workshop-2",
+    "type": "workshop",
+    "code": "WS-2",
+    "nameAr": "ورشة العمل 2",
+    "nameEn": "Workshop 2",
+    "x": 145,
+    "y": 40,
+    "entry": [
+      138,
+      40
+    ],
+    "noteAr": "ورش الكتابة والترجمة",
+    "noteEn": "Writing & translation workshops",
+    "navNodeId": "n_138_40"
+  },
+  {
+    "id": "fac-signing",
+    "type": "signing",
+    "code": "SIGN",
+    "nameAr": "منصة توقيع الكتب",
+    "nameEn": "Book Signing Stage",
+    "x": 108,
+    "y": 5,
+    "entry": [
+      108,
+      12
+    ],
+    "noteAr": "جدول التوقيع اليومي",
+    "noteEn": "Daily author signing schedule",
+    "navNodeId": "n_108_12"
+  }
+]

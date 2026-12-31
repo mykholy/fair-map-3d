@@ -1,0 +1,451 @@
+{
+  "nameAr": "معرض الرياض الدولي للكتاب",
+  "nameEn": "Riyadh International Book Fair",
+  "subtitleAr": "الخريطة التفاعلية",
+  "subtitleEn": "Interactive Map",
+  "hall": {
+    "width": 150,
+    "depth": 104,
+    "wallHeight": 7.5
+  },
+  "sections": [
+    {
+      "id": "A",
+      "nameAr": "القسم A",
+      "nameEn": "Section A",
+      "color": "#d9825b",
+      "center": [
+        41.3,
+        88.5
+      ],
+      "count": 16
+    },
+    {
+      "id": "B",
+      "nameAr": "القسم B",
+      "nameEn": "Section B",
+      "color": "#d4a648",
+      "center": [
+        39.8,
+        75.6
+      ],
+      "count": 10
+    },
+    {
+      "id": "C",
+      "nameAr": "القسم C",
+      "nameEn": "Section C",
+      "color": "#6ca880",
+      "center": [
+        103.6,
+        88.9
+      ],
+      "count": 14
+    },
+    {
+      "id": "D",
+      "nameAr": "القسم D",
+      "nameEn": "Section D",
+      "color": "#6495c4",
+      "center": [
+        36.9,
+        51.3
+      ],
+      "count": 12
+    },
+    {
+      "id": "E",
+      "nameAr": "القسم E",
+      "nameEn": "Section E",
+      "color": "#9a7cc4",
+      "center": [
+        103.6,
+        70.6
+      ],
+      "count": 14
+    },
+    {
+      "id": "F",
+      "nameAr": "القسم F",
+      "nameEn": "Section F",
+      "color": "#db8ca4",
+      "center": [
+        33.4,
+        22.8
+      ],
+      "count": 12
+    },
+    {
+      "id": "G",
+      "nameAr": "القسم G",
+      "nameEn": "Section G",
+      "color": "#52a898",
+      "center": [
+        101.4,
+        24.7
+      ],
+      "count": 16
+    }
+  ],
+  "zones": [
+    {
+      "id": "zone-kids",
+      "type": "kids",
+      "nameAr": "منطقة الأطفال",
+      "nameEn": "Kids Area",
+      "x": 16,
+      "y": 1,
+      "w": 34,
+      "d": 8,
+      "color": "#f5b041",
+      "entry": [
+        33,
+        12
+      ],
+      "navNodeId": "n_33_12"
+    },
+    {
+      "id": "zone-stage",
+      "type": "stage",
+      "nameAr": "المسرح الرئيسي",
+      "nameEn": "Main Stage",
+      "x": 56,
+      "y": 1,
+      "w": 38,
+      "d": 8,
+      "color": "#c0392b",
+      "entry": [
+        75,
+        12
+      ],
+      "navNodeId": "g_3_0"
+    },
+    {
+      "id": "zone-signing",
+      "type": "signing",
+      "nameAr": "منصة توقيع الكتب",
+      "nameEn": "Book Signing",
+      "x": 98,
+      "y": 1,
+      "w": 20,
+      "d": 8,
+      "color": "#d35400",
+      "entry": [
+        108,
+        12
+      ],
+      "navNodeId": "n_108_12"
+    },
+    {
+      "id": "zone-studio",
+      "type": "studio",
+      "nameAr": "استوديو البودكاست",
+      "nameEn": "Podcast Studio",
+      "x": 121,
+      "y": 1,
+      "w": 16,
+      "d": 8,
+      "color": "#5b6abf",
+      "entry": [
+        129,
+        12
+      ],
+      "navNodeId": "n_129_12"
+    },
+    {
+      "id": "zone-vip-1",
+      "type": "vip",
+      "nameAr": "صالة كبار الشخصيات 1",
+      "nameEn": "VIP Lounge 1",
+      "x": 1,
+      "y": 14,
+      "w": 8,
+      "d": 18,
+      "color": "#8e6c3a",
+      "entry": [
+        12,
+        23
+      ],
+      "noteAr": "لكبار الشخصيات فقط",
+      "noteEn": "VIP access only",
+      "navNodeId": "n_12_23"
+    },
+    {
+      "id": "zone-reading",
+      "type": "reading",
+      "nameAr": "واحة القراءة",
+      "nameEn": "Reading Oasis",
+      "x": 1,
+      "y": 35,
+      "w": 8,
+      "d": 13,
+      "color": "#459a8c",
+      "entry": [
+        12,
+        41
+      ],
+      "navNodeId": "n_12_41"
+    },
+    {
+      "id": "zone-vip-2",
+      "type": "vip",
+      "nameAr": "صالة كبار الشخصيات 2",
+      "nameEn": "VIP Lounge 2",
+      "x": 1,
+      "y": 56,
+      "w": 8,
+      "d": 16,
+      "color": "#8e6c3a",
+      "entry": [
+        12,
+        64
+      ],
+      "noteAr": "لكبار الشخصيات فقط",
+      "noteEn": "VIP access only",
+      "navNodeId": "n_12_64"
+    },
+    {
+      "id": "zone-info-west",
+      "type": "operations",
+      "nameAr": "مركز الإعلام",
+      "nameEn": "Media Center",
+      "x": 1,
+      "y": 76,
+      "w": 8,
+      "d": 14,
+      "color": "#4d6b8a",
+      "entry": [
+        12,
+        83
+      ],
+      "navNodeId": "n_12_83"
+    },
+    {
+      "id": "zone-workshop-1",
+      "type": "workshop",
+      "nameAr": "ورشة العمل 1",
+      "nameEn": "Workshop 1",
+      "x": 141,
+      "y": 14,
+      "w": 8,
+      "d": 16,
+      "color": "#2e86ab",
+      "entry": [
+        138,
+        22
+      ],
+      "navNodeId": "n_138_22"
+    },
+    {
+      "id": "zone-workshop-2",
+      "type": "workshop",
+      "nameAr": "ورشة العمل 2",
+      "nameEn": "Workshop 2",
+      "x": 141,
+      "y": 33,
+      "w": 8,
+      "d": 14,
+      "color": "#2e86ab",
+      "entry": [
+        138,
+        40
+      ],
+      "navNodeId": "n_138_40"
+    },
+    {
+      "id": "zone-cafe-2",
+      "type": "cafe",
+      "nameAr": "مقهى الأدب 2",
+      "nameEn": "Literature Café 2",
+      "x": 141,
+      "y": 60,
+      "w": 8,
+      "d": 14,
+      "color": "#8d5b3c",
+      "entry": [
+        138,
+        67
+      ],
+      "navNodeId": "n_138_67"
+    },
+    {
+      "id": "zone-admin",
+      "type": "admin",
+      "nameAr": "الإدارة والعمليات",
+      "nameEn": "Operations & Admin",
+      "x": 141,
+      "y": 78,
+      "w": 8,
+      "d": 13,
+      "color": "#5c6b73",
+      "entry": [
+        138,
+        84
+      ],
+      "noteAr": "للمنظمين فقط",
+      "noteEn": "Staff only",
+      "navNodeId": "n_138_84"
+    },
+    {
+      "id": "zone-cafe-1",
+      "type": "cafe",
+      "nameAr": "مقهى القراء 1",
+      "nameEn": "Readers Café 1",
+      "x": 16,
+      "y": 98,
+      "w": 14,
+      "d": 5,
+      "color": "#8d5b3c",
+      "entry": [
+        23,
+        95
+      ],
+      "navNodeId": "n_23_95"
+    },
+    {
+      "id": "zone-cafe-3",
+      "type": "cafe",
+      "nameAr": "مقهى الرواق 3",
+      "nameEn": "Gallery Café 3",
+      "x": 118,
+      "y": 98,
+      "w": 16,
+      "d": 5,
+      "color": "#8d5b3c",
+      "entry": [
+        126,
+        95
+      ],
+      "navNodeId": "n_126_95"
+    }
+  ],
+  "gates": [
+    {
+      "id": "gate-1",
+      "number": "1",
+      "nameAr": "بوابة 1 · المدخل الرئيسي",
+      "nameEn": "Gate 1 · Main Entrance",
+      "shortAr": "المدخل الرئيسي",
+      "shortEn": "Main Entrance",
+      "x": 75,
+      "y": 103,
+      "side": "south",
+      "entry": [
+        75,
+        95
+      ],
+      "main": true,
+      "navNodeId": "g_3_6"
+    },
+    {
+      "id": "gate-2",
+      "number": "2",
+      "nameAr": "بوابة 2 · مدخل كبار الشخصيات",
+      "nameEn": "Gate 2 · VIP Entrance",
+      "shortAr": "مدخل VIP",
+      "shortEn": "VIP Gate",
+      "x": 1,
+      "y": 51,
+      "side": "west",
+      "entry": [
+        12,
+        51
+      ],
+      "noteAr": "مدخل كبار الشخصيات والضيوف",
+      "noteEn": "VIP & Guests entrance",
+      "navNodeId": "g_0_3"
+    },
+    {
+      "id": "gate-3",
+      "number": "3",
+      "nameAr": "بوابة 3 · إلى المصلى ودورات المياه",
+      "nameEn": "Gate 3 · To Prayer & Restrooms",
+      "shortAr": "المصلى والمرافق",
+      "shortEn": "Prayer & Restrooms",
+      "x": 149,
+      "y": 51,
+      "side": "east",
+      "entry": [
+        138,
+        51
+      ],
+      "navNodeId": "g_6_3"
+    },
+    {
+      "id": "gate-4",
+      "number": "4",
+      "nameAr": "بوابة 4 · المدخل الجنوبي الغربي",
+      "nameEn": "Gate 4 · South-West Gate",
+      "shortAr": "المدخل الغربي",
+      "shortEn": "SW Entrance",
+      "x": 34,
+      "y": 103,
+      "side": "south",
+      "entry": [
+        34,
+        95
+      ],
+      "navNodeId": "g_1_6"
+    },
+    {
+      "id": "gate-5",
+      "number": "5",
+      "nameAr": "بوابة 5 · المدخل الجنوبي الشرقي",
+      "nameEn": "Gate 5 · South-East Gate",
+      "shortAr": "المدخل الشرقي",
+      "shortEn": "SE Entrance",
+      "x": 116,
+      "y": 103,
+      "side": "south",
+      "entry": [
+        116,
+        95
+      ],
+      "navNodeId": "g_5_6"
+    }
+  ],
+  "mainAisles": [
+    {
+      "x1": 12,
+      "y1": 95,
+      "x2": 138,
+      "y2": 95,
+      "width": 5.5
+    },
+    {
+      "x1": 12,
+      "y1": 51,
+      "x2": 138,
+      "y2": 51,
+      "width": 5.5
+    },
+    {
+      "x1": 12,
+      "y1": 12,
+      "x2": 138,
+      "y2": 12,
+      "width": 5
+    },
+    {
+      "x1": 75,
+      "y1": 12,
+      "x2": 75,
+      "y2": 95,
+      "width": 6
+    },
+    {
+      "x1": 12,
+      "y1": 12,
+      "x2": 12,
+      "y2": 95,
+      "width": 4.8
+    },
+    {
+      "x1": 138,
+      "y1": 12,
+      "x2": 138,
+      "y2": 95,
+      "width": 4.8
+    }
+  ]
+}

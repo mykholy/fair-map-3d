@@ -1,0 +1,198 @@
+[
+  {
+    "id": "bk-1",
+    "titleAr": "تاريخ الرياض العمراني والثقافي",
+    "titleEn": "Urban & Cultural History of Riyadh",
+    "authorAr": "د. عبدالعزيز السديري",
+    "authorEn": "Dr. Abdulaziz Al-Sudairi",
+    "isbn": "978-603-01-4821-1",
+    "booths": [
+      "A-12",
+      "D-01",
+      "G-12"
+    ]
+  },
+  {
+    "id": "bk-2",
+    "titleAr": "رياض الصالحين (طبعة محققة)",
+    "titleEn": "Riyad Al-Salihin (Annotated)",
+    "authorAr": "الإمام النووي",
+    "authorEn": "Imam Al-Nawawi",
+    "isbn": "978-603-02-1190-4",
+    "booths": [
+      "A-03",
+      "C-05"
+    ]
+  },
+  {
+    "id": "bk-3",
+    "titleAr": "حكايات من قلب الرياض",
+    "titleEn": "Stories from the Heart of Riyadh",
+    "authorAr": "سارة العتيبي",
+    "authorEn": "Sarah Al-Otaibi",
+    "isbn": "978-603-83-7741-2",
+    "booths": [
+      "A-08",
+      "B-02"
+    ]
+  },
+  {
+    "id": "bk-4",
+    "titleAr": "مخطوطات جورس والتراث العربي",
+    "titleEn": "Jors Manuscripts & Arab Heritage",
+    "authorAr": "أ. خالد المنصور",
+    "authorEn": "Khalid Al-Mansour",
+    "isbn": "978-603-91-2044-8",
+    "booths": [
+      "G-12",
+      "E-05"
+    ]
+  },
+  {
+    "id": "bk-5",
+    "titleAr": "مقدمة في الذكاء الاصطناعي التوليدي",
+    "titleEn": "Introduction to Generative AI",
+    "authorAr": "م. طارق الشهري",
+    "authorEn": "Eng. Tariq Al-Shehri",
+    "isbn": "978-603-55-8820-3",
+    "booths": [
+      "G-05",
+      "G-08",
+      "D-05"
+    ]
+  },
+  {
+    "id": "bk-6",
+    "titleAr": "هندسة الخرائط الرقمية والـ WebGL",
+    "titleEn": "Digital Mapping & WebGL Engineering",
+    "authorAr": "د. نواف القحطاني",
+    "authorEn": "Dr. Nawaf Al-Qahtani",
+    "isbn": "978-603-44-3109-7",
+    "booths": [
+      "G-06",
+      "D-03"
+    ]
+  },
+  {
+    "id": "bk-7",
+    "titleAr": "ديوان قوافي الصحراء",
+    "titleEn": "Diwan of Desert Rhymes",
+    "authorAr": "فهد الدوسري",
+    "authorEn": "Fahad Al-Dosari",
+    "isbn": "978-603-19-5502-9",
+    "booths": [
+      "F-01",
+      "F-05"
+    ]
+  },
+  {
+    "id": "bk-8",
+    "titleAr": "موسوعة الخط العربي والفنون الإسلامية",
+    "titleEn": "Encyclopedia of Arabic Calligraphy",
+    "authorAr": "د. منيرة الخالدي",
+    "authorEn": "Dr. Munira Al-Khalidi",
+    "isbn": "978-603-77-9034-5",
+    "booths": [
+      "E-11",
+      "C-09"
+    ]
+  },
+  {
+    "id": "bk-9",
+    "titleAr": "مغامرات نورة في معرض الكتاب",
+    "titleEn": "Noura Adventures at the Book Fair",
+    "authorAr": "لمى الحربي",
+    "authorEn": "Lama Al-Harbi",
+    "isbn": "978-603-66-1288-0",
+    "booths": [
+      "G-01",
+      "G-02"
+    ]
+  },
+  {
+    "id": "bk-10",
+    "titleAr": "فلسفة السرد في الرواية السعودية",
+    "titleEn": "Philosophy of Narrative in Saudi Novels",
+    "authorAr": "د. محمد الزهراني",
+    "authorEn": "Dr. Mohammed Al-Zahrani",
+    "isbn": "978-603-28-4491-6",
+    "booths": [
+      "A-12",
+      "B-09"
+    ]
+  },
+  {
+    "id": "bk-11",
+    "titleAr": "طريق القوافل: رحلات الجزيرة العربية",
+    "titleEn": "Caravan Routes of Arabia",
+    "authorAr": "عبدالله الحميد",
+    "authorEn": "Abdullah Al-Humaid",
+    "isbn": "978-603-31-6700-2",
+    "booths": [
+      "E-01",
+      "E-06",
+      "A-01"
+    ]
+  },
+  {
+    "id": "bk-12",
+    "titleAr": "أسرار تصميم الواجهات والتجربة الرقمية",
+    "titleEn": "Secrets of UI & Digital Experience Design",
+    "authorAr": "ريم الشمري",
+    "authorEn": "Reem Al-Shammari",
+    "isbn": "978-603-88-3315-4",
+    "booths": [
+      "G-10",
+      "C-13"
+    ]
+  },
+  {
+    "id": "bk-13",
+    "titleAr": "الترجمة الإبداعية بين العربية والإنجليزية",
+    "titleEn": "Creative Translation: Arabic & English",
+    "authorAr": "د. ليلى البقمي",
+    "authorEn": "Dr. Laila Al-Buqami",
+    "isbn": "978-603-14-7823-0",
+    "booths": [
+      "F-07",
+      "D-11"
+    ]
+  },
+  {
+    "id": "bk-14",
+    "titleAr": "عمارة الدرعية وتراث نجد",
+    "titleEn": "Architecture of Diriyah & Najd Heritage",
+    "authorAr": "م. سلطان الفهد",
+    "authorEn": "Eng. Sultan Al-Fahad",
+    "isbn": "978-603-09-6412-8",
+    "booths": [
+      "D-01",
+      "E-12",
+      "A-05"
+    ]
+  },
+  {
+    "id": "bk-15",
+    "titleAr": "مدخل إلى علم الفلك للناشئة",
+    "titleEn": "Astronomy Guide for Youth",
+    "authorAr": "أ. ياسر الغامدي",
+    "authorEn": "Yasser Al-Ghamdi",
+    "isbn": "978-603-72-2156-1",
+    "booths": [
+      "G-03",
+      "G-14"
+    ]
+  },
+  {
+    "id": "bk-16",
+    "titleAr": "رسائل في النقد الأدبي المعاصر",
+    "titleEn": "Letters on Contemporary Literary Criticism",
+    "authorAr": "د. ناصر العجلان",
+    "authorEn": "Dr. Nasser Al-Ajlan",
+    "isbn": "978-603-48-9901-3",
+    "booths": [
+      "B-05",
+      "A-15"
+    ]
+  }
+]

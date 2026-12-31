@@ -1,0 +1,2320 @@
+[
+  {
+    "id": "A-01",
+    "code": "A-01",
+    "section": "A",
+    "x": 15.5,
+    "y": 88,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "south",
+      "west"
+    ],
+    "entry": [
+      17,
+      95
+    ],
+    "publisherAr": "دار ميثاق ناشرون للنشر والتوزيع",
+    "publisherEn": "Dar Mithaq Publishers",
+    "categoryAr": "الأدب والرواية",
+    "categoryEn": "Literature & Fiction",
+    "navNodeId": "n_17_95"
+  },
+  {
+    "id": "A-02",
+    "code": "A-02",
+    "section": "A",
+    "x": 19.5,
+    "y": 88,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "south"
+    ],
+    "entry": [
+      21,
+      95
+    ],
+    "publisherAr": "دار الأدب العربي الحديث",
+    "publisherEn": "Modern Arabic Literature House",
+    "categoryAr": "الأدب والرواية",
+    "categoryEn": "Literature & Fiction",
+    "navNodeId": "n_21_95"
+  },
+  {
+    "id": "A-03",
+    "code": "A-03",
+    "section": "A",
+    "x": 23.5,
+    "y": 88,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "south"
+    ],
+    "entry": [
+      25,
+      95
+    ],
+    "publisherAr": "مكتبة جرير للنشر",
+    "publisherEn": "Jarir Publishing",
+    "categoryAr": "الأدب والرواية",
+    "categoryEn": "Literature & Fiction",
+    "navNodeId": "n_25_95"
+  },
+  {
+    "id": "A-04",
+    "code": "A-04",
+    "section": "A",
+    "x": 27.5,
+    "y": 88,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "south",
+      "east"
+    ],
+    "entry": [
+      29,
+      95
+    ],
+    "publisherAr": "دار التنوير للطباعة والنشر",
+    "publisherEn": "Dar Al-Tanweer",
+    "categoryAr": "الأدب والرواية",
+    "categoryEn": "Literature & Fiction",
+    "navNodeId": "n_29_95"
+  },
+  {
+    "id": "A-05",
+    "code": "A-05",
+    "section": "A",
+    "x": 37.5,
+    "y": 88,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "south",
+      "west"
+    ],
+    "entry": [
+      39,
+      95
+    ],
+    "publisherAr": "المركز الثقافي العربي",
+    "publisherEn": "Arab Cultural Center",
+    "categoryAr": "الأدب والرواية",
+    "categoryEn": "Literature & Fiction",
+    "navNodeId": "n_39_95"
+  },
+  {
+    "id": "A-06",
+    "code": "A-06",
+    "section": "A",
+    "x": 41,
+    "y": 88,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "south"
+    ],
+    "entry": [
+      42.5,
+      95
+    ],
+    "publisherAr": "دار الساقي للنشر",
+    "publisherEn": "Dar Al Saqi",
+    "categoryAr": "الأدب والرواية",
+    "categoryEn": "Literature & Fiction",
+    "navNodeId": "n_42.5_95"
+  },
+  {
+    "id": "A-07",
+    "code": "A-07",
+    "section": "A",
+    "x": 44.5,
+    "y": 88,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "south"
+    ],
+    "entry": [
+      46,
+      95
+    ],
+    "publisherAr": "دار الشروق للنشر والتوزيع",
+    "publisherEn": "Dar El Shorouk",
+    "categoryAr": "الأدب والرواية",
+    "categoryEn": "Literature & Fiction",
+    "navNodeId": "n_46_95"
+  },
+  {
+    "id": "A-08",
+    "code": "A-08",
+    "section": "A",
+    "x": 48,
+    "y": 88,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "south",
+      "east"
+    ],
+    "entry": [
+      49.5,
+      95
+    ],
+    "publisherAr": "دار الآداب البيروتية",
+    "publisherEn": "Dar Al-Adab",
+    "categoryAr": "الأدب والرواية",
+    "categoryEn": "Literature & Fiction",
+    "navNodeId": "n_49.5_95"
+  },
+  {
+    "id": "A-09",
+    "code": "A-09",
+    "section": "A",
+    "x": 57.5,
+    "y": 88,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "south",
+      "west"
+    ],
+    "entry": [
+      59,
+      95
+    ],
+    "publisherAr": "مؤسسة أثر الثقافية",
+    "publisherEn": "Athar Cultural Foundation",
+    "categoryAr": "الأدب والرواية",
+    "categoryEn": "Literature & Fiction",
+    "navNodeId": "n_59_95"
+  },
+  {
+    "id": "A-10",
+    "code": "A-10",
+    "section": "A",
+    "x": 61,
+    "y": 88,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "south"
+    ],
+    "entry": [
+      62.5,
+      95
+    ],
+    "publisherAr": "دار تشكيل للنشر والتوزيع",
+    "publisherEn": "Tashkeel Publishing",
+    "categoryAr": "الأدب والرواية",
+    "categoryEn": "Literature & Fiction",
+    "navNodeId": "n_62.5_95"
+  },
+  {
+    "id": "A-11",
+    "code": "A-11",
+    "section": "A",
+    "x": 64.5,
+    "y": 88,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "south"
+    ],
+    "entry": [
+      66,
+      95
+    ],
+    "publisherAr": "دار مدارك للنشر",
+    "publisherEn": "Madarek Publishing",
+    "categoryAr": "الأدب والرواية",
+    "categoryEn": "Literature & Fiction",
+    "navNodeId": "n_66_95"
+  },
+  {
+    "id": "A-12",
+    "code": "A-12",
+    "section": "A",
+    "x": 68,
+    "y": 88,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "south",
+      "east"
+    ],
+    "entry": [
+      69.5,
+      95
+    ],
+    "publisherAr": "شركة دار ميثاق ناشرون للنشر والتوزيع",
+    "publisherEn": "Dar Mithaq Publishers & Distribution",
+    "categoryAr": "الأدب والرواية",
+    "categoryEn": "Literature & Fiction",
+    "navNodeId": "n_69.5_95"
+  },
+  {
+    "id": "A-13",
+    "code": "A-13",
+    "section": "A",
+    "x": 15.5,
+    "y": 84,
+    "w": 6,
+    "d": 3,
+    "area": 18,
+    "sizeLabelAr": "6×3 م",
+    "sizeLabelEn": "6×3 m",
+    "openSides": [
+      "north",
+      "west"
+    ],
+    "entry": [
+      18.5,
+      81
+    ],
+    "publisherAr": "دار كلمات للنشر والتوزيع",
+    "publisherEn": "Kalimat Publishing",
+    "categoryAr": "الأدب والرواية",
+    "categoryEn": "Literature & Fiction",
+    "navNodeId": "n_18.5_81"
+  },
+  {
+    "id": "A-14",
+    "code": "A-14",
+    "section": "A",
+    "x": 24,
+    "y": 84,
+    "w": 6,
+    "d": 3,
+    "area": 18,
+    "sizeLabelAr": "6×3 م",
+    "sizeLabelEn": "6×3 m",
+    "openSides": [
+      "north",
+      "east"
+    ],
+    "entry": [
+      27,
+      81
+    ],
+    "publisherAr": "دار المتوسط للكتاب",
+    "publisherEn": "Al-Mutawassit Books",
+    "categoryAr": "الأدب والرواية",
+    "categoryEn": "Literature & Fiction",
+    "navNodeId": "n_27_81"
+  },
+  {
+    "id": "A-15",
+    "code": "A-15",
+    "section": "A",
+    "x": 37.5,
+    "y": 84,
+    "w": 6,
+    "d": 3,
+    "area": 18,
+    "sizeLabelAr": "6×3 م",
+    "sizeLabelEn": "6×3 m",
+    "openSides": [
+      "north",
+      "west"
+    ],
+    "entry": [
+      40.5,
+      81
+    ],
+    "publisherAr": "دار صفحة سبعة للنشر",
+    "publisherEn": "Page Seven Publishing",
+    "categoryAr": "الأدب والرواية",
+    "categoryEn": "Literature & Fiction",
+    "navNodeId": "n_40.5_81"
+  },
+  {
+    "id": "A-16",
+    "code": "A-16",
+    "section": "A",
+    "x": 45,
+    "y": 84,
+    "w": 6,
+    "d": 3,
+    "area": 18,
+    "sizeLabelAr": "6×3 م",
+    "sizeLabelEn": "6×3 m",
+    "openSides": [
+      "north",
+      "east"
+    ],
+    "entry": [
+      48,
+      81
+    ],
+    "publisherAr": "دار الرواية العربية",
+    "publisherEn": "Arabic Novel House",
+    "categoryAr": "الأدب والرواية",
+    "categoryEn": "Literature & Fiction",
+    "navNodeId": "n_48_81"
+  },
+  {
+    "id": "B-01",
+    "code": "B-01",
+    "section": "B",
+    "x": 15.5,
+    "y": 74.5,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "south",
+      "west"
+    ],
+    "entry": [
+      17,
+      81
+    ],
+    "publisherAr": "دار الفكر المعاصر",
+    "publisherEn": "Contemporary Thought House",
+    "categoryAr": "الفكر والفلسفة",
+    "categoryEn": "Thought & Philosophy",
+    "navNodeId": "n_17_81"
+  },
+  {
+    "id": "B-02",
+    "code": "B-02",
+    "section": "B",
+    "x": 19.5,
+    "y": 74.5,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "south"
+    ],
+    "entry": [
+      21,
+      81
+    ],
+    "publisherAr": "مكتبة العبيكان للنشر",
+    "publisherEn": "Obeikan Publishing",
+    "categoryAr": "الفكر والفلسفة",
+    "categoryEn": "Thought & Philosophy",
+    "navNodeId": "n_21_81"
+  },
+  {
+    "id": "B-03",
+    "code": "B-03",
+    "section": "B",
+    "x": 23.5,
+    "y": 74.5,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "south"
+    ],
+    "entry": [
+      25,
+      81
+    ],
+    "publisherAr": "دار المعرفة الجامعية",
+    "publisherEn": "University Knowledge House",
+    "categoryAr": "الفكر والفلسفة",
+    "categoryEn": "Thought & Philosophy",
+    "navNodeId": "n_25_81"
+  },
+  {
+    "id": "B-04",
+    "code": "B-04",
+    "section": "B",
+    "x": 27.5,
+    "y": 74.5,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "south",
+      "east"
+    ],
+    "entry": [
+      29,
+      81
+    ],
+    "publisherAr": "دار كنوز المعرفة العلمية",
+    "publisherEn": "Kunooz Al-Maarifa",
+    "categoryAr": "الفكر والفلسفة",
+    "categoryEn": "Thought & Philosophy",
+    "navNodeId": "n_29_81"
+  },
+  {
+    "id": "B-05",
+    "code": "B-05",
+    "section": "B",
+    "x": 37.5,
+    "y": 74.5,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "south",
+      "west"
+    ],
+    "entry": [
+      39,
+      81
+    ],
+    "publisherAr": "دار روايات للتأليف والترجمة",
+    "publisherEn": "Rewayat Publishing",
+    "categoryAr": "الفكر والفلسفة",
+    "categoryEn": "Thought & Philosophy",
+    "navNodeId": "n_39_81"
+  },
+  {
+    "id": "B-06",
+    "code": "B-06",
+    "section": "B",
+    "x": 41,
+    "y": 74.5,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "south"
+    ],
+    "entry": [
+      42.5,
+      81
+    ],
+    "publisherAr": "دار الخان للنشر",
+    "publisherEn": "Dar Al-Khan",
+    "categoryAr": "الفكر والفلسفة",
+    "categoryEn": "Thought & Philosophy",
+    "navNodeId": "n_42.5_81"
+  },
+  {
+    "id": "B-07",
+    "code": "B-07",
+    "section": "B",
+    "x": 44.5,
+    "y": 74.5,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "south"
+    ],
+    "entry": [
+      46,
+      81
+    ],
+    "publisherAr": "دار عصير الكتب للترجمة",
+    "publisherEn": "Aseer Al-Kotob",
+    "categoryAr": "الفكر والفلسفة",
+    "categoryEn": "Thought & Philosophy",
+    "navNodeId": "n_46_81"
+  },
+  {
+    "id": "B-08",
+    "code": "B-08",
+    "section": "B",
+    "x": 48,
+    "y": 74.5,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "south",
+      "east"
+    ],
+    "entry": [
+      49.5,
+      81
+    ],
+    "publisherAr": "دار الكرمة للنشر",
+    "publisherEn": "Al-Karma Books",
+    "categoryAr": "الفكر والفلسفة",
+    "categoryEn": "Thought & Philosophy",
+    "navNodeId": "n_49.5_81"
+  },
+  {
+    "id": "B-09",
+    "code": "B-09",
+    "section": "B",
+    "x": 57.5,
+    "y": 71,
+    "w": 6,
+    "d": 6,
+    "area": 36,
+    "sizeLabelAr": "6×6 م",
+    "sizeLabelEn": "6×6 m",
+    "openSides": [
+      "south",
+      "west"
+    ],
+    "entry": [
+      60.5,
+      81
+    ],
+    "publisherAr": "دار دون للنشر والتوزيع",
+    "publisherEn": "Dawen Publishing",
+    "categoryAr": "الفكر والفلسفة",
+    "categoryEn": "Thought & Philosophy",
+    "navNodeId": "n_60.5_81"
+  },
+  {
+    "id": "B-10",
+    "code": "B-10",
+    "section": "B",
+    "x": 65,
+    "y": 71,
+    "w": 6,
+    "d": 6,
+    "area": 36,
+    "sizeLabelAr": "6×6 م",
+    "sizeLabelEn": "6×6 m",
+    "openSides": [
+      "south",
+      "east"
+    ],
+    "entry": [
+      68,
+      81
+    ],
+    "publisherAr": "مكتبة الرشد ناشرون",
+    "publisherEn": "Al-Rushd Bookstore",
+    "categoryAr": "الفكر والفلسفة",
+    "categoryEn": "Thought & Philosophy",
+    "navNodeId": "n_68_81"
+  },
+  {
+    "id": "C-01",
+    "code": "C-01",
+    "section": "C",
+    "x": 79.5,
+    "y": 88,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "south",
+      "west"
+    ],
+    "entry": [
+      81,
+      95
+    ],
+    "publisherAr": "دار المسيرة الثقافية",
+    "publisherEn": "Al-Masira Cultural House",
+    "categoryAr": "دور النشر العربية",
+    "categoryEn": "Arab Publishers",
+    "navNodeId": "n_81_95"
+  },
+  {
+    "id": "C-02",
+    "code": "C-02",
+    "section": "C",
+    "x": 83,
+    "y": 88,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "south"
+    ],
+    "entry": [
+      84.5,
+      95
+    ],
+    "publisherAr": "دار جبل عمان ناشرون",
+    "publisherEn": "Jabal Amman Publishers",
+    "categoryAr": "دور النشر العربية",
+    "categoryEn": "Arab Publishers",
+    "navNodeId": "n_84.5_95"
+  },
+  {
+    "id": "C-03",
+    "code": "C-03",
+    "section": "C",
+    "x": 86.5,
+    "y": 88,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "south"
+    ],
+    "entry": [
+      88,
+      95
+    ],
+    "publisherAr": "دار الرافدين للطباعة والنشر",
+    "publisherEn": "Al-Rafidain Publishing",
+    "categoryAr": "دور النشر العربية",
+    "categoryEn": "Arab Publishers",
+    "navNodeId": "n_88_95"
+  },
+  {
+    "id": "C-04",
+    "code": "C-04",
+    "section": "C",
+    "x": 90,
+    "y": 88,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "south",
+      "east"
+    ],
+    "entry": [
+      91.5,
+      95
+    ],
+    "publisherAr": "دار نينوى للدراسات",
+    "publisherEn": "Nineveh Studies House",
+    "categoryAr": "دور النشر العربية",
+    "categoryEn": "Arab Publishers",
+    "navNodeId": "n_91.5_95"
+  },
+  {
+    "id": "C-05",
+    "code": "C-05",
+    "section": "C",
+    "x": 99.5,
+    "y": 88,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "south",
+      "west"
+    ],
+    "entry": [
+      101,
+      95
+    ],
+    "publisherAr": "دار التكوين للتأليف والترجمة",
+    "publisherEn": "Al-Takween Publishing",
+    "categoryAr": "دور النشر العربية",
+    "categoryEn": "Arab Publishers",
+    "navNodeId": "n_101_95"
+  },
+  {
+    "id": "C-06",
+    "code": "C-06",
+    "section": "C",
+    "x": 103,
+    "y": 88,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "south"
+    ],
+    "entry": [
+      104.5,
+      95
+    ],
+    "publisherAr": "دار المنى لكتب الأطفال",
+    "publisherEn": "Dar Al-Muna Children Books",
+    "categoryAr": "دور النشر العربية",
+    "categoryEn": "Arab Publishers",
+    "navNodeId": "n_104.5_95"
+  },
+  {
+    "id": "C-07",
+    "code": "C-07",
+    "section": "C",
+    "x": 106.5,
+    "y": 88,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "south"
+    ],
+    "entry": [
+      108,
+      95
+    ],
+    "publisherAr": "دار الهدهد للنشر",
+    "publisherEn": "Al-Hudhud Publishing",
+    "categoryAr": "دور النشر العربية",
+    "categoryEn": "Arab Publishers",
+    "navNodeId": "n_108_95"
+  },
+  {
+    "id": "C-08",
+    "code": "C-08",
+    "section": "C",
+    "x": 110,
+    "y": 88,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "south",
+      "east"
+    ],
+    "entry": [
+      111.5,
+      95
+    ],
+    "publisherAr": "دار الياسمين للقصص",
+    "publisherEn": "Al-Yasmin Stories",
+    "categoryAr": "دور النشر العربية",
+    "categoryEn": "Arab Publishers",
+    "navNodeId": "n_111.5_95"
+  },
+  {
+    "id": "C-09",
+    "code": "C-09",
+    "section": "C",
+    "x": 119.5,
+    "y": 88,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "south",
+      "west"
+    ],
+    "entry": [
+      121,
+      95
+    ],
+    "publisherAr": "دار أصالة لثقافة الطفل",
+    "publisherEn": "Asala Children Culture",
+    "categoryAr": "دور النشر العربية",
+    "categoryEn": "Arab Publishers",
+    "navNodeId": "n_121_95"
+  },
+  {
+    "id": "C-10",
+    "code": "C-10",
+    "section": "C",
+    "x": 123.5,
+    "y": 88,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "south"
+    ],
+    "entry": [
+      125,
+      95
+    ],
+    "publisherAr": "دار سلوى للدراسات",
+    "publisherEn": "Salwa Publishing",
+    "categoryAr": "دور النشر العربية",
+    "categoryEn": "Arab Publishers",
+    "navNodeId": "n_125_95"
+  },
+  {
+    "id": "C-11",
+    "code": "C-11",
+    "section": "C",
+    "x": 127.5,
+    "y": 88,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "south"
+    ],
+    "entry": [
+      129,
+      95
+    ],
+    "publisherAr": "دار المحيط للنشر العلمي",
+    "publisherEn": "Al-Muheet Scientific",
+    "categoryAr": "دور النشر العربية",
+    "categoryEn": "Arab Publishers",
+    "navNodeId": "n_129_95"
+  },
+  {
+    "id": "C-12",
+    "code": "C-12",
+    "section": "C",
+    "x": 131.5,
+    "y": 88,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "south",
+      "east"
+    ],
+    "entry": [
+      133,
+      95
+    ],
+    "publisherAr": "دار النخبة للعلوم الإنسانية",
+    "publisherEn": "Al-Nokhba Humanities",
+    "categoryAr": "دور النشر العربية",
+    "categoryEn": "Arab Publishers",
+    "navNodeId": "n_133_95"
+  },
+  {
+    "id": "C-13",
+    "code": "C-13",
+    "section": "C",
+    "x": 79.5,
+    "y": 84,
+    "w": 6,
+    "d": 3,
+    "area": 18,
+    "sizeLabelAr": "6×3 م",
+    "sizeLabelEn": "6×3 m",
+    "openSides": [
+      "north",
+      "west"
+    ],
+    "entry": [
+      82.5,
+      81
+    ],
+    "publisherAr": "دار العبيكان للتقنية",
+    "publisherEn": "Obeikan Tech Press",
+    "categoryAr": "دور النشر العربية",
+    "categoryEn": "Arab Publishers",
+    "navNodeId": "n_82.5_81"
+  },
+  {
+    "id": "C-14",
+    "code": "C-14",
+    "section": "C",
+    "x": 87,
+    "y": 84,
+    "w": 6,
+    "d": 3,
+    "area": 18,
+    "sizeLabelAr": "6×3 م",
+    "sizeLabelEn": "6×3 m",
+    "openSides": [
+      "north",
+      "east"
+    ],
+    "entry": [
+      90,
+      81
+    ],
+    "publisherAr": "دار جامعة الملك سعود للنشر",
+    "publisherEn": "King Saud University Press",
+    "categoryAr": "دور النشر العربية",
+    "categoryEn": "Arab Publishers",
+    "navNodeId": "n_90_81"
+  },
+  {
+    "id": "D-01",
+    "code": "D-01",
+    "section": "D",
+    "x": 15.5,
+    "y": 56,
+    "w": 6,
+    "d": 6,
+    "area": 36,
+    "sizeLabelAr": "6×6 م",
+    "sizeLabelEn": "6×6 m",
+    "openSides": [
+      "north",
+      "west"
+    ],
+    "entry": [
+      18.5,
+      51
+    ],
+    "publisherAr": "معهد الإدارة العامة للنشر",
+    "publisherEn": "IPA Publishing",
+    "categoryAr": "المؤسسات والجامعات",
+    "categoryEn": "Institutions & Universities",
+    "navNodeId": "n_18.5_51"
+  },
+  {
+    "id": "D-02",
+    "code": "D-02",
+    "section": "D",
+    "x": 24,
+    "y": 56,
+    "w": 6,
+    "d": 6,
+    "area": 36,
+    "sizeLabelAr": "6×6 م",
+    "sizeLabelEn": "6×6 m",
+    "openSides": [
+      "north",
+      "east"
+    ],
+    "entry": [
+      27,
+      51
+    ],
+    "publisherAr": "دارة الملك عبدالعزيز",
+    "publisherEn": "King Abdulaziz Foundation",
+    "categoryAr": "المؤسسات والجامعات",
+    "categoryEn": "Institutions & Universities",
+    "navNodeId": "n_27_51"
+  },
+  {
+    "id": "D-03",
+    "code": "D-03",
+    "section": "D",
+    "x": 37.5,
+    "y": 56,
+    "w": 6,
+    "d": 6,
+    "area": 36,
+    "sizeLabelAr": "6×6 م",
+    "sizeLabelEn": "6×6 m",
+    "openSides": [
+      "north",
+      "west"
+    ],
+    "entry": [
+      40.5,
+      51
+    ],
+    "publisherAr": "مجمع الملك فهد لطباعة المصحف",
+    "publisherEn": "King Fahd Glorious Quran Complex",
+    "categoryAr": "المؤسسات والجامعات",
+    "categoryEn": "Institutions & Universities",
+    "navNodeId": "n_40.5_51"
+  },
+  {
+    "id": "D-04",
+    "code": "D-04",
+    "section": "D",
+    "x": 45,
+    "y": 56,
+    "w": 6,
+    "d": 6,
+    "area": 36,
+    "sizeLabelAr": "6×6 م",
+    "sizeLabelEn": "6×6 m",
+    "openSides": [
+      "north",
+      "east"
+    ],
+    "entry": [
+      48,
+      51
+    ],
+    "publisherAr": "مكتبة الملك عبدالعزيز العامة",
+    "publisherEn": "King Abdulaziz Public Library",
+    "categoryAr": "المؤسسات والجامعات",
+    "categoryEn": "Institutions & Universities",
+    "navNodeId": "n_48_51"
+  },
+  {
+    "id": "D-05",
+    "code": "D-05",
+    "section": "D",
+    "x": 57.5,
+    "y": 56,
+    "w": 6,
+    "d": 6,
+    "area": 36,
+    "sizeLabelAr": "6×6 م",
+    "sizeLabelEn": "6×6 m",
+    "openSides": [
+      "north",
+      "west"
+    ],
+    "entry": [
+      60.5,
+      51
+    ],
+    "publisherAr": "هيئة الأدب والنشر والترجمة",
+    "publisherEn": "Literature, Publishing & Translation Commission",
+    "categoryAr": "المؤسسات والجامعات",
+    "categoryEn": "Institutions & Universities",
+    "navNodeId": "n_60.5_51"
+  },
+  {
+    "id": "D-06",
+    "code": "D-06",
+    "section": "D",
+    "x": 65,
+    "y": 56,
+    "w": 6,
+    "d": 6,
+    "area": 36,
+    "sizeLabelAr": "6×6 م",
+    "sizeLabelEn": "6×6 m",
+    "openSides": [
+      "north",
+      "east"
+    ],
+    "entry": [
+      68,
+      51
+    ],
+    "publisherAr": "دار الفيصل الثقافية",
+    "publisherEn": "Al-Faisal Cultural House",
+    "categoryAr": "المؤسسات والجامعات",
+    "categoryEn": "Institutions & Universities",
+    "navNodeId": "n_68_51"
+  },
+  {
+    "id": "D-07",
+    "code": "D-07",
+    "section": "D",
+    "x": 15.5,
+    "y": 42,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "south",
+      "west"
+    ],
+    "entry": [
+      17,
+      51
+    ],
+    "publisherAr": "دار المفردات للنشر",
+    "publisherEn": "Al-Mufradat Publishing",
+    "categoryAr": "المؤسسات والجامعات",
+    "categoryEn": "Institutions & Universities",
+    "navNodeId": "n_17_51"
+  },
+  {
+    "id": "D-08",
+    "code": "D-08",
+    "section": "D",
+    "x": 19.5,
+    "y": 42,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "south"
+    ],
+    "entry": [
+      21,
+      51
+    ],
+    "publisherAr": "دار طوى للثقافة والنشر",
+    "publisherEn": "Tuwa Culture & Publishing",
+    "categoryAr": "المؤسسات والجامعات",
+    "categoryEn": "Institutions & Universities",
+    "navNodeId": "n_21_51"
+  },
+  {
+    "id": "D-09",
+    "code": "D-09",
+    "section": "D",
+    "x": 23.5,
+    "y": 42,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "south"
+    ],
+    "entry": [
+      25,
+      51
+    ],
+    "publisherAr": "دار أطياف للنشر والتوزيع",
+    "publisherEn": "Atyaf Publishing",
+    "categoryAr": "المؤسسات والجامعات",
+    "categoryEn": "Institutions & Universities",
+    "navNodeId": "n_25_51"
+  },
+  {
+    "id": "D-10",
+    "code": "D-10",
+    "section": "D",
+    "x": 27.5,
+    "y": 42,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "south",
+      "east"
+    ],
+    "entry": [
+      29,
+      51
+    ],
+    "publisherAr": "دار بلاتينيوم بوك",
+    "publisherEn": "Platinum Book",
+    "categoryAr": "المؤسسات والجامعات",
+    "categoryEn": "Institutions & Universities",
+    "navNodeId": "n_29_51"
+  },
+  {
+    "id": "D-11",
+    "code": "D-11",
+    "section": "D",
+    "x": 37.5,
+    "y": 42,
+    "w": 6,
+    "d": 3,
+    "area": 18,
+    "sizeLabelAr": "6×3 م",
+    "sizeLabelEn": "6×3 m",
+    "openSides": [
+      "south",
+      "west"
+    ],
+    "entry": [
+      40.5,
+      51
+    ],
+    "publisherAr": "دار نوفا بلس للنشر",
+    "publisherEn": "Nova Plus Publishing",
+    "categoryAr": "المؤسسات والجامعات",
+    "categoryEn": "Institutions & Universities",
+    "navNodeId": "n_40.5_51"
+  },
+  {
+    "id": "D-12",
+    "code": "D-12",
+    "section": "D",
+    "x": 45,
+    "y": 42,
+    "w": 6,
+    "d": 3,
+    "area": 18,
+    "sizeLabelAr": "6×3 م",
+    "sizeLabelEn": "6×3 m",
+    "openSides": [
+      "south",
+      "east"
+    ],
+    "entry": [
+      48,
+      51
+    ],
+    "publisherAr": "دار ذات السلاسل",
+    "publisherEn": "That Al-Salasil",
+    "categoryAr": "المؤسسات والجامعات",
+    "categoryEn": "Institutions & Universities",
+    "navNodeId": "n_48_51"
+  },
+  {
+    "id": "E-01",
+    "code": "E-01",
+    "section": "E",
+    "x": 79.5,
+    "y": 74.5,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "south",
+      "west"
+    ],
+    "entry": [
+      81,
+      81
+    ],
+    "publisherAr": "دار سما للنشر والتوزيع",
+    "publisherEn": "Sama Publishing",
+    "categoryAr": "التاريخ والتراث",
+    "categoryEn": "History & Heritage",
+    "navNodeId": "n_81_81"
+  },
+  {
+    "id": "E-02",
+    "code": "E-02",
+    "section": "E",
+    "x": 83,
+    "y": 74.5,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "south"
+    ],
+    "entry": [
+      84.5,
+      81
+    ],
+    "publisherAr": "دار مسعى للنشر",
+    "publisherEn": "Masaa Publishing",
+    "categoryAr": "التاريخ والتراث",
+    "categoryEn": "History & Heritage",
+    "navNodeId": "n_84.5_81"
+  },
+  {
+    "id": "E-03",
+    "code": "E-03",
+    "section": "E",
+    "x": 86.5,
+    "y": 74.5,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "south"
+    ],
+    "entry": [
+      88,
+      81
+    ],
+    "publisherAr": "دار جداول للنشر والترجمة",
+    "publisherEn": "Jadawel Publishing",
+    "categoryAr": "التاريخ والتراث",
+    "categoryEn": "History & Heritage",
+    "navNodeId": "n_88_81"
+  },
+  {
+    "id": "E-04",
+    "code": "E-04",
+    "section": "E",
+    "x": 90,
+    "y": 74.5,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "south",
+      "east"
+    ],
+    "entry": [
+      91.5,
+      81
+    ],
+    "publisherAr": "دار أثر الأدبية",
+    "publisherEn": "Athar Literary House",
+    "categoryAr": "التاريخ والتراث",
+    "categoryEn": "History & Heritage",
+    "navNodeId": "n_91.5_81"
+  },
+  {
+    "id": "E-05",
+    "code": "E-05",
+    "section": "E",
+    "x": 99.5,
+    "y": 71,
+    "w": 6,
+    "d": 6,
+    "area": 36,
+    "sizeLabelAr": "6×6 م",
+    "sizeLabelEn": "6×6 m",
+    "openSides": [
+      "south",
+      "west"
+    ],
+    "entry": [
+      102.5,
+      81
+    ],
+    "publisherAr": "دار رشم للطباعة والنشر",
+    "publisherEn": "Rashm Publishing",
+    "categoryAr": "التاريخ والتراث",
+    "categoryEn": "History & Heritage",
+    "navNodeId": "n_102.5_81"
+  },
+  {
+    "id": "E-06",
+    "code": "E-06",
+    "section": "E",
+    "x": 107,
+    "y": 71,
+    "w": 6,
+    "d": 6,
+    "area": 36,
+    "sizeLabelAr": "6×6 م",
+    "sizeLabelEn": "6×6 m",
+    "openSides": [
+      "south",
+      "east"
+    ],
+    "entry": [
+      110,
+      81
+    ],
+    "publisherAr": "دار ملهمون للكتاب",
+    "publisherEn": "Molhemoon Books",
+    "categoryAr": "التاريخ والتراث",
+    "categoryEn": "History & Heritage",
+    "navNodeId": "n_110_81"
+  },
+  {
+    "id": "E-07",
+    "code": "E-07",
+    "section": "E",
+    "x": 119.5,
+    "y": 74.5,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "south",
+      "west"
+    ],
+    "entry": [
+      121,
+      81
+    ],
+    "publisherAr": "دار خطوط وظلال",
+    "publisherEn": "Khutoot & Zilal",
+    "categoryAr": "التاريخ والتراث",
+    "categoryEn": "History & Heritage",
+    "navNodeId": "n_121_81"
+  },
+  {
+    "id": "E-08",
+    "code": "E-08",
+    "section": "E",
+    "x": 123.5,
+    "y": 74.5,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "south"
+    ],
+    "entry": [
+      125,
+      81
+    ],
+    "publisherAr": "دار ممدوح عدوان للنشر",
+    "publisherEn": "Mamdouh Adwan Publishing",
+    "categoryAr": "التاريخ والتراث",
+    "categoryEn": "History & Heritage",
+    "navNodeId": "n_125_81"
+  },
+  {
+    "id": "E-09",
+    "code": "E-09",
+    "section": "E",
+    "x": 127.5,
+    "y": 74.5,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "south"
+    ],
+    "entry": [
+      129,
+      81
+    ],
+    "publisherAr": "دار السرد المعاصر",
+    "publisherEn": "Contemporary Narrative House",
+    "categoryAr": "التاريخ والتراث",
+    "categoryEn": "History & Heritage",
+    "navNodeId": "n_129_81"
+  },
+  {
+    "id": "E-10",
+    "code": "E-10",
+    "section": "E",
+    "x": 131.5,
+    "y": 74.5,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "south",
+      "east"
+    ],
+    "entry": [
+      133,
+      81
+    ],
+    "publisherAr": "دار الحكمة للترجمة",
+    "publisherEn": "Bayt Al-Hikma Translation",
+    "categoryAr": "التاريخ والتراث",
+    "categoryEn": "History & Heritage",
+    "navNodeId": "n_133_81"
+  },
+  {
+    "id": "E-11",
+    "code": "E-11",
+    "section": "E",
+    "x": 79.5,
+    "y": 56,
+    "w": 6,
+    "d": 6,
+    "area": 36,
+    "sizeLabelAr": "6×6 م",
+    "sizeLabelEn": "6×6 m",
+    "openSides": [
+      "north",
+      "west"
+    ],
+    "entry": [
+      82.5,
+      51
+    ],
+    "publisherAr": "دار الأفق التقني",
+    "publisherEn": "Tech Horizon Press",
+    "categoryAr": "التاريخ والتراث",
+    "categoryEn": "History & Heritage",
+    "navNodeId": "n_82.5_51"
+  },
+  {
+    "id": "E-12",
+    "code": "E-12",
+    "section": "E",
+    "x": 87,
+    "y": 56,
+    "w": 6,
+    "d": 6,
+    "area": 36,
+    "sizeLabelAr": "6×6 م",
+    "sizeLabelEn": "6×6 m",
+    "openSides": [
+      "north",
+      "east"
+    ],
+    "entry": [
+      90,
+      51
+    ],
+    "publisherAr": "دار رياض الكتب للنشر",
+    "publisherEn": "Riyadh Books Publishing",
+    "categoryAr": "التاريخ والتراث",
+    "categoryEn": "History & Heritage",
+    "navNodeId": "n_90_51"
+  },
+  {
+    "id": "E-13",
+    "code": "E-13",
+    "section": "E",
+    "x": 99.5,
+    "y": 56,
+    "w": 6,
+    "d": 3,
+    "area": 18,
+    "sizeLabelAr": "6×3 م",
+    "sizeLabelEn": "6×3 m",
+    "openSides": [
+      "north",
+      "west"
+    ],
+    "entry": [
+      102.5,
+      51
+    ],
+    "publisherAr": "دار رياض الفكر والأدب",
+    "publisherEn": "Riyadh Thought & Literature",
+    "categoryAr": "التاريخ والتراث",
+    "categoryEn": "History & Heritage",
+    "navNodeId": "n_102.5_51"
+  },
+  {
+    "id": "E-14",
+    "code": "E-14",
+    "section": "E",
+    "x": 107,
+    "y": 56,
+    "w": 6,
+    "d": 3,
+    "area": 18,
+    "sizeLabelAr": "6×3 م",
+    "sizeLabelEn": "6×3 m",
+    "openSides": [
+      "north",
+      "east"
+    ],
+    "entry": [
+      110,
+      51
+    ],
+    "publisherAr": "دار رياض العلم للطفل",
+    "publisherEn": "Riyadh Science for Kids",
+    "categoryAr": "التاريخ والتراث",
+    "categoryEn": "History & Heritage",
+    "navNodeId": "n_110_51"
+  },
+  {
+    "id": "F-01",
+    "code": "F-01",
+    "section": "F",
+    "x": 15.5,
+    "y": 16,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "north",
+      "west"
+    ],
+    "entry": [
+      17,
+      12
+    ],
+    "publisherAr": "دار آفاق المعرفة الرقمية",
+    "publisherEn": "Digital Knowledge Horizons",
+    "categoryAr": "الشعر والترجمة",
+    "categoryEn": "Poetry & Translation",
+    "navNodeId": "n_17_12"
+  },
+  {
+    "id": "F-02",
+    "code": "F-02",
+    "section": "F",
+    "x": 19.5,
+    "y": 16,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "north"
+    ],
+    "entry": [
+      21,
+      12
+    ],
+    "publisherAr": "دار إبداع للعلوم والتقنية",
+    "publisherEn": "Ibdaa Science & Tech",
+    "categoryAr": "الشعر والترجمة",
+    "categoryEn": "Poetry & Translation",
+    "navNodeId": "n_21_12"
+  },
+  {
+    "id": "F-03",
+    "code": "F-03",
+    "section": "F",
+    "x": 23.5,
+    "y": 16,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "north"
+    ],
+    "entry": [
+      25,
+      12
+    ],
+    "publisherAr": "دار القلم الذهبي",
+    "publisherEn": "Golden Pen Publishing",
+    "categoryAr": "الشعر والترجمة",
+    "categoryEn": "Poetry & Translation",
+    "navNodeId": "n_25_12"
+  },
+  {
+    "id": "F-04",
+    "code": "F-04",
+    "section": "F",
+    "x": 27.5,
+    "y": 16,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "north",
+      "east"
+    ],
+    "entry": [
+      29,
+      12
+    ],
+    "publisherAr": "دار البيان للدراسات اللغوية",
+    "publisherEn": "Al-Bayan Linguistic Studies",
+    "categoryAr": "الشعر والترجمة",
+    "categoryEn": "Poetry & Translation",
+    "navNodeId": "n_29_12"
+  },
+  {
+    "id": "F-05",
+    "code": "F-05",
+    "section": "F",
+    "x": 37.5,
+    "y": 16,
+    "w": 6,
+    "d": 6,
+    "area": 36,
+    "sizeLabelAr": "6×6 م",
+    "sizeLabelEn": "6×6 m",
+    "openSides": [
+      "north",
+      "west"
+    ],
+    "entry": [
+      40.5,
+      12
+    ],
+    "publisherAr": "دار السراج للتراث العربي",
+    "publisherEn": "Al-Siraj Arab Heritage",
+    "categoryAr": "الشعر والترجمة",
+    "categoryEn": "Poetry & Translation",
+    "navNodeId": "n_40.5_12"
+  },
+  {
+    "id": "F-06",
+    "code": "F-06",
+    "section": "F",
+    "x": 45,
+    "y": 16,
+    "w": 6,
+    "d": 6,
+    "area": 36,
+    "sizeLabelAr": "6×6 م",
+    "sizeLabelEn": "6×6 m",
+    "openSides": [
+      "north",
+      "east"
+    ],
+    "entry": [
+      48,
+      12
+    ],
+    "publisherAr": "دار الرواد للكتب المترجمة",
+    "publisherEn": "Al-Ruwad Translated Books",
+    "categoryAr": "الشعر والترجمة",
+    "categoryEn": "Poetry & Translation",
+    "navNodeId": "n_48_12"
+  },
+  {
+    "id": "F-07",
+    "code": "F-07",
+    "section": "F",
+    "x": 57.5,
+    "y": 16,
+    "w": 6,
+    "d": 3,
+    "area": 18,
+    "sizeLabelAr": "6×3 م",
+    "sizeLabelEn": "6×3 m",
+    "openSides": [
+      "north",
+      "west"
+    ],
+    "entry": [
+      60.5,
+      12
+    ],
+    "publisherAr": "دار الفارابي للثقافة",
+    "publisherEn": "Dar Al-Farabi",
+    "categoryAr": "الشعر والترجمة",
+    "categoryEn": "Poetry & Translation",
+    "navNodeId": "n_60.5_12"
+  },
+  {
+    "id": "F-08",
+    "code": "F-08",
+    "section": "F",
+    "x": 65,
+    "y": 16,
+    "w": 6,
+    "d": 3,
+    "area": 18,
+    "sizeLabelAr": "6×3 م",
+    "sizeLabelEn": "6×3 m",
+    "openSides": [
+      "north",
+      "east"
+    ],
+    "entry": [
+      68,
+      12
+    ],
+    "publisherAr": "دار النهضة العربية",
+    "publisherEn": "Dar Al-Nahda Al-Arabiya",
+    "categoryAr": "الشعر والترجمة",
+    "categoryEn": "Poetry & Translation",
+    "navNodeId": "n_68_12"
+  },
+  {
+    "id": "F-09",
+    "code": "F-09",
+    "section": "F",
+    "x": 15.5,
+    "y": 31,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "north",
+      "west"
+    ],
+    "entry": [
+      17,
+      26
+    ],
+    "publisherAr": "دار ورد الأردنية",
+    "publisherEn": "Ward Jordanian House",
+    "categoryAr": "الشعر والترجمة",
+    "categoryEn": "Poetry & Translation",
+    "navNodeId": "n_17_26"
+  },
+  {
+    "id": "F-10",
+    "code": "F-10",
+    "section": "F",
+    "x": 19.5,
+    "y": 31,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "north"
+    ],
+    "entry": [
+      21,
+      26
+    ],
+    "publisherAr": "دار فضاءات للنشر",
+    "publisherEn": "Fadaat Publishing",
+    "categoryAr": "الشعر والترجمة",
+    "categoryEn": "Poetry & Translation",
+    "navNodeId": "n_21_26"
+  },
+  {
+    "id": "F-11",
+    "code": "F-11",
+    "section": "F",
+    "x": 23.5,
+    "y": 31,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "north"
+    ],
+    "entry": [
+      25,
+      26
+    ],
+    "publisherAr": "دار خطوط الفنون",
+    "publisherEn": "Arts Lines Publishing",
+    "categoryAr": "الشعر والترجمة",
+    "categoryEn": "Poetry & Translation",
+    "navNodeId": "n_25_26"
+  },
+  {
+    "id": "F-12",
+    "code": "F-12",
+    "section": "F",
+    "x": 27.5,
+    "y": 31,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "north",
+      "east"
+    ],
+    "entry": [
+      29,
+      26
+    ],
+    "publisherAr": "دار المدار الإسلامي",
+    "publisherEn": "Dar Al-Madar",
+    "categoryAr": "الشعر والترجمة",
+    "categoryEn": "Poetry & Translation",
+    "navNodeId": "n_29_26"
+  },
+  {
+    "id": "G-01",
+    "code": "G-01",
+    "section": "G",
+    "x": 79.5,
+    "y": 16,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "north",
+      "west"
+    ],
+    "entry": [
+      81,
+      12
+    ],
+    "publisherAr": "دار السعادة لكتب الأسرة",
+    "publisherEn": "Al-Saada Family Books",
+    "categoryAr": "التقنية وكتب الأطفال",
+    "categoryEn": "Tech & Children Books",
+    "navNodeId": "n_81_12"
+  },
+  {
+    "id": "G-02",
+    "code": "G-02",
+    "section": "G",
+    "x": 83,
+    "y": 16,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "north"
+    ],
+    "entry": [
+      84.5,
+      12
+    ],
+    "publisherAr": "دار المسبار للبحوث",
+    "publisherEn": "Al-Mesbar Research",
+    "categoryAr": "التقنية وكتب الأطفال",
+    "categoryEn": "Tech & Children Books",
+    "navNodeId": "n_84.5_12"
+  },
+  {
+    "id": "G-03",
+    "code": "G-03",
+    "section": "G",
+    "x": 86.5,
+    "y": 16,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "north"
+    ],
+    "entry": [
+      88,
+      12
+    ],
+    "publisherAr": "دار سطور للثقافة",
+    "publisherEn": "Sutoor Culture",
+    "categoryAr": "التقنية وكتب الأطفال",
+    "categoryEn": "Tech & Children Books",
+    "navNodeId": "n_88_12"
+  },
+  {
+    "id": "G-04",
+    "code": "G-04",
+    "section": "G",
+    "x": 90,
+    "y": 16,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "north",
+      "east"
+    ],
+    "entry": [
+      91.5,
+      12
+    ],
+    "publisherAr": "دار بيسان للنشر والتوزيع",
+    "publisherEn": "Bisan Publishing",
+    "categoryAr": "التقنية وكتب الأطفال",
+    "categoryEn": "Tech & Children Books",
+    "navNodeId": "n_91.5_12"
+  },
+  {
+    "id": "G-05",
+    "code": "G-05",
+    "section": "G",
+    "x": 99.5,
+    "y": 16,
+    "w": 6,
+    "d": 6,
+    "area": 36,
+    "sizeLabelAr": "6×6 م",
+    "sizeLabelEn": "6×6 m",
+    "openSides": [
+      "north",
+      "west"
+    ],
+    "entry": [
+      102.5,
+      12
+    ],
+    "publisherAr": "دار الغاوون للشعر",
+    "publisherEn": "Al-Ghawoon Poetry",
+    "categoryAr": "التقنية وكتب الأطفال",
+    "categoryEn": "Tech & Children Books",
+    "navNodeId": "n_102.5_12"
+  },
+  {
+    "id": "G-06",
+    "code": "G-06",
+    "section": "G",
+    "x": 107,
+    "y": 16,
+    "w": 6,
+    "d": 6,
+    "area": 36,
+    "sizeLabelAr": "6×6 م",
+    "sizeLabelEn": "6×6 m",
+    "openSides": [
+      "north",
+      "east"
+    ],
+    "entry": [
+      110,
+      12
+    ],
+    "publisherAr": "دار البدايات للابتكار",
+    "publisherEn": "Bidayat Innovation Press",
+    "categoryAr": "التقنية وكتب الأطفال",
+    "categoryEn": "Tech & Children Books",
+    "navNodeId": "n_110_12"
+  },
+  {
+    "id": "G-07",
+    "code": "G-07",
+    "section": "G",
+    "x": 119.5,
+    "y": 16,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "north",
+      "west"
+    ],
+    "entry": [
+      121,
+      12
+    ],
+    "publisherAr": "دار جورس للنشر والتراث",
+    "publisherEn": "Jors Publishing & Heritage",
+    "categoryAr": "التقنية وكتب الأطفال",
+    "categoryEn": "Tech & Children Books",
+    "navNodeId": "n_121_12"
+  },
+  {
+    "id": "G-08",
+    "code": "G-08",
+    "section": "G",
+    "x": 123.5,
+    "y": 16,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "north"
+    ],
+    "entry": [
+      125,
+      12
+    ],
+    "publisherAr": "دار ميثاق ناشرون للنشر والتوزيع",
+    "publisherEn": "Dar Mithaq Publishers",
+    "categoryAr": "التقنية وكتب الأطفال",
+    "categoryEn": "Tech & Children Books",
+    "navNodeId": "n_125_12"
+  },
+  {
+    "id": "G-09",
+    "code": "G-09",
+    "section": "G",
+    "x": 127.5,
+    "y": 16,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "north"
+    ],
+    "entry": [
+      129,
+      12
+    ],
+    "publisherAr": "دار الأدب العربي الحديث",
+    "publisherEn": "Modern Arabic Literature House",
+    "categoryAr": "التقنية وكتب الأطفال",
+    "categoryEn": "Tech & Children Books",
+    "navNodeId": "n_129_12"
+  },
+  {
+    "id": "G-10",
+    "code": "G-10",
+    "section": "G",
+    "x": 131.5,
+    "y": 16,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "north",
+      "east"
+    ],
+    "entry": [
+      133,
+      12
+    ],
+    "publisherAr": "مكتبة جرير للنشر",
+    "publisherEn": "Jarir Publishing",
+    "categoryAr": "التقنية وكتب الأطفال",
+    "categoryEn": "Tech & Children Books",
+    "navNodeId": "n_133_12"
+  },
+  {
+    "id": "G-11",
+    "code": "G-11",
+    "section": "G",
+    "x": 79.5,
+    "y": 31,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "north",
+      "west"
+    ],
+    "entry": [
+      81,
+      26
+    ],
+    "publisherAr": "دار التنوير للطباعة والنشر",
+    "publisherEn": "Dar Al-Tanweer",
+    "categoryAr": "التقنية وكتب الأطفال",
+    "categoryEn": "Tech & Children Books",
+    "navNodeId": "n_81_26"
+  },
+  {
+    "id": "G-12",
+    "code": "G-12",
+    "section": "G",
+    "x": 83,
+    "y": 31,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "north"
+    ],
+    "entry": [
+      84.5,
+      26
+    ],
+    "publisherAr": "دار جورس للنشر والتراث",
+    "publisherEn": "Jors Publishing & Heritage",
+    "categoryAr": "التقنية وكتب الأطفال",
+    "categoryEn": "Tech & Children Books",
+    "navNodeId": "n_84.5_26"
+  },
+  {
+    "id": "G-13",
+    "code": "G-13",
+    "section": "G",
+    "x": 86.5,
+    "y": 31,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "north"
+    ],
+    "entry": [
+      88,
+      26
+    ],
+    "publisherAr": "المركز الثقافي العربي",
+    "publisherEn": "Arab Cultural Center",
+    "categoryAr": "التقنية وكتب الأطفال",
+    "categoryEn": "Tech & Children Books",
+    "navNodeId": "n_88_26"
+  },
+  {
+    "id": "G-14",
+    "code": "G-14",
+    "section": "G",
+    "x": 90,
+    "y": 31,
+    "w": 3,
+    "d": 3,
+    "area": 9,
+    "sizeLabelAr": "3×3 م",
+    "sizeLabelEn": "3×3 m",
+    "openSides": [
+      "north",
+      "east"
+    ],
+    "entry": [
+      91.5,
+      26
+    ],
+    "publisherAr": "دار الساقي للنشر",
+    "publisherEn": "Dar Al Saqi",
+    "categoryAr": "التقنية وكتب الأطفال",
+    "categoryEn": "Tech & Children Books",
+    "navNodeId": "n_91.5_26"
+  },
+  {
+    "id": "G-15",
+    "code": "G-15",
+    "section": "G",
+    "x": 99.5,
+    "y": 42,
+    "w": 6,
+    "d": 3,
+    "area": 18,
+    "sizeLabelAr": "6×3 م",
+    "sizeLabelEn": "6×3 m",
+    "openSides": [
+      "south",
+      "west"
+    ],
+    "entry": [
+      102.5,
+      51
+    ],
+    "publisherAr": "دار الشروق للنشر والتوزيع",
+    "publisherEn": "Dar El Shorouk",
+    "categoryAr": "التقنية وكتب الأطفال",
+    "categoryEn": "Tech & Children Books",
+    "navNodeId": "n_102.5_51"
+  },
+  {
+    "id": "G-16",
+    "code": "G-16",
+    "section": "G",
+    "x": 107,
+    "y": 42,
+    "w": 6,
+    "d": 3,
+    "area": 18,
+    "sizeLabelAr": "6×3 م",
+    "sizeLabelEn": "6×3 m",
+    "openSides": [
+      "south",
+      "east"
+    ],
+    "entry": [
+      110,
+      51
+    ],
+    "publisherAr": "دار الآداب البيروتية",
+    "publisherEn": "Dar Al-Adab",
+    "categoryAr": "التقنية وكتب الأطفال",
+    "categoryEn": "Tech & Children Books",
+    "navNodeId": "n_110_51"
+  }
+]
