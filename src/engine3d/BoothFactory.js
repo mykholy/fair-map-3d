@@ -277,9 +277,10 @@ export class BoothFactory {
     fasciaInst.instanceMatrix.needsUpdate = true;
     fasciaInst.computeBoundingSphere();
 
+    const venueType = this.data.venue?.venueType || 'exhibition';
     const shelfMat = this.tracker.trackMaterial(new THREE.MeshStandardMaterial({
-      map: this.assets.getBookshelfAtlas(),
-      roughness: 0.82,
+      map: this.assets.getDomainFixtureAtlas(venueType),
+      roughness: 0.80,
     }));
     const shelfInst = new THREE.InstancedMesh(unitBox, shelfMat, Math.max(1, shelfItems.length));
     shelfInst.castShadow = true;
@@ -309,6 +310,31 @@ export class BoothFactory {
     if (counterInst.instanceColor) counterInst.instanceColor.needsUpdate = true;
 
     this.lod2Group.add(fasciaInst, shelfInst, counterInst);
+
+    // Custom Architectural Walls drawn in Map Studio (venue.walls)
+    const customWalls = this.data.venue?.walls || [];
+    if (customWalls.length > 0) {
+      const cwMat = this.tracker.trackMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.72 }));
+      const cwInst = new THREE.InstancedMesh(unitBox, cwMat, customWalls.length);
+      cwInst.castShadow = true;
+      cwInst.receiveShadow = true;
+      customWalls.forEach((w, i) => {
+        const elev = this.floorElevMap.get(w.floorId || 'F1') || 0;
+        const len = Math.max(0.2, Math.hypot(w.x2 - w.x1, w.y2 - w.y1));
+        const ang = Math.atan2(w.y2 - w.y1, w.x2 - w.x1);
+        const h = w.height || 3.2;
+        dummy.position.set((w.x1 + w.x2) * 0.5, elev + h * 0.5, (w.y1 + w.y2) * 0.5);
+        dummy.rotation.set(0, -ang, 0);
+        dummy.scale.set(len, h, w.thickness || 0.25);
+        dummy.updateMatrix();
+        cwInst.setMatrixAt(i, dummy.matrix);
+        cwInst.setColorAt(i, color.set(w.color || '#334155'));
+      });
+      cwInst.instanceMatrix.needsUpdate = true;
+      cwInst.computeBoundingSphere();
+      if (cwInst.instanceColor) cwInst.instanceColor.needsUpdate = true;
+      this.root.add(cwInst);
+    }
 
     // -------------------------------------------------------------------------
     // 4. BUILD LOD 3 CLOSE-UP ENSEMBLES (Tables, Chairs, Plants, Track Spotlights)

@@ -131,7 +131,11 @@ export class Map3DEngine {
       tracker: this.tracker,
       branding: this.data.venue.branding,
     });
-    this.routeRenderer = new RouteRenderer3D({ assets: this.assets, tracker: this.tracker });
+    this.routeRenderer = new RouteRenderer3D({
+      assets: this.assets,
+      tracker: this.tracker,
+      floors: this.data.venue?.floors || [],
+    });
     this.labels = new SmartLabelManager({ labelLayerEl: this.labelLayer, state: this.state, data: this.data });
 
     this.worldGroup = new THREE.Group();
@@ -304,10 +308,28 @@ export class Map3DEngine {
     this.cameraCtrl.fitPoints(points, elev);
   }
   rotateBy(deltaRad) { this.cameraCtrl.rotateBy(deltaRad); }
-  setTopView() { this.cameraCtrl.setMode('top', true); }
+  setTopView() { this.cameraCtrl.setMode('top-down', true); }
   resetNorth() { this.cameraCtrl.resetNorth(); }
   zoomBy(factor) { this.cameraCtrl.zoomBy(factor); }
   requestRender() { this.scheduler.invalidate('manual'); }
+
+  getViewportState() {
+    return this.cameraCtrl.getViewportState();
+  }
+
+  applyViewportState(vp, animate = false) {
+    this.cameraCtrl.applyViewportState(vp, animate);
+  }
+
+  applyLayerVisibility(layers = this.state.layers) {
+    if (!layers) return;
+    if (this.booths?.root) this.booths.root.visible = layers.booths !== false;
+    if (this.facilities?.root) this.facilities.root.visible = layers.facilities !== false;
+    if (this.arch?.zonesGroup) this.arch.zonesGroup.visible = layers.zones !== false;
+    if (this.labelLayer) this.labelLayer.style.display = layers.labels === false ? 'none' : '';
+    if (this.routeRenderer?.root) this.routeRenderer.root.visible = layers.routes !== false;
+    this.scheduler.invalidate('layers');
+  }
 
   // Dynamic overlay updaters
   renderHighlight() {
@@ -359,10 +381,10 @@ export class Map3DEngine {
 
     const activeFloor = this.state.activeFloor || 'F1';
     const targets = [];
-    if (this.booths?.baseBlocksInst) {
+    if (this.booths?.baseBlocksInst && this.booths?.root?.visible !== false) {
       targets.push(this.booths.baseBlocksInst);
     }
-    if (this.facilities?.pickables) targets.push(...this.facilities.pickables);
+    if (this.facilities?.pickables && this.facilities?.root?.visible !== false) targets.push(...this.facilities.pickables);
     if (this.highlighter?.activeFilterPickables?.length) targets.push(...this.highlighter.activeFilterPickables);
     if (this.arch?.f2Group?.visible) targets.push(...this.arch.f2Group.children);
 
@@ -383,31 +405,64 @@ export class Map3DEngine {
     return null;
   }
 
+  intersectFloorAtClientPos(clientX, clientY) {
+    const rect = this.canvas.getBoundingClientRect();
+    this.pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    this.pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+    const pt = new THREE.Vector3();
+    return this.raycaster.ray.intersectPlane(this.groundPlane, pt) ? pt : null;
+  }
+
   bindPickingEvents() {
     let downPt = null;
     this.tracker.addListener(this.canvas, 'pointerdown', (e) => {
-      downPt = { x: e.clientX, y: e.clientY };
+      // Only allow primary left-button (or touch/pen) without Shift-tilt to initiate entity selection
+      if (e.pointerType === 'mouse' && (e.button !== 0 || e.shiftKey)) {
+        downPt = null;
+        return;
+      }
+      downPt = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
     });
 
     this.tracker.addListener(this.canvas, 'pointerup', (e) => {
-      if (!downPt) return;
-      if (Math.hypot(e.clientX - downPt.x, e.clientY - downPt.y) > 5) return;
+      if (!downPt || downPt.pointerId !== e.pointerId) return;
+      const movedDist = Math.hypot(e.clientX - downPt.x, e.clientY - downPt.y);
+      downPt = null;
+      if (movedDist > 6) return;
 
-      // Custom map-click starting location picker mode!
+      // Custom map-click point picker mode (origin or Studio drawing tool)
       if (this.state.mapPickMode && this.onMapPointPick) {
-        const rect = this.canvas.getBoundingClientRect();
-        this.pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-        this.pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-        this.raycaster.setFromCamera(this.pointer, this.camera);
-        const pt = new THREE.Vector3();
-        if (this.raycaster.ray.intersectPlane(this.groundPlane, pt)) {
-          this.onMapPointPick(+pt.x.toFixed(1), +pt.z.toFixed(1));
+        const pt = this.intersectFloorAtClientPos(e.clientX, e.clientY);
+        if (pt) {
+          this.onMapPointPick(+pt.x.toFixed(2), +pt.z.toFixed(2), e);
           return;
         }
       }
 
       const picked = this.pickAtClientPos(e.clientX, e.clientY);
-      if (picked) this.onSelect?.(picked);
+      if (picked) this.onSelect?.(picked, e);
+    });
+
+    this.tracker.addListener(this.canvas, 'pointercancel', () => {
+      downPt = null;
+    });
+
+    // Double-click smooth focus (focus hit entity closely or zoom smoothly toward floor hit point)
+    this.tracker.addListener(this.canvas, 'dblclick', (e) => {
+      if (e.button !== 0) return;
+      const picked = this.pickAtClientPos(e.clientX, e.clientY);
+      if (picked) {
+        this.onSelect?.(picked, e);
+        const [cx, cy] = this.state.getTargetCoords(picked);
+        this.flyTo(cx, cy, 22);
+        return;
+      }
+      const pt = this.intersectFloorAtClientPos(e.clientX, e.clientY);
+      if (pt) {
+        const curDist = this.camera.position.distanceTo(this.cameraCtrl.controls.target);
+        this.flyTo(+pt.x.toFixed(2), +pt.z.toFixed(2), Math.max(16, curDist * 0.62));
+      }
     });
 
     // Throttled pointermove hover picking

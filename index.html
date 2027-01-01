@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#ffffff" />
-  <meta name="description" content="الخريطة التفاعلية ثنائية وثلاثية الأبعاد لمعرض الرياض الدولي للكتاب — بحث فوري في دور النشر والكتب وتوجيه داخلي خطوة بخطوة." />
-  <title>الخريطة التفاعلية · معرض الرياض الدولي للكتاب</title>
+  <meta name="description" content="نَظِّم · المحرك المكاني التفاعلي ثنائي وثلاثي الأبعاد للملاحة الداخلية والتوائم الرقمية (المعارض، المولات، المستشفيات، المقرات الذكية)." />
+  <title>نَظِّم · المحرك المكاني التفاعلي</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='4' width='6' height='24' rx='2' fill='%23d9825b'/%3E%3Crect x='11' y='4' width='6' height='24' rx='2' fill='%2314212e'/%3E%3Crect x='20' y='9' width='10' height='19' rx='2' fill='%230b7a43'/%3E%3C/svg%3E" />
   <!-- Non-blocking progressive enhancement font loading so offline/kiosk boots instantly -->
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'" />
@@ -24,16 +24,22 @@
   <div id="srAnnouncer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 
   <!-- Map Stage: Dual Renderer (Three.js r170 3D + Custom Inline 2D SVG) -->
-  <main id="map" class="map" aria-label="Interactive Exhibition Map">
-    <canvas class="gl" id="glCanvas" role="img" aria-label="3D Exhibition Hall Map"></canvas>
+  <main id="map" class="map" aria-label="Interactive Indoor Spatial Map">
+    <canvas class="gl" id="glCanvas" role="img" aria-label="3D Indoor Venue Map"></canvas>
     <div class="label-layer" id="labelLayer" aria-hidden="true"></div>
-    <svg class="map2d far" id="map2d" role="img" aria-label="2D Exhibition Hall Map"></svg>
+    <svg class="map2d far" id="map2d" role="img" aria-label="2D Indoor Venue Map"></svg>
 
     <!-- Dynamic Metric Scale Bar (visible in 2D) -->
     <div class="scale-bar" id="scaleBar" aria-hidden="true">
       <div class="scale-line"></div>
       <span class="scale-lbl">20 م</span>
     </div>
+
+    <!-- Floating Reopen Sidebar Button (Desktop when sidebar is collapsed) -->
+    <button type="button" class="reopen-panel-btn glass" id="reopenPanelBtn" hidden aria-label="القائمة والبحث">
+      <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 5h14M3 10h14M3 15h10" stroke-linecap="round"/></svg>
+      <span id="reopenPanelText">القائمة والبحث</span>
+    </button>
 
     <!-- Guided Tour Floating Bar -->
     <div class="tour-bar glass" id="tourBar" hidden></div>
@@ -42,18 +48,21 @@
     <div class="fp-bar glass" id="fpBar" hidden></div>
   </main>
 
-  <!-- Mobile Top Floating Brand Bar (<760px) -->
+  <!-- Mobile Top Floating Brand Bar (<=760px) -->
   <header class="mobile-brand glass" id="mobileBrand">
     <div class="brand-lockup compact">
       <span class="brand-mark" aria-hidden="true">
         <svg viewBox="0 0 32 32" width="24" height="24"><rect x="2" y="4" width="6" height="24" rx="2" fill="#d9825b"/><rect x="11" y="4" width="6" height="24" rx="2" fill="currentColor"/><rect x="20" y="9" width="10" height="19" rx="2" fill="#0b7a43"/></svg>
       </span>
-      <div>
+      <div style="min-width:0">
         <div class="brand-title" id="mobileTitle">معرض الرياض الدولي للكتاب</div>
-        <div class="brand-sub" id="mobileSub">الخريطة التفاعلية</div>
+        <div class="brand-sub" id="mobileSub">نَظِّم · الخريطة التفاعلية</div>
       </div>
     </div>
-    <div style="display:flex;gap:6px;align-items:center">
+    <div class="header-actions">
+      <button type="button" class="icon-pill" id="mobileAiBtn" title="المساعد الذكي" aria-label="المساعد الذكي">
+        <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 2.5l1.6 4.2 4.2 1.6-4.2 1.6-1.6 4.2-1.6-4.2-4.2-1.6 4.2-1.6L10 2.5z" stroke-linejoin="round"/><path d="M15.5 13.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8.8-2z" stroke-linejoin="round"/></svg>
+      </button>
       <button type="button" class="icon-pill" id="mobileSettingsBtn" title="العرض والجودة والوصول" aria-label="العرض والجودة والوصول">
         <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10" cy="10" r="3"/><path d="M10 2v2M10 16v2M2 10h2M16 10h2M4.3 4.3l1.4 1.4M14.3 14.3l1.4 1.4M15.7 4.3l-1.4 1.4M5.7 14.3l-1.4 1.4" stroke-linecap="round"/></svg>
       </button>
@@ -71,7 +80,7 @@
       <div class="brand-row">
         <div class="brand-lockup">
           <span class="brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 36 36" width="32" height="32">
+            <svg viewBox="0 0 36 36" width="30" height="30">
               <rect x="2" y="4" width="7" height="28" rx="2" fill="#d9825b"/>
               <rect x="12" y="4" width="7" height="28" rx="2" fill="currentColor"/>
               <path d="M22 10h10a2 2 0 0 1 2 2v18a2 2 0 0 1-2 2H22V10z" fill="#0b7a43"/>
@@ -82,20 +91,40 @@
             <p class="brand-sub" id="brandSub">الخريطة التفاعلية</p>
           </div>
         </div>
-        <div style="display:flex;gap:6px;align-items:center">
+        <div class="header-actions">
+          <button type="button" class="icon-pill" id="aiGuideBtn" title="المساعد الذكي والتوجيه الصوتي" aria-label="المساعد الذكي والتوجيه الصوتي">
+            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 2.5l1.6 4.2 4.2 1.6-4.2 1.6-1.6 4.2-1.6-4.2-4.2-1.6 4.2-1.6L10 2.5z" stroke-linejoin="round"/><path d="M15.5 13.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8.8-2z" stroke-linejoin="round"/></svg>
+          </button>
           <button type="button" class="icon-pill" id="settingsBtn" title="العرض والجودة والوصول" aria-label="العرض والجودة والوصول">
             <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10" cy="10" r="3"/><path d="M10 2v2M10 16v2M2 10h2M16 10h2M4.3 4.3l1.4 1.4M14.3 14.3l1.4 1.4M15.7 4.3l-1.4 1.4M5.7 14.3l-1.4 1.4" stroke-linecap="round"/></svg>
           </button>
           <button type="button" class="pill-btn" id="langBtn">English</button>
+          <button type="button" class="icon-pill desktop-only" id="collapsePanelBtn" title="طي اللوحة الجانبية" aria-label="طي اللوحة الجانبية">
+            <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 5l5 5-5 5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
         </div>
       </div>
 
-      <!-- Search Input -->
+      <!-- Multi-Venue Switcher Bar (Exhibition / Mall / Hospital / Office) -->
+      <div class="venue-bar">
+        <label for="venueSelect" id="venueSelectLabel" class="venue-bar-lbl">المنشأة</label>
+        <select id="venueSelect" class="venue-select" aria-label="Select Venue">
+          <option value="riyadh">معرض الرياض للكتاب</option>
+          <option value="mall">أفنيو مول (تسوق)</option>
+          <option value="hospital">مدينة نَظِّم الطبية</option>
+          <option value="office">مقر التقنية والابتكار</option>
+        </select>
+      </div>
+
+      <!-- Search Input + Voice Mic Button -->
       <div class="search-box">
         <svg class="search-ico" viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2">
           <circle cx="9" cy="9" r="6"/><path d="M13.5 13.5L18 18" stroke-linecap="round"/>
         </svg>
         <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="ابحث عن دار نشر، كتاب، مؤلف، ISBN أو رقم جناح" />
+        <button type="button" class="mic-btn" id="voiceSearchBtn" title="تحدث بالصوت" aria-label="تحدث بالصوت">
+          <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="7" y="2.5" width="6" height="9.5" rx="3"/><path d="M4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v2.8M7.5 17.8h5" stroke-linecap="round"/></svg>
+        </button>
         <button type="button" class="clear-btn" id="clearSearchBtn" hidden aria-label="مسح البحث">✕</button>
       </div>
 
@@ -113,7 +142,7 @@
         <span class="badge-count" id="visitBadge" hidden>0</span>
       </button>
       <button type="button" class="foot-btn" id="openFacilitiesBtn">
-        <span id="facilitiesBtnLabel">قائمة المرافق</span>
+        <span id="facilitiesBtnLabel">دليل المرافق</span>
       </button>
     </div>
   </aside>
@@ -137,13 +166,16 @@
     </div>
 
     <div class="ctrl-group glass">
-      <button type="button" class="ctrl-btn" id="locBtn" title="تحديد موقعي" aria-label="تحديد موقعي">
+      <button type="button" class="ctrl-btn" id="locBtn" title="موقع البداية الحالي" aria-label="موقع البداية الحالي">
         <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10" cy="10" r="5"/><circle cx="10" cy="10" r="1.8" fill="currentColor"/><path d="M10 2v3M10 15v3M2 10h3M15 10h3" stroke-linecap="round"/></svg>
+      </button>
+      <button type="button" class="ctrl-btn" id="layersBtn" title="طبقات الخريطة" aria-label="طبقات الخريطة" aria-expanded="false">
+        <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 3L2.5 7 10 11l7.5-4L10 3zM2.5 11L10 15l7.5-4M2.5 14.5L10 18.5l7.5-4" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
       <button type="button" class="ctrl-btn" id="themeBtn" title="تبديل المظهر" aria-label="تبديل المظهر">
         <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10" cy="10" r="6"/><path d="M10 4a6 6 0 0 1 0 12V4z" fill="currentColor"/></svg>
       </button>
-      <button type="button" class="ctrl-btn" id="resetBtn" title="عرض المعرض كاملًا" aria-label="عرض المعرض كاملًا">
+      <button type="button" class="ctrl-btn" id="resetBtn" title="عرض المنشأة كاملة" aria-label="عرض المنشأة كاملة">
         <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7V3h4M17 7V3h-4M3 13v4h4M17 13v4h-4" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
       <button type="button" class="ctrl-btn" id="fsBtn" title="ملء الشاشة" aria-label="ملء الشاشة">
@@ -163,6 +195,9 @@
     </button>
   </div>
 
+  <!-- Layer Visibility Popover -->
+  <div class="layers-popover glass" id="layersPanel" hidden></div>
+
   <!-- Collapsible Map Key / Legend -->
   <div class="legend-wrap" id="legendWrap">
     <button type="button" class="legend-toggle glass" id="legendBtn" aria-expanded="false">
@@ -178,11 +213,15 @@
     <p class="qr-caption" id="desktopQrCaption">امسح الرمز لفتح الخريطة على هاتفك</p>
   </div>
 
-  <!-- Native Dialogs: Facilities Directory, Mobile Route QR, Visit QR, Location Share QR -->
+  <!-- Native Dialogs: Facilities Directory, Mobile Route QR, Visit QR, Location Share QR, AI Floor-Plan Importer -->
   <dialog id="facilitiesDialog" class="modal glass"></dialog>
   <dialog id="routeQrDialog" class="modal modal-sm glass"></dialog>
   <dialog id="visitQrDialog" class="modal modal-sm glass"></dialog>
   <dialog id="locationQrDialog" class="modal modal-sm glass"></dialog>
+  <dialog id="importerDialog" class="modal glass"></dialog>
+
+  <!-- Printable Visitor Route Sheet (shown only via @media print) -->
+  <section id="printRouteSheet" class="print-route-sheet" aria-hidden="true"></section>
 
   <!-- Toast Notification -->
   <div class="toast" id="toast" role="status" aria-live="polite"></div>

@@ -1,0 +1,282 @@
+openapi: 3.1.0
+info:
+  title: Nazzem Spatial Engine v3.0 — Laravel Integration API Contract
+  version: 3.0.0
+  description: >
+    Tenant-isolated REST API contract for integrating Nazzem Spatial Engine v3.0 with Laravel backends
+    (`Arrays-sa/naz-api`) and host web/mobile clients (`Arrays-sa/naz-front`).
+servers:
+  - url: https://api.nazzem.arrays.sa/api/v1/spatial
+    description: Production Nazzem API
+  - url: http://localhost:4173/api
+    description: Local Standalone Reference Server
+
+components:
+  securitySchemes:
+    SanctumBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: SanctumToken
+  parameters:
+    TenantHeader:
+      name: X-Nazzem-Tenant
+      in: header
+      required: true
+      schema:
+        type: string
+    VenueSlug:
+      name: venueId
+      in: path
+      required: true
+      schema:
+        type: string
+  schemas:
+    VenueSummary:
+      type: object
+      required: [id, venueType, nameAr, nameEn, floors]
+      properties:
+        id: { type: string }
+        tenantId: { type: string }
+        venueType:
+          type: string
+          enum: [exhibition, mall, hospital, airport, university, museum, hotel, office, convention, warehouse]
+        nameAr: { type: string }
+        nameEn: { type: string }
+        floors: { type: integer }
+        publishedVersion: { type: string }
+    Building:
+      type: object
+      required: [id, nameAr, nameEn, floors]
+      properties:
+        id: { type: string }
+        nameAr: { type: string }
+        nameEn: { type: string }
+        floors:
+          type: array
+          items: { type: string }
+    Floor:
+      type: object
+      required: [id, level, elevation, nameAr, nameEn]
+      properties:
+        id: { type: string }
+        level: { type: integer }
+        elevation: { type: number }
+        nameAr: { type: string }
+        nameEn: { type: string }
+        backgroundPlan:
+          type: [object, "null"]
+          properties:
+            url: { type: string, format: uri }
+            width: { type: number }
+            height: { type: number }
+            opacity: { type: number }
+    SpatialEntity:
+      type: object
+      required: [id, code, floorId, x, y]
+      properties:
+        id: { type: string }
+        code: { type: string }
+        floorId: { type: string }
+        section: { type: string }
+        template: { type: string }
+        x: { type: number }
+        y: { type: number }
+        w: { type: number }
+        d: { type: number }
+        publisherAr: { type: string }
+        publisherEn: { type: string }
+        descriptionAr: { type: string }
+        descriptionEn: { type: string }
+        hoursAr: { type: string }
+        hoursEn: { type: string }
+        website: { type: string }
+        availability:
+          type: string
+          enum: [open, busy, closed, restricted]
+        entrances:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              x: { type: number }
+              y: { type: number }
+              accessible: { type: boolean }
+    NavigationGraph:
+      type: object
+      required: [nodes, edges]
+      properties:
+        nodes:
+          type: array
+          items:
+            type: object
+            required: [id, x, y, floorId]
+            properties:
+              id: { type: string }
+              x: { type: number }
+              y: { type: number }
+              floorId: { type: string }
+              type: { type: string }
+        edges:
+          type: array
+          items:
+            type: object
+            required: [id, from, to]
+            properties:
+              id: { type: string }
+              from: { type: string }
+              to: { type: string }
+              floorId: { type: string }
+              type: { type: string, enum: [aisle, elevator, stairs, escalator, ramp] }
+              accessible: { type: boolean }
+              oneWay: { type: boolean }
+              closed: { type: boolean }
+
+paths:
+  /venues:
+    get:
+      summary: List tenant-accessible indoor venues
+      parameters:
+        - $ref: '#/components/parameters/TenantHeader'
+      responses:
+        '200':
+          description: Venue list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  venues:
+                    type: array
+                    items: { $ref: '#/components/schemas/VenueSummary' }
+  /venues/{venueId}/map:
+    get:
+      summary: Fetch complete normalized v3.0.0 venue map bundle
+      parameters:
+        - $ref: '#/components/parameters/VenueSlug'
+      responses:
+        '200':
+          description: VenueSchema v3.0.0 bundle (buildings, floors, entities, facilities, navgraph)
+  /venues/{venueId}/buildings:
+    get:
+      summary: List buildings inside a venue campus
+      parameters:
+        - $ref: '#/components/parameters/VenueSlug'
+      responses:
+        '200':
+          description: Buildings list
+  /venues/{venueId}/floors:
+    get:
+      summary: List calibrated floors and background plan overlays
+      parameters:
+        - $ref: '#/components/parameters/VenueSlug'
+      responses:
+        '200':
+          description: Floors list
+  /venues/{venueId}/entities:
+    get:
+      summary: List or filter navigable units, rooms, stores, booths, and facilities
+      parameters:
+        - $ref: '#/components/parameters/VenueSlug'
+      responses:
+        '200':
+          description: Spatial entities collection
+    patch:
+      summary: Update entity metadata, availability, or geometry (Authorized Studio Admin)
+      security:
+        - SanctumBearer: []
+      parameters:
+        - $ref: '#/components/parameters/TenantHeader'
+        - $ref: '#/components/parameters/VenueSlug'
+      responses:
+        '200':
+          description: Entity updated
+  /venues/{venueId}/assets:
+    post:
+      summary: Upload validated GLB/SVG/PNG venue asset (<= 15 MB)
+      security:
+        - SanctumBearer: []
+      parameters:
+        - $ref: '#/components/parameters/TenantHeader'
+        - $ref: '#/components/parameters/VenueSlug'
+      responses:
+        '201':
+          description: Asset stored and CDN URL returned
+  /venues/{venueId}/navigation-graph:
+    put:
+      summary: Replace or patch walkable navigation graph & dynamic corridor closures
+      security:
+        - SanctumBearer: []
+      parameters:
+        - $ref: '#/components/parameters/TenantHeader'
+        - $ref: '#/components/parameters/VenueSlug'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NavigationGraph' }
+      responses:
+        '200':
+          description: Graph validated and saved
+  /venues/{venueId}/routes:
+    post:
+      summary: Optional server-side route verification & itinerary persistence
+      parameters:
+        - $ref: '#/components/parameters/VenueSlug'
+      responses:
+        '200':
+          description: Route calculation payload
+  /venues/{venueId}/imports:
+    post:
+      summary: Submit floor plan (SVG, GeoJSON, DXF, PNG, PDF/DWG via server worker) for ingestion
+      security:
+        - SanctumBearer: []
+      parameters:
+        - $ref: '#/components/parameters/TenantHeader'
+        - $ref: '#/components/parameters/VenueSlug'
+      responses:
+        '202':
+          description: Ingestion job created or candidate geometry returned
+  /venues/{venueId}/versions:
+    get:
+      summary: List draft and published map versions for audit & rollback
+      security:
+        - SanctumBearer: []
+      parameters:
+        - $ref: '#/components/parameters/TenantHeader'
+        - $ref: '#/components/parameters/VenueSlug'
+      responses:
+        '200':
+          description: Map version history
+  /venues/{venueId}/publish:
+    post:
+      summary: Validate topology and publish a draft version live
+      security:
+        - SanctumBearer: []
+      parameters:
+        - $ref: '#/components/parameters/TenantHeader'
+        - $ref: '#/components/parameters/VenueSlug'
+      responses:
+        '200':
+          description: Version published
+        '401':
+          description: Unauthorized
+  /venues/{venueId}/qr-codes:
+    post:
+      summary: Generate signed or bulk printable QR checkpoint and entity cards
+      security:
+        - SanctumBearer: []
+      parameters:
+        - $ref: '#/components/parameters/TenantHeader'
+        - $ref: '#/components/parameters/VenueSlug'
+      responses:
+        '200':
+          description: Bulk QR export bundle
+  /venues/{venueId}/analytics:
+    post:
+      summary: Ingest anonymized visitor search, selection, and wayfinding telemetry batches
+      parameters:
+        - $ref: '#/components/parameters/VenueSlug'
+      responses:
+        '202':
+          description: Telemetry accepted

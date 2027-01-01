@@ -1,0 +1,43 @@
+name: Nazzem Spatial Engine v3.0 CI
+
+on:
+  push:
+    branches: [main, 'feature/**']
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    name: Unit, Security, Exhaustive Graph & Playwright E2E Gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run Unit, Property, QR, AI Firewall & Wayfinding Graph Tests
+        run: npm run test:unit
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Playwright E2E & Security Acceptance Tests
+        run: npm run test:e2e
+
+      - name: Upload Visual QA Screenshots Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nazzem-v3-visual-qa-screenshots
+          path: |
+            docs/qa/screenshots/
+            docs/v3/screenshots/

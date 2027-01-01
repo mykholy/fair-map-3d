@@ -38,10 +38,11 @@ await new Promise(r => setTimeout(r, 700));
 
 const SCALES = [
   { label: 'Default Production (106 booths)', query: '' },
-  { label: '100 Booths', query: '?booths=100' },
-  { label: '500 Booths', query: '?booths=500' },
-  { label: '1,000 Booths', query: '?booths=1000' },
-  { label: '2,000 Booths', query: '?booths=2000' },
+  { label: '100 Entities', query: '?entities=100' },
+  { label: '500 Entities', query: '?entities=500' },
+  { label: '1,000 Entities', query: '?entities=1000' },
+  { label: '2,000 Entities', query: '?entities=2000' },
+  { label: '5,000 Entities', query: '?entities=5000' },
 ];
 
 try {
@@ -169,6 +170,17 @@ try {
       return { avgRenderMs: +avg.toFixed(2), p95RenderMs: +p95.toFixed(2) };
     });
 
+    // 4b. Route calculation latency (A* + doorway L-jog + collision-checked Bezier fillets)
+    const routePerf = await page.evaluate(() => {
+      const eng = window.fairMapEngine;
+      const targetId = eng.data.booths[eng.data.booths.length - 1].id;
+      const tStart = performance.now();
+      const r = eng.navigate('gate-1', targetId);
+      const routeMs = +(performance.now() - tStart).toFixed(2);
+      eng.clearRoute();
+      return { routeMs, distance: r?.distance || 0, geometryValid: Boolean(r?.geometryValid) };
+    });
+
     // 5. 10-Cycle Churn Test (Rendered route GPU upload + disposal & 2D/3D switching)
     const churn = await page.evaluate(async () => {
       const eng = window.fairMapEngine;
@@ -218,6 +230,7 @@ try {
       overview,
       closeupLod3,
       rotPerf,
+      routePerf,
       churn10Cycles: churn,
     });
 

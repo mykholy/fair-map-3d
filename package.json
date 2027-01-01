@@ -1,13 +1,16 @@
 {
-  "name": "fair-map-3d",
-  "version": "2.0.0",
-  "description": "Next-Generation Reusable 2D/3D Indoor Mapping & Wayfinding Engine (Three.js r170 + Inline SVG)",
+  "name": "nazzem-spatial-engine",
+  "version": "3.0.0",
+  "description": "Nazzem Spatial Engine v3.0 — Premium AI-Powered 2D/3D Indoor Mapping, Wayfinding & Digital Twin Platform",
   "type": "module",
+  "types": "./types/nazzem-spatial-engine.d.ts",
   "scripts": {
     "generate-data": "node scripts/generate-data.mjs",
     "start": "node server.mjs",
     "dev": "node server.mjs",
-    "test": "npx playwright test",
+    "test:unit": "node --test tests/unit-v3.test.mjs",
+    "test:e2e": "npx playwright test",
+    "test": "node --test tests/unit-v3.test.mjs && npx playwright test",
     "benchmark": "node tests/benchmark-scalability.mjs"
   },
   "dependencies": {

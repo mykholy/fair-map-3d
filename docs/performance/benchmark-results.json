@@ -1,5 +1,5 @@
 {
-  "timestamp": "2026-12-31T18:10:46.597Z",
+  "timestamp": "2027-01-01T00:56:57.456Z",
   "environment": {
     "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
     "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
@@ -8,37 +8,42 @@
   "benchmarks": [
     {
       "scale": "Default Production (106 booths)",
-      "loadMs": 6972,
+      "loadMs": 6927,
       "idleRafCalls600ms": 0,
       "overview": {
         "booths": 106,
         "navNodes": 176,
         "navEdges": 212,
-        "drawCalls": 156,
-        "triangles": 5610,
+        "drawCalls": 161,
+        "triangles": 5620,
         "textures": 15,
-        "geometries": 10,
-        "liveGLBuffers": 51,
-        "domNodes": 658
+        "geometries": 15,
+        "liveGLBuffers": 71,
+        "domNodes": 812
       },
       "closeupLod3": {
-        "drawCalls": 210,
-        "triangles": 52426
+        "drawCalls": 215,
+        "triangles": 52436
       },
       "rotPerf": {
-        "avgRenderMs": 3.43,
-        "p95RenderMs": 6.3
+        "avgRenderMs": 4.63,
+        "p95RenderMs": 7.7
+      },
+      "routePerf": {
+        "routeMs": 111.8,
+        "distance": 93,
+        "geometryValid": true
       },
       "churn10Cycles": {
         "before": {
-          "geometries": 13,
-          "textures": 17,
-          "glBuffers": 78
+          "geometries": 24,
+          "textures": 18,
+          "glBuffers": 120
         },
         "after": {
-          "geometries": 13,
-          "textures": 17,
-          "glBuffers": 78
+          "geometries": 24,
+          "textures": 18,
+          "glBuffers": 120
         },
         "deltaGeometries": 0,
         "deltaTextures": 0,
@@ -46,38 +51,43 @@
       }
     },
     {
-      "scale": "100 Booths",
-      "loadMs": 4332,
+      "scale": "100 Entities",
+      "loadMs": 1973,
       "idleRafCalls600ms": 0,
       "overview": {
         "booths": 100,
         "navNodes": 92,
         "navEdges": 106,
-        "drawCalls": 57,
-        "triangles": 3786,
+        "drawCalls": 59,
+        "triangles": 3790,
         "textures": 11,
-        "geometries": 9,
-        "liveGLBuffers": 47,
-        "domNodes": 544
+        "geometries": 11,
+        "liveGLBuffers": 55,
+        "domNodes": 584
       },
       "closeupLod3": {
-        "drawCalls": 110,
-        "triangles": 36826
+        "drawCalls": 112,
+        "triangles": 36830
       },
       "rotPerf": {
-        "avgRenderMs": 9.65,
-        "p95RenderMs": 14.6
+        "avgRenderMs": 5.83,
+        "p95RenderMs": 9.5
+      },
+      "routePerf": {
+        "routeMs": 54.6,
+        "distance": 17,
+        "geometryValid": true
       },
       "churn10Cycles": {
         "before": {
-          "geometries": 12,
-          "textures": 13,
-          "glBuffers": 73
+          "geometries": 20,
+          "textures": 14,
+          "glBuffers": 103
         },
         "after": {
-          "geometries": 12,
-          "textures": 13,
-          "glBuffers": 73
+          "geometries": 20,
+          "textures": 14,
+          "glBuffers": 103
         },
         "deltaGeometries": 0,
         "deltaTextures": 0,
@@ -85,38 +95,43 @@
       }
     },
     {
-      "scale": "500 Booths",
-      "loadMs": 5671,
+      "scale": "500 Entities",
+      "loadMs": 3617,
       "idleRafCalls600ms": 0,
       "overview": {
         "booths": 500,
         "navNodes": 376,
         "navEdges": 445,
-        "drawCalls": 57,
-        "triangles": 9018,
+        "drawCalls": 59,
+        "triangles": 9022,
         "textures": 11,
-        "geometries": 9,
-        "liveGLBuffers": 47,
-        "domNodes": 968
+        "geometries": 11,
+        "liveGLBuffers": 55,
+        "domNodes": 1011
       },
       "closeupLod3": {
-        "drawCalls": 110,
-        "triangles": 161962
+        "drawCalls": 112,
+        "triangles": 161966
       },
       "rotPerf": {
-        "avgRenderMs": 3.5,
-        "p95RenderMs": 5.8
+        "avgRenderMs": 1.92,
+        "p95RenderMs": 2.7
+      },
+      "routePerf": {
+        "routeMs": 62.6,
+        "distance": 54,
+        "geometryValid": true
       },
       "churn10Cycles": {
         "before": {
-          "geometries": 12,
-          "textures": 13,
-          "glBuffers": 73
+          "geometries": 20,
+          "textures": 14,
+          "glBuffers": 103
         },
         "after": {
-          "geometries": 12,
-          "textures": 13,
-          "glBuffers": 73
+          "geometries": 20,
+          "textures": 14,
+          "glBuffers": 103
         },
         "deltaGeometries": 0,
         "deltaTextures": 0,
@@ -124,38 +139,43 @@
       }
     },
     {
-      "scale": "1,000 Booths",
-      "loadMs": 1866,
+      "scale": "1,000 Entities",
+      "loadMs": 1921,
       "idleRafCalls600ms": 0,
       "overview": {
         "booths": 1000,
         "navNodes": 706,
         "navEdges": 831,
-        "drawCalls": 57,
-        "triangles": 15618,
+        "drawCalls": 59,
+        "triangles": 15622,
         "textures": 11,
-        "geometries": 9,
-        "liveGLBuffers": 47,
-        "domNodes": 1522
+        "geometries": 11,
+        "liveGLBuffers": 55,
+        "domNodes": 1565
       },
       "closeupLod3": {
-        "drawCalls": 110,
-        "triangles": 318346
+        "drawCalls": 112,
+        "triangles": 318350
       },
       "rotPerf": {
-        "avgRenderMs": 2.8,
-        "p95RenderMs": 4.9
+        "avgRenderMs": 3.1,
+        "p95RenderMs": 4.4
+      },
+      "routePerf": {
+        "routeMs": 123.2,
+        "distance": 110,
+        "geometryValid": true
       },
       "churn10Cycles": {
         "before": {
-          "geometries": 12,
-          "textures": 13,
-          "glBuffers": 73
+          "geometries": 20,
+          "textures": 14,
+          "glBuffers": 103
         },
         "after": {
-          "geometries": 12,
-          "textures": 13,
-          "glBuffers": 73
+          "geometries": 20,
+          "textures": 14,
+          "glBuffers": 103
         },
         "deltaGeometries": 0,
         "deltaTextures": 0,
@@ -163,38 +183,87 @@
       }
     },
     {
-      "scale": "2,000 Booths",
-      "loadMs": 3476,
+      "scale": "2,000 Entities",
+      "loadMs": 4671,
       "idleRafCalls600ms": 0,
       "overview": {
         "booths": 2000,
         "navNodes": 1376,
         "navEdges": 1641,
-        "drawCalls": 57,
-        "triangles": 28770,
+        "drawCalls": 59,
+        "triangles": 28774,
         "textures": 11,
-        "geometries": 9,
-        "liveGLBuffers": 47,
-        "domNodes": 2654
+        "geometries": 11,
+        "liveGLBuffers": 55,
+        "domNodes": 2697
       },
       "closeupLod3": {
-        "drawCalls": 110,
-        "triangles": 630970
+        "drawCalls": 112,
+        "triangles": 630974
       },
       "rotPerf": {
-        "avgRenderMs": 2.17,
-        "p95RenderMs": 3.3
+        "avgRenderMs": 4.85,
+        "p95RenderMs": 10
+      },
+      "routePerf": {
+        "routeMs": 256.3,
+        "distance": 135,
+        "geometryValid": true
       },
       "churn10Cycles": {
         "before": {
-          "geometries": 12,
-          "textures": 13,
-          "glBuffers": 73
+          "geometries": 20,
+          "textures": 14,
+          "glBuffers": 103
         },
         "after": {
-          "geometries": 12,
-          "textures": 13,
-          "glBuffers": 73
+          "geometries": 20,
+          "textures": 14,
+          "glBuffers": 103
+        },
+        "deltaGeometries": 0,
+        "deltaTextures": 0,
+        "deltaGLBuffers": 0
+      }
+    },
+    {
+      "scale": "5,000 Entities",
+      "loadMs": 6900,
+      "idleRafCalls600ms": 0,
+      "overview": {
+        "booths": 5000,
+        "navNodes": 1342,
+        "navEdges": 1971,
+        "drawCalls": 59,
+        "triangles": 67094,
+        "textures": 11,
+        "geometries": 11,
+        "liveGLBuffers": 55,
+        "domNodes": 5989
+      },
+      "closeupLod3": {
+        "drawCalls": 112,
+        "triangles": 1568126
+      },
+      "rotPerf": {
+        "avgRenderMs": 9.92,
+        "p95RenderMs": 18.3
+      },
+      "routePerf": {
+        "routeMs": 675.2,
+        "distance": 191,
+        "geometryValid": true
+      },
+      "churn10Cycles": {
+        "before": {
+          "geometries": 20,
+          "textures": 14,
+          "glBuffers": 103
+        },
+        "after": {
+          "geometries": 20,
+          "textures": 14,
+          "glBuffers": 103
         },
         "deltaGeometries": 0,
         "deltaTextures": 0,

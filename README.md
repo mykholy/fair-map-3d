@@ -1,73 +1,89 @@
-# Fair Map 3D v2.0 — Next-Generation Premium Indoor Mapping Engine
+# Nazzem Spatial Engine v3.0 (`fair-map-3d`)
+### Premium AI-Powered Indoor Mapping, Wayfinding & Digital Twin Platform
 
-محرك خرائط داخلية وملاحة تفاعلية للمعارض والفعاليات (**2D Vector SVG + 3D Three.js r170**) مصمّم بأداء قياسي (`O(1)` draw calls حتى 2,000 جناح)، ودعم ثنائي اللغة (**العربية RTL / الإنجليزية LTR**)، ومعمارية قابلة لإعادة الاستخدام والتضمين داخل منصة **نظّم (Nazzem)** وتطبيقات **Laravel**.
+**منصة نَظِّم المكانية (`Nazzem Spatial Engine v3.0`)** هي محرك خرائط داخلية وملاحة ذكية ثنائي وثلاثي الأبعاد (**2D Vector SVG + 3D Three.js r170**) مصمّم للإنتاج الفعلي بدون خطوة بناء معقدة (**Zero Build Step ES Modules**)، ويدعم **المعارض، المولات التجارية، المستشفيات، المطارات، الجامعات، المتاحف، الفنادق، ومقرات الشركات** بأداء قياسي ثابت (`O(1)` draw calls حتى **`5,000` وحدة**)، ودعم كامل للغتين (**العربية RTL / الإنجليزية LTR**)، ومساعد صوتي/ذكاء اصطناعي، واستوديو تحرير بصري مع استيراد المخططات الهندسية، وتكامل مباشر مع **Nazzem / Laravel**.
 
 ---
 
-## أبرز القدرات الهندسية في الإصدار `v2.0`
+## أبرز القدرات الهندسية في الإصدار `v3.0`
 
-- **أداء WebGL فائق (`src/core/` + `src/engine3d/BoothFactory.js`)**:
-  - تقليص استدعاءات الرسم (Draw Calls) في المشهد العام من `2,466` إلى **`156`** في القاعة الكاملة، وثباتها عند **`57` Draw Call فقط** من `100` جناح وحتى **`2,000` جناح** بفضل `THREE.InstancedMesh` وأطلس اللافتات الموحد (`Packed CanvasTexture Fascia Atlas` + `aAtlasUV` shader).
-  - رسم عند الطلب فقط (**`0` RAF أثناء السكون**)، وتخزين خرائط الظلال الثابتة (`shadowMap.autoUpdate = false`)، ومدير جودة رسوميات متكيف (`Auto / Low / Medium / High / Ultra`)، وإدارة ذاكرة صارمة (**`0` تسريب ذاكرة GPU**) مع استعادة تلقائية لسياق WebGL.
-- **نظام تفاصيل ديناميكي من 4 مستويات (`LOD 0` → `LOD 3`)**:
-  - انتقال سلس حسب الحجم الفعلي على الشاشة (Screen-Space Hysteresis) من مكعبات الأقسام الملونة (`LOD 0`) إلى الجدران والمكعبات المعلقة (`LOD 1`)، ثم الأرفف والمكاتب واللافتات (`LOD 2`)، وصولًا إلى الكتب والكراسي والنباتات والإضاءة الموجهة (`LOD 3`).
-- **بيئة معمارية ثلاثية الأبعاد غنية و 11 قالب أجنحة**:
-  - واجهات زجاجية محيطية، أعمدة إنشائية، خريطة إضاءة أرضية مخبوزة (`Baked AO + Warm Spotlight Pools`)، طابق ميزانين ثانٍ (`F2`) متصل بمصعد زجاجي (`ELV-1`) ودرج (`STR-1`)، ونماذج ثلاثية الأبعاد مميزة للمسرح الرئيسي، صالات كبار الشخصيات (VIP)، المعرض المصاحب للمخطوطات، منطقة الأطفال، أجنحة ضيف الشرف والشريك الثقافي، المقاهي، ونقاط المعلومات والإسعافات.
-- **ملاحة داخلية احترافية ومزامنة فورية بين `2D` و `3D`**:
-  - خوارزمية **A\*** متعددة الطوابق مع خيار **المسار الميسّر لذوي الإعاقة (`accessibleOnly`)** عبر المصاعد، وتجنب المناطق المقيدة والممرات المغلقة، وشريط مسار أزرق مضيء بنقاط/شرطات بيضاء متحركة ودبوس وجهة ثلاثي الأبعاد، وجولة كاميرا موجهة (`Guided Tour`)، وتجول من منظور الشخص الأول مع حماية التصادم (`First-Person Walkthrough`).
-- **بحث ذكي متسامح مع الأخطاء الإملائية (`Fuzzy Discovery`) + استوديو الخريطة (`Map Studio`)**:
-  - تطبيع عربي/إنجليزي مع مطابقة تقريبية (`Levenshtein Fuzzy Matching`) وتظليل النتائج (`<mark>`) وتنقل بلوحة المفاتيح وبحث كتب غير متزامن مع وضع عدم الاتصال (`Service Worker` + `localStorage`).
-  - **استوديو الخريطة (`?studio=1`)** لتحرير الأجنحة والمرافق، المحاذاة للشبكة، التراجع/الإعادة (`Undo/Redo`)، فحص التداخلات واتصال شبكة الملاحة (`BFS`)، وتصدير/استيراد ملفات `VenueSchema v2.0.0`.
+- **تعدد القطاعات والمنشآت (`Multi-Industry Dynamic Venues`)**:
+  - دعم فوري لمنشآت متعددة المباني والطوابق بدون افتراضات خاصة بمعارض الكتب، مع 4 منشآت نموذجية جاهزة: **معرض الرياض الدولي للكتاب (`riyadh`)**، **أفينيو مول التجاري (`mall`)**، **مدينة الشفاء الطبية (`hospital`)**، و**مجمع نظّم للابتكار والأعمال (`office`)**.
+  - تخصيص تلقائي للديكورات الداخلية والأطالس ثلاثية الأبعاد (`bookshelf`, `retail`, `clinical-office`) والمصطلحات والألوان لكل قطاع.
+- **تفاعل موحد وكاميرا احترافية (`Map-First Camera & 1-Click Auto-Routing`)**:
+  - سحب بالزر الأيسر للتحريك (`Left Drag = Pan`)، سحب بالزر الأيمن للدوران المداري (`Right Drag = Orbit`)، `Shift + Drag` للإمالة، تقريب نحو المؤشر (`Cursor-Anchored Zoom`)، نقر مزدوج للتركيز، وإيماءات لمس كاملة على الجوال مع شريحة سفلية ثلاثية الحالات (`Bottom Sheet`) وأهداف لمس `>= 44×44px`.
+  - اختيار أي جناح أو متجر أو عيادة أو مرفق في `2D` أو `3D` يبرز الموقع، يعرض بطاقة البيانات الغنية (18 حقلًا)، ويحسب المسار تلقائيًا من نقطة البداية النشطة.
+- **محرك ملاحة داخلية هندسي موثق (`Obstacle-Verified Multi-Floor A*`)**:
+  - رسم بياني موحد بين `2D` و`3D` مع مداخل متعددة لكل وجهة، وتوجيه متعدد الطوابق عبر **المصاعد والمنحدرات الميسّرة (`accessible=1`)** أو السلالم والسلالم المتحركة، ودعم الممرات أحادية الاتجاه والمغلقة والمناطق المقيدة، وفحص تقاطع هندسي صارم (`segmentIntersectsAABB` -> `geometryValid: true`) يمنع مرور أي مسار عبر الجدران أو الأجنحة.
+- **روابط عميقة ورموز QR قياسية (`ISO/IEC 18004 Versions 1..20`)**:
+  - عقد روابط موحد قابل للمشاركة والاستعادة في جلسات التصفح الخفي والأجهزة الأخرى دون الاعتماد على `localStorage`، مع توليد وفك تشفير رموز QR حتى **الإصدار 20 (`858` بايت UTF-8)**، وتصدير `PNG` و`SVG` وبطاقات طباعة ونقاط مرجعية (`?checkpoint=...` "أنت هنا") وتصدير جماعي للمنشأة كاملة.
+- **مساعد مكاني ذكي وملاحة صوتية (`Voice Navigation & AI Spatial Guide`)**:
+  - دعم الأوامر باللهجة المصرية والسعودية والعربية الفصحى والإنجليزية عبر محرك محلي حتمي سريع (`16` أداة خريطة موثقة ومحصورة للقراءة فقط ضد حقن الأوامر `Prompt Injection`) مع واجهة خلفية اختيارية لمزودات LLM وقراءة صوتية خطوة بخطوة (`Web Speech STT/TTS`).
+- **استوديو الخرائط واستيراد المخططات بالذكاء الاصطناعي (`Map Studio v3 & Floor-Plan Importer`)**:
+  - تحرير بصري متزامن في `2D/3D` (رسم الجدران، الغرف، المضلعات، الممرات، عقد وحواف الملاحة، السحب والإفلات، المحاذاة، التراجع/الإعادة، فحص الطوبولوجيا، وسير عمل `Draft → Validate → Publish → Rollback`).
+  - خط استيراد معياري لملفات `SVG`, `GeoJSON`, `Venue JSON`, `ASCII DXF`, `GLB`, وصور `PNG/JPEG` مع درجات ثقة (`Confidence Scores`) ومراجعة بصرية قبل النشر.
+- **أداء WebGL قياسي وأمان إنتاجي (`O(1)` at `5,000` Entities & Security Hardened)**:
+  - **`59` Draw Call فقط** في المشهد العام من `100` وحتى **`5,000` وحدة**، و**`0` RAF أثناء السكون**، و**`0` تسريب ذاكرة GPU**.
+  - خادم [`server.mjs`](./server.mjs) وإعدادات Nginx محصنة بقائمة ملفات ثابتة مسموحة فقط (حجب `/.git` و`/.env` و`/package.json` بـ `403`)، رؤوس `CSP`، وحدود حجم الطلبات (`413`)، ومصادقة Bearer زمنية ثابتة لنشر الاستوديو.
 
 ---
 
 ## التشغيل السريع والاختبارات
 
 ```bash
-# تثبيت أدوات الاختبار ومتصفح Playwright Chromium
+# 1. تثبيت الاعتماديات ومتصفح الاختبار
 npm install
 npx playwright install chromium
 
-# تشغيل الخادم المحلي (يدعم الملفات الثابتة + نقطة /api/books)
+# 2. تشغيل الخادم المحلي المحصّن (Static Allowlist + /api/health + /api/venues + /api/books + /api/ai/guide)
 npm start
-# افتح المتصفح على: http://localhost:4173
+# يعمل على المنفذ الافتراضي 4173 (PORT=4173)
 
-# إعادة توليد بيانات المعرض والتحقق من خلوها من التصادمات
-npm run generate-data
+# 3. تشغيل اختبارات الوحدات والخصائص الهندسية (6 حزم تشمل فحص 180+ مسار ورموز QR v1..20 وخط الاستيراد)
+npm run test:unit
 
-# تشغيل اختبارات Playwright الشاملة (6 مسارات اختبار كاملة + 18 لقطة فحص بصري)
+# 4. تشغيل اختبارات Playwright E2E الشاملة (11 مسار اختبار كامل لـ v2 + v3 + الأمان)
+npm run test:e2e
+
+# 5. تشغيل جميع الاختبارات (Unit + E2E)
 npm test
 
-# تشغيل اختبارات الأداء وقابلية التوسع (106 و 100 و 500 و 1000 و 2000 جناح)
+# 6. تشغيل قياسات الأداء وقابلية التوسع (من 106 وحتى 5,000 وحدة)
 npm run benchmark
 ```
 
-### النشر المباشر على Laravel Forge
-التطبيق لا يحتاج إلى أي خطوة بناء (`Zero Build Step` — يعمل بـ ES Modules قياسية مع ملفات `vendor/` محلية)، ويدعم النشر على **Laravel Forge** بطريقتين:
-1. **موقع ثابت عبر Nginx مباشرة (الأسرع والأخف)**:
-   - أنشئ موقعًا من نوع **Static HTML** (أو PHP)، واضبط **Web Directory** على `/` بدلًا من `/public`.
-   - يعمل البحث في الأجنحة والمرافق والكتب تلقائيًا من ملفات `data/*.json` دون الحاجة إلى تشغيل خادم Node.
-2. **مع خادم Node للـ API الخلفي (`/api/books`) (اختياري)**:
-   - شغّل `PORT=4173 node server.mjs` كـ **Daemon** في Forge ووجّه Nginx عبر `proxy_pass http://127.0.0.1:4173;`.
+---
 
-### معاملات الروابط السريعة (URL Query Parameters)
-- `?q=A-26` أو `?q=جورس` — البحث المباشر أو تحديد جناح.
-- `?from=gate-1&to=A-26&accessible=1` — فتح مسار ملاحة مباشر (مع دعم ذوي الإعاقة).
-- `?view=2d|3d` · `?floor=F1|F2` · `?theme=light|dark|auto` · `?lang=ar|en`
-- `?booths=500` (أو `1000` / `2000`) — اختبار قابلية التوسع الفورية.
-- `?studio=1` — فتح استوديو تحرير الخريطة (`Map Studio`).
-- `?kiosk=1` — تفعيل وضع شاشات الكشك التفاعلية.
-- `?debug=1` — إظهار لوحة قياس أداء WebGL للمطورين.
+## أمثلة الروابط العميقة (`Deep-Link URL Contract v3`)
+
+- `/?venue=riyadh&booth=A-26` — فتح جناح محدد وحساب المسار تلقائيًا من المدخل الافتراضي.
+- `/?venue=mall&from=gate-1&to=D-201&accessible=1&view=3d` — مسار متعدد الطوابق ميسّر للكرسي المتحرك في أفينيو مول عبر المصعد.
+- `/?venue=hospital&room=CL-201&accessible=1` — توجيه المرضى لعيادة القلب في الطابق الثاني.
+- `/?venue=riyadh&checkpoint=cafe-1&to=C-43` — تحديد نقطة البداية عبر مسح رمز QR مرجعي ("أنت هنا").
+- `/?venue=riyadh&stops=A-26,C-43,B-19` — رحلة زيارة متعددة المحطات قابلة للتحسين والمشاركة.
+- `/?entities=5000` — اختبار قابلية التوسع الفورية لـ `5,000` وحدة.
+- `/?studio=1` — فتح استوديو تحرير الخرائط (`Map Studio v3`).
+- `/?kiosk=1` — وضع شاشات الكشك التفاعلية مع إعادة الضبط التلقائي عند الخمول.
 
 ---
 
-## التوثيق الهندسي الكامل (`docs/`)
+## التوثيق الهندسي الكامل للإصدار الثالث (`docs/v3/`)
 
-- [مصفوفة الفحص والمقارنة المرجعية (`REFERENCE_FEATURE_MATRIX.md`)](./docs/audit/REFERENCE_FEATURE_MATRIX.md)
-- [معمارية المحرك (`ENGINE_ARCHITECTURE.md`)](./docs/architecture/ENGINE_ARCHITECTURE.md)
-- [مخطط بيانات المعارض `v2.0.0` (`VENUE_DATA_SCHEMA.md`)](./docs/architecture/VENUE_DATA_SCHEMA.md)
-- [قياسات الأداء الأساسية (`BASELINE.md`)](./docs/performance/BASELINE.md) و [القياسات النهائية حتى 2,000 جناح (`FINAL_BENCHMARKS.md`)](./docs/performance/FINAL_BENCHMARKS.md)
-- [نظام التصميم (`DESIGN_SYSTEM.md`)](./docs/design/DESIGN_SYSTEM.md) و [مكتبة النماذج والأطالس (`ASSET_LIBRARY.md`)](./docs/design/ASSET_LIBRARY.md)
-- [دليل التكامل مع منصة نظّم و Laravel (`NAZZEM_INTEGRATION.md`)](./docs/integration/NAZZEM_INTEGRATION.md)
-- [تقرير الاختبارات الآلية (`E2E_REPORT.md`)](./docs/qa/E2E_REPORT.md) و [تقرير الفحص البصري (`VISUAL_QA_REPORT.md`)](./docs/qa/VISUAL_QA_REPORT.md)
-- [تقرير التسليم النهائي الشامل (`DELIVERY_REPORT.md`)](./docs/DELIVERY_REPORT.md)
+1. [فحص خط الأساس ومقارنة Staging (`BASELINE_AUDIT.md`)](./docs/v3/BASELINE_AUDIT.md)
+2. [مصفوفة الفجوات المرجعية بالأدلة (`REFERENCE_GAP_MATRIX.md`)](./docs/v3/REFERENCE_GAP_MATRIX.md)
+3. [معمارية المحرك وفصل المسؤوليات (`ENGINE_ARCHITECTURE.md`)](./docs/v3/ENGINE_ARCHITECTURE.md)
+4. [مواصفات الكاميرا والتفاعل متعدد الأجهزة (`CAMERA_INTERACTION_SPEC.md`)](./docs/v3/CAMERA_INTERACTION_SPEC.md)
+5. [مواصفات الملاحة الداخلية وفحص التصادمات (`WAYFINDING_SPEC.md`)](./docs/v3/WAYFINDING_SPEC.md)
+6. [عقد الروابط العميقة والمشاركة (`DEEP_LINK_CONTRACT.md`)](./docs/v3/DEEP_LINK_CONTRACT.md)
+7. [نظام رموز QR القياسي ونقاط التمركز (`QR_SYSTEM.md`)](./docs/v3/QR_SYSTEM.md)
+8. [المساعد الذكي والملاحة الصوتية (`AI_GUIDE.md`)](./docs/v3/AI_GUIDE.md)
+9. [خط استيراد المخططات بالذكاء الاصطناعي (`AI_MAP_INGESTION.md`)](./docs/v3/AI_MAP_INGESTION.md)
+10. [دليل استوديو الخرائط الاحترافي (`MAP_STUDIO_GUIDE.md`)](./docs/v3/MAP_STUDIO_GUIDE.md)
+11. [مخطط البيانات متعدد القطاعات `v3.0.0` (`VENUE_SCHEMA.md`)](./docs/v3/VENUE_SCHEMA.md)
+12. [دليل تكامل SDK و Laravel (`SDK_INTEGRATION.md`)](./docs/v3/SDK_INTEGRATION.md) + [عقد OpenAPI 3.1 (`openapi.yaml`)](./docs/v3/openapi.yaml) + [تعريفات TypeScript (`types/nazzem-spatial-engine.d.ts`)](./types/nazzem-spatial-engine.d.ts)
+13. [تقرير الفحص الأمني والتحصين (`SECURITY_AUDIT.md`)](./docs/v3/SECURITY_AUDIT.md)
+14. [تقرير الأداء وقابلية التوسع حتى `5,000` وحدة (`PERFORMANCE_REPORT.md`)](./docs/v3/PERFORMANCE_REPORT.md)
+15. [تقرير الاختبارات الآلية الشاملة (`E2E_REPORT.md`)](./docs/v3/E2E_REPORT.md)
+16. [تقرير الفحص البصري المستقل (`VISUAL_QA_REPORT.md`)](./docs/v3/VISUAL_QA_REPORT.md)
+17. [دليل النشر الآمن على Laravel Forge (`FORGE_DEPLOYMENT.md`)](./docs/v3/FORGE_DEPLOYMENT.md)
+18. [تقرير التسليم النهائي المصنّف (`FINAL_DELIVERY_REPORT.md`)](./docs/v3/FINAL_DELIVERY_REPORT.md)

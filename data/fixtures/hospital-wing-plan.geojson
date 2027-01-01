@@ -1,0 +1,117 @@
+{
+  "type": "FeatureCollection",
+  "metadata": {
+    "nameAr": "جناح العيادات التخصصية (مستورد)",
+    "nameEn": "Outpatient Clinical Wing (Imported)",
+    "venueType": "hospital",
+    "floorId": "F1",
+    "coordinateScale": 1.0,
+    "width": 92,
+    "depth": 60
+  },
+  "features": [
+    {
+      "type": "Feature",
+      "properties": { "id": "outer-wall", "kind": "wall" },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [[2, 2], [90, 2], [90, 58], [2, 58], [2, 2]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "id": "main-corridor", "kind": "corridor" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[8, 25], [84, 25], [84, 35], [8, 35], [8, 25]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "C-101",
+        "code": "C-101",
+        "kind": "unit",
+        "section": "A",
+        "template": "clinic-room",
+        "nameAr": "عيادة القلب والأوعية",
+        "nameEn": "Cardiology Clinic",
+        "categoryAr": "عيادات تخصصية",
+        "categoryEn": "Specialty Clinics"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[10, 8], [26, 8], [26, 20], [10, 20], [10, 8]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "C-102",
+        "code": "C-102",
+        "kind": "unit",
+        "section": "A",
+        "template": "clinic-room",
+        "nameAr": "قسم الأشعة التشخيصية",
+        "nameEn": "Diagnostic Radiology",
+        "categoryAr": "تشخيص",
+        "categoryEn": "Diagnostics"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[30, 8], [48, 8], [48, 20], [30, 20], [30, 8]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "C-103",
+        "code": "C-103",
+        "kind": "unit",
+        "section": "B",
+        "template": "ward-suite",
+        "nameAr": "الصيدلية المركزية",
+        "nameEn": "Central Outpatient Pharmacy",
+        "categoryAr": "صيدلية",
+        "categoryEn": "Pharmacy"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[10, 40], [30, 40], [30, 52], [10, 52], [10, 40]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "C-104",
+        "code": "C-104",
+        "kind": "unit",
+        "section": "B",
+        "template": "office-pod",
+        "nameAr": "مختبر التحاليل",
+        "nameEn": "Clinical Pathology Lab",
+        "categoryAr": "مختبرات",
+        "categoryEn": "Laboratories"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[34, 40], [52, 40], [52, 52], [34, 52], [34, 40]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "id": "hosp-elev-1", "kind": "facility", "facilityType": "elevator", "code": "ELV-1", "nameAr": "مصعد المرضى والأسرة", "nameEn": "Patient Stretcher Elevator" },
+      "geometry": { "type": "Point", "coordinates": [72, 14] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "id": "hosp-wc-1", "kind": "facility", "facilityType": "restroom", "code": "WC-1", "nameAr": "دورة مياه ميسرة", "nameEn": "Accessible Restroom" },
+      "geometry": { "type": "Point", "coordinates": [72, 46] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "id": "gate-1", "kind": "entrance", "nameAr": "مدخل العيادات الخارجية", "nameEn": "Outpatient Main Entrance" },
+      "geometry": { "type": "Point", "coordinates": [46, 57] }
+    }
+  ]
+}

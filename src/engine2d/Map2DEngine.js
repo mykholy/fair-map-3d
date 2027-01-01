@@ -1,11 +1,13 @@
 /**
- * Map2DEngine — High-Performance Synchronized 2D Vector Architectural Plan (Phase 8)
+ * Map2DEngine — High-Performance Synchronized 2D Vector Architectural Plan (Nazzem Spatial Engine v3.0)
  *
- * Preserves crisp inline SVG vector rendering while adding:
- * - Subtle overhead warm floor light-pool ambiance circles (matching Reference Screenshot 5!)
- * - Viewport & LOD-culled booth text pool so 2,000+ booths pan/zoom smoothly without DOM bloat
- * - Orange glowing selected booth + exact entrance corner terminal marker
- * - Hover highlight, search result highlights, multi-floor switching (F1 / F2), and map-point picking
+ * Capabilities:
+ * - Crisp inline SVG vector rendering with zoom-adaptive `--u` LOD (`far` / `mid` / `near`)
+ * - Deferred pointer capture (> 6px drag threshold) so 1-click booth, zone, gate, and facility selection never retargets away from child elements
+ * - Calibrated floor background plan overlay, custom Studio walls, walkable corridors, and polygon/rect booths
+ * - Clickable 2D facility pins across all venue domains (restrooms, prayer, elevators, stairs, escalators, ramps, medical, cafes, info)
+ * - Accessible teal/blue 3-layer route polylines with turn chevrons & clickable floor-transition badges (`F1 → F2`)
+ * - Double-click smooth focus, 2D↔3D viewport synchronization, layer visibility toggles, and Studio drag/alignment overlay
  */
 import { t } from '../i18n.js';
 
@@ -34,6 +36,14 @@ const FACILITY_ICONS = {
   medical: 'M8 3h4v5h5v4h-5v5H8v-5H3V8h5V3z',
   elevator: 'M4 3h12v14H4V3zm3 4l3-3 3 3H7zm0 6h6l-3 3-3-3z',
   stairs: 'M3 15h4v-3h4V9h4V6h2v11H3v-2z',
+  escalator: 'M14 4h3a2 2 0 010 4h-2.2L8.8 14H3a2 2 0 010-4h4.2L13.2 4H14z',
+  ramp: 'M2 15L17 7v8H2zm7-9a1.6 1.6 0 110-3.2A1.6 1.6 0 019 6z',
+  security: 'M10 2l6 2.5v4.8c0 4.1-2.6 7.7-6 8.7-3.4-1-6-4.6-6-8.7V4.5L10 2z',
+  accessibility: 'M10 2.5a1.8 1.8 0 110 3.6 1.8 1.8 0 010-3.6zM8 7.5h4.5l1.5 3.5h-2l-.9-2H9.5v2.5H13v2H9.5V17h-2V7.5z',
+  conference: 'M3 4h14v8H3V4zm3 10h8v2H6v-2z',
+  registration: 'M4 4h12v12H4V4zm2 3h8v1.5H6V7zm0 3.5h5V12H6v-1.5z',
+  exhibition: 'M3 4h14v12H3V4zm2 2v8h10V6H5z',
+  vip: 'M10 2.5l2.3 4.7 5.2.8-3.8 3.6.9 5.2L10 14.3l-4.6 2.5.9-5.2-3.8-3.6 5.2-.8L10 2.5z',
 };
 
 export class Map2DEngine {
@@ -46,15 +56,19 @@ export class Map2DEngine {
     if (typeof callbacks === 'function') {
       this.onSelect = callbacks;
       this.onMapPointPick = null;
+      this.onStudioDrag = null;
     } else {
       this.onSelect = callbacks.onSelect;
       this.onMapPointPick = callbacks.onMapPointPick;
+      this.onStudioDrag = callbacks.onStudioDrag || null;
     }
 
     this.pointers = new Map();
     this.isDragging = false;
     this.dragMoved = false;
+    this.dragCaptured = false;
     this.dragStart = null;
+    this.studioDragTarget = null;
     this.pinchStartDist = null;
     this.pinchStartVB = null;
     this.animId = null;
@@ -73,8 +87,13 @@ export class Map2DEngine {
 
   rebuildScene(newData) {
     this.data = newData;
+    const prevVB = { ...this.vb };
     this.updateWorldBounds();
+    if (Number.isFinite(prevVB.w) && prevVB.w > 0) {
+      this.vb = prevVB;
+    }
     this.buildSVG();
+    this.applyLayerVisibility(this.state.layers);
     this.renderHighlight();
     this.renderRoute();
     this.renderFilter();
@@ -84,13 +103,14 @@ export class Map2DEngine {
 
   buildSVG() {
     this.svg.innerHTML = '';
-    const { hall, sections, zones, gates, mainAisles } = this.data.venue;
+    const { hall, sections, zones, mainAisles, walls = [], walkableAreas = [], floors = [] } = this.data.venue;
     const activeFloor = this.state.activeFloor || 'F1';
-    const secColor = new Map(sections.map(s => [s.id, s.color]));
+    const floorObj = floors.find(f => f.id === activeFloor);
+    const secColor = new Map((sections || []).map(s => [s.id, s.color]));
 
     const defs = el('defs', {}, this.svg);
     const pat = el('pattern', { id: 'aisleGrid', width: 6, height: 6, patternUnits: 'userSpaceOnUse' }, defs);
-    el('path', { d: 'M 6 0 L 0 0 0 6', fill: 'none', stroke: 'currentColor', 'stroke-opacity': '0.032', 'stroke-width': '0.16' }, pat);
+    el('path', { d: 'M 6 0 L 0 0 0 6', fill: 'none', stroke: 'currentColor', 'stroke-opacity': '0.035', 'stroke-width': '0.16' }, pat);
 
     const poolGrad = el('radialGradient', { id: 'lightPool2d' }, defs);
     el('stop', { offset: '0%', 'stop-color': '#ffffff', 'stop-opacity': '0.075' }, poolGrad);
@@ -103,9 +123,25 @@ export class Map2DEngine {
       class: 'hall',
       points: `0,0 ${hall.width},0 ${hall.width},${hall.depth} 0,${hall.depth}`,
     }, this.svg);
+
+    // Optional Studio calibrated background floor plan image
+    if (floorObj?.backgroundPlan?.url) {
+      const bp = floorObj.backgroundPlan;
+      el('image', {
+        class: 'bg-plan',
+        href: bp.url,
+        x: bp.x || 0,
+        y: bp.y || 0,
+        width: bp.width || hall.width,
+        height: bp.height || hall.depth,
+        opacity: bp.opacity ?? 0.42,
+        preserveAspectRatio: 'none',
+      }, this.svg);
+    }
+
     el('rect', { class: 'floor-grid', x: 0, y: 0, width: hall.width, height: hall.depth, fill: 'url(#aisleGrid)' }, this.svg);
 
-    // Subtle circular ceiling light pools (matching Reference Screenshot 5!)
+    // Subtle circular ceiling light pools
     this.gLightPools = el('g', { class: 'light-pools' }, this.svg);
     for (let gx = 16; gx <= hall.width - 14; gx += 18) {
       for (let gy = 14; gy <= hall.depth - 10; gy += 16) {
@@ -113,42 +149,78 @@ export class Map2DEngine {
       }
     }
 
-    // Main aisles
-    this.gAisles = el('g', { class: 'aisles' }, this.svg);
-    if (activeFloor === 'F1') {
-      for (const a of mainAisles) {
-        el('line', { class: 'main-aisle', x1: a.x1, y1: a.y1, x2: a.x2, y2: a.y2, 'stroke-width': a.width }, this.gAisles);
+    // Walkable corridor polygons & Main aisles
+    this.gWalkable = el('g', { class: 'walkable-areas' }, this.svg);
+    for (const wa of walkableAreas.filter(w => (w.floorId || 'F1') === activeFloor)) {
+      if (Array.isArray(wa.polygon) && wa.polygon.length >= 3) {
+        el('polygon', {
+          class: 'walkable-poly',
+          points: wa.polygon.map(pt => `${pt[0]},${pt[1]}`).join(' '),
+        }, this.gWalkable);
+      } else if (Number.isFinite(wa.x) && Number.isFinite(wa.w)) {
+        el('rect', {
+          class: 'walkable-poly',
+          x: wa.x, y: wa.y, width: wa.w, height: wa.d, rx: 0.4,
+        }, this.gWalkable);
       }
+    }
+
+    this.gAisles = el('g', { class: 'aisles' }, this.svg);
+    for (const a of (mainAisles || [])) {
+      if (a.floorId && a.floorId !== activeFloor) continue;
+      if (!a.floorId && activeFloor !== 'F1') continue;
+      el('line', { class: 'main-aisle', x1: a.x1, y1: a.y1, x2: a.x2, y2: a.y2, 'stroke-width': a.width }, this.gAisles);
     }
 
     // 2. Zones
     this.gZones = el('g', { class: 'zones' }, this.svg);
-    for (const z of zones.filter(z => (z.floorId || 'F1') === activeFloor)) {
-      const r = el('rect', {
+    this.zoneMap = new Map();
+    for (const z of (zones || []).filter(z => (z.floorId || 'F1') === activeFloor)) {
+      el('rect', {
         class: `z zone t-${z.type}`,
         x: z.x, y: z.y, width: z.w, height: z.d, rx: 0.55,
         'data-zone-id': z.id,
         style: `--zc:${z.color}`,
       }, this.gZones);
-      r.addEventListener('click', (e) => {
-        if (this.dragMoved || this.state.mapPickMode) return;
-        e.stopPropagation();
-        this.onSelect?.({ kind: 'zone', id: z.id, item: z });
-      });
+      this.zoneMap.set(z.id, z);
     }
 
-    // 3. Booths (single lightweight <rect> per booth; delegated click listener for 2,000-booth scalability!)
+    // 2b. Architectural & Studio Walls
+    this.gWalls = el('g', { class: 'walls-layer' }, this.svg);
+    for (const w of walls.filter(item => (item.floorId || 'F1') === activeFloor)) {
+      el('line', {
+        class: 'arch-wall',
+        x1: w.x1, y1: w.y1, x2: w.x2, y2: w.y2,
+        'stroke-width': Math.max(0.24, w.thickness || 0.25),
+        'data-wall-id': w.id,
+      }, this.gWalls);
+    }
+
+    // 3. Booths / Units (supports both <rect> and custom <polygon> geometry; delegated click listener for 5,000-unit scalability!)
     this.gBooths = el('g', { class: 'booths' }, this.svg);
     this.boothMap = new Map();
     for (const b of this.data.booths) {
       if ((b.floorId || 'F1') !== activeFloor) continue;
       const fill = b.color || secColor.get(b.section) || '#6495c4';
-      el('rect', {
-        class: `booth sec-${b.section}`,
-        x: b.x, y: b.y, width: b.w, height: b.d, rx: 0.22,
-        fill,
-        'data-booth-id': b.id,
-      }, this.gBooths);
+      if (Array.isArray(b.polygon) && b.polygon.length >= 3) {
+        el('polygon', {
+          class: `booth sec-${b.section}`,
+          points: b.polygon.map(pt => `${pt[0]},${pt[1]}`).join(' '),
+          fill,
+          'data-booth-id': b.id,
+        }, this.gBooths);
+      } else {
+        const attrs = {
+          class: `booth sec-${b.section}`,
+          x: b.x, y: b.y, width: b.w, height: b.d, rx: 0.22,
+          fill,
+          'data-booth-id': b.id,
+        };
+        if (b.rotation) {
+          attrs.transform = `rotate(${b.rotation} ${(b.x + b.w / 2).toFixed(2)} ${(b.y + b.d / 2).toFixed(2)})`;
+        }
+        el('rect', attrs, this.gBooths);
+      }
       this.boothMap.set(b.id, b);
     }
 
@@ -157,7 +229,7 @@ export class Map2DEngine {
 
     // 5. Section badges (g.secl)
     this.gSecL = el('g', { class: 'secl' }, this.svg);
-    for (const s of sections) {
+    for (const s of (sections || [])) {
       if ((s.floorId || 'F1') !== activeFloor || (s.count !== undefined && s.count === 0)) continue;
       const g = el('g', { class: 'sec-badge', transform: `translate(${s.center[0]}, ${s.center[1]})` }, this.gSecL);
       el('circle', { r: 2.5, fill: s.color, class: 'sec-bg' }, g);
@@ -169,14 +241,19 @@ export class Map2DEngine {
     this.gZoneLabels = el('g', { class: 'zl' }, this.svg);
     this.renderZoneLabels();
 
-    // 7. Gates (g.gates)
+    // 7. Clickable 2D Facility Pins (g.facs — non-gate facilities on activeFloor)
+    this.gFacilities = el('g', { class: 'facs' }, this.svg);
+    this.facMap = new Map();
+    this.renderFacilities();
+
+    // 8. Gates (g.gates)
     this.gGates = el('g', { class: 'gates' }, this.svg);
     this.renderGates();
 
-    // 8. Studio NavGraph Overlay (hidden unless Map Studio nav editing is active)
+    // 9. Studio NavGraph & Alignment Overlay (hidden unless Map Studio authoring is active)
     this.gStudio = el('g', { class: 'studio-layer' }, this.svg);
 
-    // 9. Quick filter, Route, Highlight, Search & User Location layers
+    // 10. Quick filter, Route, Highlight, Search & User Location layers
     this.gFilter = el('g', { class: 'flt' }, this.svg);
     this.gSearchHL = el('g', { class: 'srch-hl' }, this.svg);
     this.gRoute = el('g', { class: 'rt' }, this.svg);
@@ -186,13 +263,40 @@ export class Map2DEngine {
     this.renderUserLocation();
   }
 
+  renderFacilities() {
+    if (!this.gFacilities) return;
+    this.gFacilities.innerHTML = '';
+    this.facMap.clear();
+    const activeFloor = this.state.activeFloor || 'F1';
+    const gateIds = new Set((this.data.venue.gates || []).map(g => g.id));
+    const zonesOnFloor = (this.data.venue.zones || []).filter(z => (z.floorId || 'F1') === activeFloor);
+
+    for (const fac of this.data.facilities) {
+      this.facMap.set(fac.id, fac);
+      if ((fac.floorId || 'F1') !== activeFloor) continue;
+      if (gateIds.has(fac.id)) continue;
+
+      const colocatedZone = zonesOnFloor.some(z => Math.hypot((z.x + z.w / 2) - fac.x, (z.y + z.d / 2) - fac.y) <= 3.5);
+      const pinY = colocatedZone ? +(fac.y + 2.1).toFixed(2) : fac.y;
+
+      const g = el('g', {
+        class: `fac-pin fac-${fac.type}`,
+        transform: `translate(${fac.x}, ${pinY})`,
+        'data-facility-id': fac.id,
+      }, this.gFacilities);
+      el('circle', { r: 1.45, class: 'fac-dot' }, g);
+      const iconG = el('g', { transform: 'translate(-0.95, -0.95) scale(0.095)', class: 'fac-ico-g' }, g);
+      el('path', { d: FACILITY_ICONS[fac.type] || FACILITY_ICONS.info, fill: '#ffffff' }, iconG);
+    }
+  }
+
   /**
    * Viewport-culled booth code renderer: renders crisp codes/dimensions ONLY for booths inside
-   * the current viewBox when zoomed to mid/near LOD — keeps 2,000-booth SVG blazing fast!
+   * the current viewBox when zoomed to mid/near LOD — keeps 5,000-booth SVG blazing fast!
    */
   renderVisibleCodes(u) {
     if (!this.gCodes) return;
-    if (u > 0.165) {
+    if (this.state.layers?.labels === false || u > 0.165) {
       if (this.gCodes.childElementCount > 0) this.gCodes.innerHTML = '';
       return;
     }
@@ -209,7 +313,7 @@ export class Map2DEngine {
     for (const b of this.data.booths) {
       if ((b.floorId || 'F1') !== activeFloor) continue;
       if (b.x + b.w < minX || b.x > maxX || b.y + b.d < minY || b.y > maxY) continue;
-      if (++count > 260) break; // Hard cap prevents DOM overload at intermediate zoom on 2000 booths
+      if (++count > 260) break;
       const cx = b.x + b.w / 2;
       const cy = b.y + b.d / 2;
       const g = el('g', { class: 'bcode' });
@@ -239,14 +343,22 @@ export class Map2DEngine {
   }
 
   renderZoneLabels() {
+    if (!this.gZoneLabels) return;
     this.gZoneLabels.innerHTML = '';
     const lang = this.state.lang;
     const activeFloor = this.state.activeFloor || 'F1';
-    for (const z of this.data.venue.zones.filter(z => (z.floorId || 'F1') === activeFloor)) {
+    const gateIds = new Set((this.data.venue.gates || []).map(g => g.id));
+    const nonGateFacs = (this.data.facilities || []).filter(f => (f.floorId || 'F1') === activeFloor && !gateIds.has(f.id));
+
+    for (const z of (this.data.venue.zones || []).filter(z => (z.floorId || 'F1') === activeFloor)) {
+      const zx = z.x + z.w / 2;
+      const zy = z.y + z.d / 2;
+      const hasPinNearCenter = nonGateFacs.some(f => Math.hypot(zx - f.x, zy - f.y) <= 3.5);
+      const labelY = hasPinNearCenter ? +(z.y + z.d * 0.32).toFixed(2) : zy;
       const txt = el('text', {
         class: 'zone-txt',
-        x: z.x + z.w / 2,
-        y: z.y + z.d / 2,
+        x: zx,
+        y: labelY,
         'text-anchor': 'middle',
         'dominant-baseline': 'central',
       }, this.gZoneLabels);
@@ -255,13 +367,15 @@ export class Map2DEngine {
   }
 
   renderGates() {
+    if (!this.gGates) return;
     this.gGates.innerHTML = '';
     const lang = this.state.lang;
     const activeFloor = this.state.activeFloor || 'F1';
-    for (const gate of this.data.venue.gates.filter(g => (g.floorId || 'F1') === activeFloor)) {
+    for (const gate of (this.data.venue.gates || []).filter(g => (g.floorId || 'F1') === activeFloor)) {
       const g = el('g', {
         class: `gate-marker ${gate.main ? 'main-gate' : ''} ${gate.emergency ? 'emerg-gate' : ''}`,
         transform: `translate(${gate.x}, ${gate.y})`,
+        'data-gate-id': gate.id,
       }, this.gGates);
       el('rect', { x: -2.5, y: -1.5, width: 5.0, height: 3.0, rx: 0.9, class: 'gate-pill' }, g);
       const num = el('text', { class: 'gate-num', x: 0, y: 0.05, 'text-anchor': 'middle', 'dominant-baseline': 'central' }, g);
@@ -270,18 +384,24 @@ export class Map2DEngine {
       const lblY = gate.side === 'south' ? 3.2 : -2.8;
       const lbl = el('text', { class: 'gate-lbl', x: 0, y: lblY, 'text-anchor': 'middle' }, g);
       lbl.textContent = lang === 'ar' ? gate.shortAr : gate.shortEn;
-
-      g.addEventListener('click', (e) => {
-        if (this.dragMoved) return;
-        e.stopPropagation();
-        const fac = this.data.facilities.find(f => f.id === gate.id);
-        if (fac) this.onSelect?.({ kind: 'facility', id: fac.id, item: fac });
-      });
     }
+  }
+
+  applyLayerVisibility(layers = this.state.layers) {
+    if (!layers) return;
+    if (this.gBooths) this.gBooths.style.display = layers.booths === false ? 'none' : '';
+    if (this.gFacilities) this.gFacilities.style.display = layers.facilities === false ? 'none' : '';
+    if (this.gGates) this.gGates.style.display = layers.facilities === false ? 'none' : '';
+    if (this.gZones) this.gZones.style.display = layers.zones === false ? 'none' : '';
+    if (this.gZoneLabels) this.gZoneLabels.style.display = (layers.zones === false || layers.labels === false) ? 'none' : '';
+    if (this.gSecL) this.gSecL.style.display = layers.labels === false ? 'none' : '';
+    if (this.gCodes) this.gCodes.style.display = layers.labels === false ? 'none' : '';
+    if (this.gRoute) this.gRoute.style.display = layers.routes === false ? 'none' : '';
   }
 
   setActiveFloor() {
     this.buildSVG();
+    this.applyLayerVisibility(this.state.layers);
     this.renderHighlight();
     this.renderRoute();
     this.renderFilter();
@@ -291,9 +411,27 @@ export class Map2DEngine {
 
   updateLanguage() {
     this.renderZoneLabels();
-    if ((this.state.activeFloor || 'F1') === 'F1') this.renderGates();
+    this.renderGates();
     this.renderHighlight();
+    this.renderRoute();
     this.applyViewBox();
+  }
+
+  getViewportState() {
+    return {
+      cx: +(this.vb.x + this.vb.w / 2).toFixed(2),
+      cy: +(this.vb.y + this.vb.h / 2).toFixed(2),
+      span: +this.vb.w.toFixed(2),
+    };
+  }
+
+  applyViewportState(vp, animate = false) {
+    if (!vp || !Number.isFinite(vp.cx) || !Number.isFinite(vp.cy)) return;
+    const rect = this.svg.getBoundingClientRect();
+    const aspect = (rect.width || window.innerWidth) / Math.max(rect.height || window.innerHeight, 1);
+    const w = Math.min(this.world.width * 1.4, Math.max(16, Number(vp.span) || 48));
+    const h = w / aspect;
+    this.animateViewBox({ x: vp.cx - w / 2, y: vp.cy - h / 2, w, h }, animate ? 320 : 0);
   }
 
   applyViewBox() {
@@ -363,14 +501,20 @@ export class Map2DEngine {
     this.animId = requestAnimationFrame(step);
   }
 
+  getSidebarShift(viewWidth, ratio = 0.09) {
+    const isDesktop = window.innerWidth > 760;
+    const panel = document.getElementById('panel');
+    if (!isDesktop || panel?.classList.contains('panel-collapsed')) return 0;
+    return this.state.lang === 'ar' ? viewWidth * ratio : -viewWidth * ratio;
+  }
+
   fitAll(animate = true) {
     const rect = this.svg.getBoundingClientRect();
     const aspect = (rect.width || window.innerWidth) / Math.max(rect.height || window.innerHeight, 1);
     const { width, depth } = this.data.venue.hall;
     const w = Math.max(this.world.width + 22, (this.world.height + 16) * aspect);
     const h = w / aspect;
-    const isDesktop = window.innerWidth >= 760;
-    const sidebarShift = isDesktop ? (this.state.lang === 'ar' ? w * 0.09 : -w * 0.09) : 0;
+    const sidebarShift = this.getSidebarShift(w, 0.09);
     this.animateViewBox({
       x: width / 2 - w / 2 + sidebarShift,
       y: depth / 2 - h / 2,
@@ -382,17 +526,20 @@ export class Map2DEngine {
   flyTo(cx, cy, targetWidth = 42) {
     const rect = this.svg.getBoundingClientRect();
     const aspect = (rect.width || window.innerWidth) / Math.max(rect.height || window.innerHeight, 1);
-    const w = Math.min(this.world.width * 1.2, Math.max(22, targetWidth));
+    const w = Math.min(this.world.width * 1.25, Math.max(20, targetWidth));
     const h = w / aspect;
-    const isDesktop = window.innerWidth >= 760;
-    const sidebarShift = isDesktop ? (this.state.lang === 'ar' ? w * 0.13 : -w * 0.13) : 0;
-    this.animateViewBox({ x: cx - w / 2 + sidebarShift, y: cy - h / 2, w, h }, 420);
+    const sidebarShift = this.getSidebarShift(w, 0.12);
+    const mobileBottomShift = window.innerWidth <= 760 ? h * 0.12 : 0;
+    this.animateViewBox({ x: cx - w / 2 + sidebarShift, y: cy - h / 2 + mobileBottomShift, w, h }, 420);
   }
 
   fitPoints(points) {
     if (!points || points.length === 0) return;
+    const activeFloor = this.state.activeFloor || 'F1';
+    const floorPts = points.filter(p => !p[2] || p[2] === activeFloor);
+    const ptsToFit = floorPts.length > 0 ? floorPts : points;
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-    for (const [x, y] of points) {
+    for (const [x, y] of ptsToFit) {
       if (x < minX) minX = x;
       if (x > maxX) maxX = x;
       if (y < minY) minY = y;
@@ -413,7 +560,7 @@ export class Map2DEngine {
     const rx = clientX !== null ? (clientX - rect.left) / Math.max(rect.width, 1) : 0.5;
     const ry = clientY !== null ? (clientY - rect.top) / Math.max(rect.height, 1) : 0.5;
     const maxW = Math.max(260, this.world.width * 1.4);
-    const newW = Math.min(maxW, Math.max(16, this.vb.w * factor));
+    const newW = Math.min(maxW, Math.max(14, this.vb.w * factor));
     const ratio = newW / this.vb.w;
     const newH = this.vb.h * ratio;
     this.vb = {
@@ -435,6 +582,32 @@ export class Map2DEngine {
     ];
   }
 
+  resolveTargetFromElement(domTarget) {
+    if (!domTarget?.closest) return null;
+    const boothEl = domTarget.closest('[data-booth-id]');
+    if (boothEl) {
+      const b = this.boothMap.get(boothEl.getAttribute('data-booth-id'));
+      if (b) return { kind: 'booth', id: b.id, item: b };
+    }
+    const facEl = domTarget.closest('[data-facility-id]');
+    if (facEl) {
+      const f = this.facMap.get(facEl.getAttribute('data-facility-id'));
+      if (f) return { kind: 'facility', id: f.id, item: f };
+    }
+    const gateEl = domTarget.closest('[data-gate-id]');
+    if (gateEl) {
+      const gid = gateEl.getAttribute('data-gate-id');
+      const f = this.facMap.get(gid) || this.data.facilities.find(item => item.id === gid);
+      if (f) return { kind: 'facility', id: f.id, item: f };
+    }
+    const zoneEl = domTarget.closest('[data-zone-id]');
+    if (zoneEl) {
+      const z = this.zoneMap.get(zoneEl.getAttribute('data-zone-id'));
+      if (z) return { kind: 'zone', id: z.id, item: z };
+    }
+    return null;
+  }
+
   bindInteractions() {
     this.svg.addEventListener('wheel', (e) => {
       e.preventDefault();
@@ -442,33 +615,79 @@ export class Map2DEngine {
       this.zoomBy(factor, e.clientX, e.clientY);
     }, { passive: false });
 
-    // Delegated click for booths & custom map-point picker
+    // Delegated 1-click selection for booths, facilities, gates, zones, floor transition badges, & custom map-point picker
     this.svg.addEventListener('click', (e) => {
       if (this.dragMoved) return;
-      if (this.state.mapPickMode && this.onMapPointPick) {
-        const [wx, wy] = this.clientToWorld(e.clientX, e.clientY);
-        this.onMapPointPick(wx, wy);
+
+      const trEl = e.target.closest?.('[data-transition-floor]');
+      if (trEl) {
+        e.stopPropagation();
+        const nextFloor = trEl.getAttribute('data-transition-floor');
+        if (nextFloor) this.state.setFloor(nextFloor);
         return;
       }
-      const boothEl = e.target.closest?.('[data-booth-id]');
-      if (boothEl) {
-        const b = this.boothMap.get(boothEl.getAttribute('data-booth-id'));
-        if (b) this.onSelect?.({ kind: 'booth', id: b.id, item: b });
+
+      if (this.state.mapPickMode && this.onMapPointPick) {
+        const [wx, wy] = this.clientToWorld(e.clientX, e.clientY);
+        this.onMapPointPick(wx, wy, e);
+        return;
+      }
+
+      const resolved = this.resolveTargetFromElement(e.target);
+      if (resolved) {
+        this.onSelect?.(resolved, e);
       }
     });
 
+    // Double-click smooth focus
+    this.svg.addEventListener('dblclick', (e) => {
+      if (e.button !== 0) return;
+      const resolved = this.resolveTargetFromElement(e.target);
+      if (resolved) {
+        this.onSelect?.(resolved, e);
+        const [cx, cy] = this.state.getTargetCoords(resolved);
+        this.flyTo(cx, cy, 26);
+        return;
+      }
+      const [wx, wy] = this.clientToWorld(e.clientX, e.clientY);
+      this.flyTo(wx, wy, Math.max(18, this.vb.w * 0.58));
+    });
+
     this.svg.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 1) return;
       if (this.animId) { cancelAnimationFrame(this.animId); this.animId = null; }
-      this.svg.setPointerCapture(e.pointerId);
+
       this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      // Studio 2D direct drag-to-move entity support when studioMode & drag enabled
+      if (this.state.studioMode && !this.state.mapPickMode && this.onStudioDrag && e.button === 0 && !e.shiftKey) {
+        const hit = this.resolveTargetFromElement(e.target);
+        if (hit && (hit.kind === 'booth' || hit.kind === 'facility' || hit.kind === 'zone')) {
+          const [wx, wy] = this.clientToWorld(e.clientX, e.clientY);
+          this.studioDragTarget = {
+            target: hit,
+            startWorld: [wx, wy],
+            origX: hit.item.x,
+            origY: hit.item.y,
+            moved: false,
+          };
+        } else {
+          this.studioDragTarget = null;
+        }
+      } else {
+        this.studioDragTarget = null;
+      }
+
       if (this.pointers.size === 1) {
         this.isDragging = true;
         this.dragMoved = false;
+        this.dragCaptured = false;
         this.dragStart = { x: e.clientX, y: e.clientY, vb: { ...this.vb } };
       } else if (this.pointers.size === 2) {
         const pts = [...this.pointers.values()];
         this.pinchStartDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
         this.pinchStartVB = { ...this.vb };
+        this.studioDragTarget = null;
       }
     });
 
@@ -477,16 +696,25 @@ export class Map2DEngine {
       this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
       if (this.pointers.size === 2 && this.pinchStartDist) {
+        if (!this.dragCaptured) {
+          try { this.svg.setPointerCapture(e.pointerId); } catch {}
+          this.dragCaptured = true;
+        }
         const pts = [...this.pointers.values()];
+        const midX = (pts[0].x + pts[1].x) * 0.5;
+        const midY = (pts[0].y + pts[1].y) * 0.5;
+        const rect = this.svg.getBoundingClientRect();
+        const rx = (midX - rect.left) / Math.max(rect.width, 1);
+        const ry = (midY - rect.top) / Math.max(rect.height, 1);
         const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
         const factor = this.pinchStartDist / Math.max(dist, 10);
         const maxW = Math.max(260, this.world.width * 1.4);
-        const newW = Math.min(maxW, Math.max(16, this.pinchStartVB.w * factor));
+        const newW = Math.min(maxW, Math.max(14, this.pinchStartVB.w * factor));
         const ratio = newW / this.pinchStartVB.w;
         const newH = this.pinchStartVB.h * ratio;
         this.vb = {
-          x: this.pinchStartVB.x + (this.pinchStartVB.w - newW) * 0.5,
-          y: this.pinchStartVB.y + (this.pinchStartVB.h - newH) * 0.5,
+          x: this.pinchStartVB.x + (this.pinchStartVB.w - newW) * rx,
+          y: this.pinchStartVB.y + (this.pinchStartVB.h - newH) * ry,
           w: newW,
           h: newH,
         };
@@ -495,7 +723,26 @@ export class Map2DEngine {
       } else if (this.isDragging && this.dragStart) {
         const dx = e.clientX - this.dragStart.x;
         const dy = e.clientY - this.dragStart.y;
-        if (Math.hypot(dx, dy) > 4) this.dragMoved = true;
+        const distPx = Math.hypot(dx, dy);
+
+        // Defer pointer capture until movement exceeds 6px threshold so click target is preserved!
+        if (distPx <= 6 && !this.dragMoved) return;
+        if (!this.dragCaptured) {
+          try { this.svg.setPointerCapture(e.pointerId); } catch {}
+          this.dragCaptured = true;
+        }
+        this.dragMoved = true;
+
+        if (this.studioDragTarget && this.onStudioDrag) {
+          const [wx, wy] = this.clientToWorld(e.clientX, e.clientY);
+          this.studioDragTarget.moved = true;
+          this.onStudioDrag('move', this.studioDragTarget.target, {
+            x: this.studioDragTarget.origX + (wx - this.studioDragTarget.startWorld[0]),
+            y: this.studioDragTarget.origY + (wy - this.studioDragTarget.startWorld[1]),
+          });
+          return;
+        }
+
         const rect = this.svg.getBoundingClientRect();
         const scaleX = this.dragStart.vb.w / Math.max(rect.width, 1);
         const scaleY = this.dragStart.vb.h / Math.max(rect.height, 1);
@@ -506,12 +753,27 @@ export class Map2DEngine {
     });
 
     const endPointer = (e) => {
+      if (this.dragCaptured) {
+        try {
+          if (this.svg.hasPointerCapture?.(e.pointerId)) {
+            this.svg.releasePointerCapture(e.pointerId);
+          }
+        } catch {}
+      }
+      if (this.studioDragTarget?.moved && this.onStudioDrag) {
+        this.onStudioDrag('end', this.studioDragTarget.target, null);
+      }
+      this.studioDragTarget = null;
+
       this.pointers.delete(e.pointerId);
       if (this.pointers.size < 2) this.pinchStartDist = null;
       if (this.pointers.size === 0) {
         this.isDragging = false;
+        this.dragCaptured = false;
         this.dragStart = null;
-        setTimeout(() => { this.dragMoved = false; }, 20);
+        if (this.dragMoved) {
+          setTimeout(() => { this.dragMoved = false; }, 35);
+        }
       }
     };
     this.svg.addEventListener('pointerup', endPointer);
@@ -524,6 +786,7 @@ export class Map2DEngine {
   }
 
   renderHighlight() {
+    if (!this.gHighlight) return;
     this.gHighlight.innerHTML = '';
     const sel = this.state.selected;
     if (!sel) return;
@@ -531,7 +794,6 @@ export class Map2DEngine {
     if ((item.floorId || 'F1') !== (this.state.activeFloor || 'F1')) return;
 
     if (sel.kind === 'booth' || sel.kind === 'zone') {
-      // Vibrant orange glowing booth fill + crisp glowing outer border (Reference Screenshot 5!)
       el('rect', {
         class: 'hs-fill',
         x: item.x, y: item.y,
@@ -546,14 +808,14 @@ export class Map2DEngine {
       }, this.gHighlight);
 
       const cx = item.x + item.w / 2;
-      const topY = item.y;
+      const topY = +(item.y - 0.45).toFixed(2);
       const pin = el('g', { class: 'pin dest', transform: `translate(${cx}, ${topY})` }, this.gHighlight);
       el('path', {
         class: 'pin-body',
         d: 'M0,0 C-1.05,-1.4 -1.9,-2.4 -1.9,-3.5 A1.9,1.9 0 1,1 1.9,-3.5 C1.9,-2.4 1.05,-1.4 0,0 Z',
       }, pin);
       const label = el('text', { class: 'pin-txt', x: 0, y: -3.5, 'text-anchor': 'middle', 'dominant-baseline': 'central' }, pin);
-      label.textContent = sel.kind === 'booth' ? item.code : '★';
+      label.textContent = sel.kind === 'booth' ? item.code : (item.code || '★');
     } else if (sel.kind === 'facility' || sel.kind === 'point') {
       const pin = el('g', { class: 'pin dest', transform: `translate(${item.x}, ${item.y})` }, this.gHighlight);
       el('circle', { r: 2.0, class: 'hs-circle' }, pin);
@@ -567,6 +829,7 @@ export class Map2DEngine {
   }
 
   renderSearchHighlights(booths) {
+    if (!this.gSearchHL) return;
     this.gSearchHL.innerHTML = '';
     if (!booths || booths.length === 0) return;
     const activeFloor = this.state.activeFloor || 'F1';
@@ -582,12 +845,16 @@ export class Map2DEngine {
   }
 
   renderRoute() {
+    if (!this.gRoute) return;
     this.gRoute.innerHTML = '';
     const route = this.state.route;
-    if (!route || !route.points || route.points.length < 2) return;
+    if (!route || !route.points || route.points.length < 2) {
+      this.gRoute.classList.remove('is-accessible');
+      return;
+    }
 
+    this.gRoute.classList.toggle('is-accessible', Boolean(route.accessibleOnly));
     const activeFloor = this.state.activeFloor || 'F1';
-    // Split route points into contiguous same-floor segments so returning to a floor never connects across transitions
     const segments = [];
     let currentSeg = [];
     for (const p of route.points) {
@@ -599,13 +866,44 @@ export class Map2DEngine {
       }
     }
     if (currentSeg.length >= 2) segments.push(currentSeg);
-    if (segments.length === 0) return;
 
     for (const seg of segments) {
       const ptStr = seg.map(p => `${p[0]},${p[1]}`).join(' ');
       el('polyline', { class: 'rc', points: ptStr, fill: 'none' }, this.gRoute);
       el('polyline', { class: 'rl', points: ptStr, fill: 'none' }, this.gRoute);
       el('polyline', { class: 'flow', points: ptStr, fill: 'none' }, this.gRoute);
+    }
+
+    // Directional Turn Chevron Markers on activeFloor
+    if (Array.isArray(route.turnMarkers)) {
+      for (const tm of route.turnMarkers) {
+        if ((tm.floorId || 'F1') !== activeFloor) continue;
+        const deg = ((tm.angleRad || 0) * 180) / Math.PI;
+        const tg = el('g', {
+          class: 'rt-turn',
+          transform: `translate(${tm.x}, ${tm.y}) rotate(${deg.toFixed(1)})`,
+        }, this.gRoute);
+        el('polygon', { points: '-0.55,-0.55 0.75,0 -0.55,0.55 -0.2,0', class: 'rt-chevron' }, tg);
+      }
+    }
+
+    // Clickable Multi-Floor Transition Badges (e.g. F1 → F2)
+    if (Array.isArray(route.transitions)) {
+      for (const tr of route.transitions) {
+        const onFrom = tr.fromFloor === activeFloor;
+        const onTo = tr.toFloor === activeFloor;
+        if (!onFrom && !onTo) continue;
+        const targetFloor = onFrom ? tr.toFloor : tr.fromFloor;
+        const badgeText = `${tr.fromFloor} → ${tr.toFloor}`;
+        const bg = el('g', {
+          class: 'rt-trans-badge',
+          transform: `translate(${tr.x}, ${tr.y - 2.2})`,
+          'data-transition-floor': targetFloor,
+        }, this.gRoute);
+        el('rect', { x: -3.4, y: -1.25, width: 6.8, height: 2.5, rx: 1.1, class: 'rt-trans-pill' }, bg);
+        const txt = el('text', { x: 0, y: 0.05, 'text-anchor': 'middle', 'dominant-baseline': 'central', class: 'rt-trans-txt' }, bg);
+        txt.textContent = badgeText;
+      }
     }
 
     // Start marker & Exact Entrance Terminal Dot when respective endpoints reside on activeFloor
@@ -631,6 +929,7 @@ export class Map2DEngine {
   }
 
   renderFilter() {
+    if (!this.gFilter) return;
     this.gFilter.innerHTML = '';
     const filter = this.state.activeFilter;
     this.svg.classList.toggle('is-filtered', Boolean(filter));
@@ -639,20 +938,20 @@ export class Map2DEngine {
     const activeFloor = this.state.activeFloor || 'F1';
     const matches = this.data.facilities.filter(f => f.type === filter && (f.floorId || 'F1') === activeFloor);
     for (const fac of matches) {
-      const g = el('g', { class: 'flt-pin', transform: `translate(${fac.x}, ${fac.y})` }, this.gFilter);
+      const g = el('g', {
+        class: 'flt-pin',
+        transform: `translate(${fac.x}, ${fac.y})`,
+        'data-facility-id': fac.id,
+      }, this.gFilter);
       el('circle', { r: 3.3, class: 'halo' }, g);
       el('circle', { r: 2.05, class: 'flt-dot' }, g);
       const iconG = el('g', { transform: 'translate(-1.3, -1.3) scale(0.13)' }, g);
       el('path', { d: FACILITY_ICONS[fac.type] || FACILITY_ICONS.info, fill: '#ffffff' }, iconG);
-      g.addEventListener('click', (e) => {
-        if (this.dragMoved) return;
-        e.stopPropagation();
-        this.onSelect?.({ kind: 'facility', id: fac.id, item: fac });
-      });
     }
   }
 
   renderUserLocation() {
+    if (!this.gMe) return;
     this.gMe.innerHTML = '';
     const loc = this.state.userLocation;
     if (!loc || (loc.item?.floorId || 'F1') !== (this.state.activeFloor || 'F1')) return;
@@ -663,31 +962,70 @@ export class Map2DEngine {
   }
 
   /**
-   * Renders Navigation Graph Nodes & Edges overlay when Map Studio graph authoring is active.
+   * Renders Navigation Graph Nodes & Edges, Multi-Selection Boxes & Alignment Guides when Map Studio is active.
    */
-  renderStudioOverlay(visible, closedEdges = new Set()) {
+  renderStudioOverlay(visible, closedEdges = new Set(), studioExtras = {}) {
+    if (!this.gStudio) return;
     this.gStudio.innerHTML = '';
-    if (!visible) return;
+    if (!visible && !studioExtras.multiSelected?.length && !studioExtras.guides?.length) return;
     const activeFloor = this.state.activeFloor || 'F1';
-    const nodeLookup = new Map(this.data.navgraph.nodes.map(n => [n.id, n]));
-    for (const e of this.data.navgraph.edges) {
-      if ((e.floorId || 'F1') !== activeFloor) continue;
-      const a = nodeLookup.get(e.from), b = nodeLookup.get(e.to);
-      if (!a || !b || a.floorId !== b.floorId) continue;
-      const isClosed = e.closed || closedEdges.has(e.id);
-      const line = el('line', {
-        class: `studio-edge ${isClosed ? 'closed' : ''}`,
-        x1: a.x, y1: a.y, x2: b.x, y2: b.y,
-        'data-edge-id': e.id,
-      }, this.gStudio);
-      line.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        this.state.emit('studioedgeclick', { edgeId: e.id });
-      });
+
+    if (visible) {
+      const nodeLookup = new Map(this.data.navgraph.nodes.map(n => [n.id, n]));
+      for (const e of this.data.navgraph.edges) {
+        if ((e.floorId || 'F1') !== activeFloor) continue;
+        const a = nodeLookup.get(e.from), b = nodeLookup.get(e.to);
+        if (!a || !b || a.floorId !== b.floorId) continue;
+        const isClosed = e.closed || closedEdges.has(e.id);
+        const line = el('line', {
+          class: `studio-edge ${isClosed ? 'closed' : ''} ${e.oneWay ? 'one-way' : ''}`,
+          x1: a.x, y1: a.y, x2: b.x, y2: b.y,
+          'data-edge-id': e.id,
+        }, this.gStudio);
+        line.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          this.state.emit('studioedgeclick', { edgeId: e.id });
+        });
+      }
+      for (const n of this.data.navgraph.nodes) {
+        if ((n.floorId || 'F1') !== activeFloor) continue;
+        const c = el('circle', {
+          class: 'studio-node',
+          cx: n.x,
+          cy: n.y,
+          r: 0.78,
+          'data-node-id': n.id,
+        }, this.gStudio);
+        c.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          this.state.emit('studionodeclick', { nodeId: n.id });
+        });
+      }
     }
-    for (const n of this.data.navgraph.nodes) {
-      if ((n.floorId || 'F1') !== activeFloor) continue;
-      el('circle', { class: 'studio-node', cx: n.x, cy: n.y, r: 0.7 }, this.gStudio);
+
+    // Multi-selection dashed bounding boxes
+    if (Array.isArray(studioExtras.multiSelected)) {
+      for (const item of studioExtras.multiSelected) {
+        if ((item.floorId || 'F1') !== activeFloor) continue;
+        el('rect', {
+          class: 'studio-multisel',
+          x: (item.x || 0) - 0.35,
+          y: (item.y || 0) - 0.35,
+          width: (item.w || 2) + 0.7,
+          height: (item.d || 2) + 0.7,
+          rx: 0.4,
+        }, this.gStudio);
+      }
+    }
+
+    // Alignment snap guide lines
+    if (Array.isArray(studioExtras.guides)) {
+      for (const g of studioExtras.guides) {
+        el('line', {
+          class: 'studio-guide',
+          x1: g.x1, y1: g.y1, x2: g.x2, y2: g.y2,
+        }, this.gStudio);
+      }
     }
   }
 

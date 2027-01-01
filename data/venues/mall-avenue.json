@@ -1,0 +1,118 @@
+{
+  "schemaVersion": "3.0.0",
+  "coordinateScale": 1.0,
+  "venue": {
+    "id": "mall",
+    "slug": "mall",
+    "venueType": "mall",
+    "nameAr": "أفينيو مول · الرياض",
+    "nameEn": "Riyadh Avenue Shopping Mall",
+    "subtitleAr": "منصة نظّم المكانية · دليل المتاجر والمطاعم",
+    "subtitleEn": "Nazzem Spatial · Stores, Dining & Entertainment",
+    "defaultOriginId": "gate-1",
+    "defaultHoursAr": "10:00 ص – 11:30 م",
+    "defaultHoursEn": "10:00 AM – 11:30 PM",
+    "hall": { "width": 140, "depth": 96, "wallHeight": 8.0 },
+    "buildings": [{ "id": "B1", "nameAr": "الرواق التجاري الرئيسي", "nameEn": "Grand Retail Galleria" }],
+    "floors": [
+      { "id": "F1", "buildingId": "B1", "level": 0, "elevation": 0, "nameAr": "الطابق الأرضي · الأزياء والمجوهرات", "nameEn": "Ground Level · Fashion & Luxury" },
+      { "id": "F2", "buildingId": "B1", "level": 1, "elevation": 5.5, "nameAr": "الطابق العلوي · المطاعم والسينما", "nameEn": "Upper Level · Food Court & Cinema" }
+    ],
+    "sections": [
+      { "id": "LUX", "floorId": "F1", "nameAr": "جناح الفخامة", "nameEn": "Luxury Wing", "color": "#c59b42" },
+      { "id": "FSH", "floorId": "F1", "nameAr": "الأزياء العصرية", "nameEn": "Fashion Plaza", "color": "#6495c4" },
+      { "id": "TEC", "floorId": "F1", "nameAr": "الإلكترونيات والهدايا", "nameEn": "Tech & Lifestyle", "color": "#52a898" },
+      { "id": "DIN", "floorId": "F2", "nameAr": "شرفة المطاعم", "nameEn": "Dining Terrace", "color": "#d9825b" }
+    ],
+    "zones": [
+      { "id": "zone-cinema", "type": "stage", "floorId": "F2", "nameAr": "صالات السينما فوكس", "nameEn": "Grand Cinema Multiplex", "x": 46, "y": 4, "w": 44, "d": 14, "color": "#be123c", "entry": [68, 22] },
+      { "id": "zone-kids-mall", "type": "kids", "floorId": "F1", "nameAr": "مدينة ألعاب الأطفال", "nameEn": "Kids Adventure Zone", "x": 12, "y": 6, "w": 26, "d": 14, "color": "#8e63ce", "entry": [25, 24] },
+      { "id": "zone-foodcourt", "type": "cafe", "floorId": "F2", "nameAr": "ردهة المطاعم العالمية", "nameEn": "International Food Court", "x": 96, "y": 6, "w": 32, "d": 14, "color": "#d97706", "walkable": true, "entry": [112, 22] }
+    ],
+    "gates": [
+      { "id": "gate-1", "number": "1", "floorId": "F1", "nameAr": "بوابة 1 · البلازا الجنوبية", "nameEn": "Gate 1 · South Valet Plaza", "shortAr": "البلازا الجنوبية", "shortEn": "South Plaza", "x": 70, "y": 94, "side": "south", "main": true, "entry": [70, 84] },
+      { "id": "gate-2", "number": "2", "floorId": "F1", "nameAr": "بوابة 2 · مواقف المترو الغربية", "nameEn": "Gate 2 · West Metro Entrance", "shortAr": "مدخل المترو", "shortEn": "Metro Gate", "x": 2, "y": 54, "side": "west", "entry": [14, 54] },
+      { "id": "gate-3", "number": "3", "floorId": "F1", "nameAr": "بوابة 3 · مخرج طوارئ شرقي", "nameEn": "Exit 3 · East Emergency Exit", "shortAr": "طوارئ شرقي", "shortEn": "Emergency Exit", "x": 138, "y": 54, "side": "east", "emergency": true, "entry": [126, 54] }
+    ],
+    "announcements": [
+      { "id": "ann-mall-1", "severity": "event", "textAr": "مهرجان التسوق المسائي مستمر حتى 11:30 مساءً في جناح الفخامة", "textEn": "Evening Shopping Festival open until 11:30 PM in the Luxury Wing", "targetId": "M-101" }
+    ],
+    "branding": { "primaryColor": "#1565d8", "destinationColor": "#ff5a1f", "entranceColor": "#0b7a43", "accessibleColor": "#0d9488" }
+  },
+  "booths": [
+    { "id": "M-101", "code": "M-101", "entityType": "shop", "section": "LUX", "floorId": "F1", "x": 18, "y": 32, "w": 16, "d": 12, "template": "anchor-store", "openSides": ["south", "east"], "nameAr": "غاليري الساعات والمجوهرات", "nameEn": "Royal Timepieces & Jewelry", "categoryAr": "مجوهرات وساعات", "categoryEn": "Jewelry & Watches", "descriptionAr": "المتجر الرئيسي للساعات السويسرية والمجوهرات الفاخرة مع خدمة كبار العملاء.", "descriptionEn": "Flagship boutique for Swiss watches, fine jewelry, and VIP concierge.", "contact": { "phone": "+966-11-555-0101" }, "website": "https://nazzem.sa", "availability": "open", "relatedIds": ["M-102", "M-104"], "products": ["ساعات سويسرية", "خواتم ألماس", "Swiss Watches"] },
+    { "id": "M-102", "code": "M-102", "entityType": "shop", "section": "LUX", "floorId": "F1", "x": 38, "y": 34, "w": 10, "d": 10, "template": "retail-store", "openSides": ["south"], "nameAr": "دار العود والعطور الشرقية", "nameEn": "Arabian Oud & Perfumery", "categoryAr": "عطور وتجميل", "categoryEn": "Perfumes & Cosmetics", "descriptionAr": "تشكيلة عطور شرقية ودهن عود فاخر.", "descriptionEn": "Artisanal Arabian oud oils and luxury fragrances.", "availability": "open", "products": ["عود ملكي", "مسك", "Oud Perfume"] },
+    { "id": "M-103", "code": "M-103", "entityType": "shop", "section": "FSH", "floorId": "F1", "x": 54, "y": 34, "w": 12, "d": 10, "template": "retail-store", "openSides": ["south"], "nameAr": "أزياء النخبة العالمية", "nameEn": "Elite Couture Fashion", "categoryAr": "أزياء وملابس", "categoryEn": "Apparel & Fashion", "availability": "open", "products": ["عبايات", "بدل رسمية", "Evening Wear"] },
+    { "id": "M-104", "code": "M-104", "entityType": "shop", "section": "FSH", "floorId": "F1", "x": 74, "y": 34, "w": 12, "d": 10, "template": "retail-store", "openSides": ["south"], "nameAr": "خطوات الرياضة والأحذية", "nameEn": "Active Stride Sportswear", "categoryAr": "رياضة وأحذية", "categoryEn": "Sports & Footwear", "availability": "open", "products": ["أحذية جري", "ملابس رياضية", "Running Shoes"] },
+    { "id": "M-105", "code": "M-105", "entityType": "shop", "section": "TEC", "floorId": "F1", "x": 92, "y": 32, "w": 16, "d": 12, "template": "anchor-store", "openSides": ["south", "west"], "nameAr": "عالم التقنية الذكية", "nameEn": "FutureTech Flagship Store", "categoryAr": "إلكترونيات وهواتف", "categoryEn": "Consumer Electronics", "descriptionAr": "أحدث الهواتف الذكية والحواسيب المحمولة ومركز صيانة معتمد.", "descriptionEn": "Smartphones, laptops, smart home gear, and certified service bar.", "availability": "open", "products": ["هواتف ذكية", "حواسيب", "Laptops", "Headphones"] },
+    { "id": "M-106", "code": "M-106", "entityType": "shop", "section": "LUX", "floorId": "F1", "x": 22, "y": 62, "w": 10, "d": 8, "template": "retail-store", "openSides": ["north"], "nameAr": "نظارات الرؤية الراقية", "nameEn": "Optica Luxe Eyewear", "categoryAr": "بصريات", "categoryEn": "Optical & Eyewear", "availability": "open" },
+    { "id": "M-107", "code": "M-107", "entityType": "shop", "section": "FSH", "floorId": "F1", "x": 50, "y": 62, "w": 8, "d": 8, "template": "kiosk-island", "openSides": ["north", "south", "east", "west"], "nameAr": "كشك الشوكولاتة البلجيكية", "nameEn": "Artisan Praline Kiosk", "categoryAr": "حلويات وهدايا", "categoryEn": "Chocolates & Gifts", "availability": "open" },
+    { "id": "M-108", "code": "M-108", "entityType": "shop", "section": "TEC", "floorId": "F1", "x": 94, "y": 62, "w": 14, "d": 8, "template": "retail-store", "openSides": ["north"], "nameAr": "مكتبة وقرطاسية الإبداع", "nameEn": "Creative Books & Stationery", "categoryAr": "مكتبات وهدايا", "categoryEn": "Books & Lifestyle", "availability": "open" },
+    { "id": "D-201", "code": "D-201", "entityType": "shop", "section": "DIN", "floorId": "F2", "x": 22, "y": 30, "w": 12, "d": 8, "template": "dining-unit", "openSides": ["south"], "nameAr": "مطعم المشويات الشامية", "nameEn": "Levant Grill Bistro", "categoryAr": "مطاعم", "categoryEn": "Fine Dining", "availability": "open" },
+    { "id": "D-202", "code": "D-202", "entityType": "shop", "section": "DIN", "floorId": "F2", "x": 96, "y": 30, "w": 12, "d": 8, "template": "dining-unit", "openSides": ["south"], "nameAr": "مقهى المختصة والتحميص", "nameEn": "Roastery Specialty Coffee", "categoryAr": "مقاهي", "categoryEn": "Specialty Café", "availability": "open" }
+  ],
+  "facilities": [
+    { "id": "info-m1", "code": "INF-1", "type": "info", "floorId": "F1", "nameAr": "خدمة المتسوقين والاستعلامات", "nameEn": "Guest Concierge Desk", "x": 70, "y": 78, "entry": [70, 76] },
+    { "id": "cafe-m1", "code": "CAF-1", "type": "cafe", "floorId": "F1", "nameAr": "كافيه البهو المركزي", "nameEn": "Atrium Espresso Lounge", "x": 70, "y": 54, "entry": [70, 54] },
+    { "id": "wc-m1", "code": "WC-1", "type": "restroom", "floorId": "F1", "nameAr": "دورات المياه الغربية", "nameEn": "West Restrooms", "x": 14, "y": 24, "entry": [14, 24] },
+    { "id": "prayer-m1", "code": "PR-1", "type": "prayer", "floorId": "F1", "nameAr": "مصلى الرجال والنساء", "nameEn": "Prayer Rooms", "x": 126, "y": 24, "entry": [126, 24] },
+    { "id": "elv-m1", "code": "ELV-1", "type": "elevator", "floorId": "F1", "nameAr": "المصعد البانورامي الميسّر", "nameEn": "Panoramic Accessible Elevator", "x": 46, "y": 24, "entry": [46, 24], "accessible": true },
+    { "id": "esc-m1", "code": "ESC-1", "type": "escalator", "floorId": "F1", "nameAr": "السلم الكهربائي المركزي", "nameEn": "Central Escalator", "x": 88, "y": 24, "entry": [88, 24], "accessible": false }
+  ],
+  "navgraph": {
+    "nodes": [
+      { "id": "mn1", "x": 14, "y": 24, "floorId": "F1" },
+      { "id": "mn2", "x": 26, "y": 24, "floorId": "F1" },
+      { "id": "mn3", "x": 46, "y": 24, "floorId": "F1" },
+      { "id": "mn4", "x": 70, "y": 24, "floorId": "F1" },
+      { "id": "mn5", "x": 88, "y": 24, "floorId": "F1" },
+      { "id": "mn6", "x": 126, "y": 24, "floorId": "F1" },
+      { "id": "mn7", "x": 14, "y": 54, "floorId": "F1" },
+      { "id": "mn8", "x": 26, "y": 54, "floorId": "F1" },
+      { "id": "mn9", "x": 46, "y": 54, "floorId": "F1" },
+      { "id": "mn10", "x": 60, "y": 54, "floorId": "F1" },
+      { "id": "mn11", "x": 70, "y": 54, "floorId": "F1" },
+      { "id": "mn12", "x": 80, "y": 54, "floorId": "F1" },
+      { "id": "mn13", "x": 100, "y": 54, "floorId": "F1" },
+      { "id": "mn14", "x": 126, "y": 54, "floorId": "F1" },
+      { "id": "mn15", "x": 70, "y": 76, "floorId": "F1" },
+      { "id": "mn16", "x": 70, "y": 84, "floorId": "F1" },
+      { "id": "mn_f2_1", "x": 46, "y": 22, "floorId": "F2" },
+      { "id": "mn_f2_2", "x": 68, "y": 22, "floorId": "F2" },
+      { "id": "mn_f2_3", "x": 88, "y": 22, "floorId": "F2" },
+      { "id": "mn_f2_4", "x": 112, "y": 22, "floorId": "F2" },
+      { "id": "mn_f2_5", "x": 28, "y": 44, "floorId": "F2" },
+      { "id": "mn_f2_6", "x": 46, "y": 44, "floorId": "F2" },
+      { "id": "mn_f2_7", "x": 88, "y": 44, "floorId": "F2" },
+      { "id": "mn_f2_8", "x": 102, "y": 44, "floorId": "F2" }
+    ],
+    "edges": [
+      { "id": "me1", "from": "mn1", "to": "mn2", "dist": 12, "aisleWidth": 6, "floorId": "F1" },
+      { "id": "me2", "from": "mn2", "to": "mn3", "dist": 20, "aisleWidth": 6, "floorId": "F1" },
+      { "id": "me3", "from": "mn3", "to": "mn4", "dist": 24, "aisleWidth": 6, "floorId": "F1" },
+      { "id": "me4", "from": "mn4", "to": "mn5", "dist": 18, "aisleWidth": 6, "floorId": "F1" },
+      { "id": "me5", "from": "mn5", "to": "mn6", "dist": 38, "aisleWidth": 6, "floorId": "F1" },
+      { "id": "me6", "from": "mn7", "to": "mn8", "dist": 12, "aisleWidth": 7, "floorId": "F1" },
+      { "id": "me7", "from": "mn8", "to": "mn9", "dist": 20, "aisleWidth": 7, "floorId": "F1" },
+      { "id": "me8", "from": "mn9", "to": "mn10", "dist": 14, "aisleWidth": 7, "floorId": "F1" },
+      { "id": "me9", "from": "mn10", "to": "mn11", "dist": 10, "aisleWidth": 7, "floorId": "F1" },
+      { "id": "me10", "from": "mn11", "to": "mn12", "dist": 10, "aisleWidth": 7, "floorId": "F1" },
+      { "id": "me11", "from": "mn12", "to": "mn13", "dist": 20, "aisleWidth": 7, "floorId": "F1" },
+      { "id": "me12", "from": "mn13", "to": "mn14", "dist": 26, "aisleWidth": 7, "floorId": "F1" },
+      { "id": "me13", "from": "mn1", "to": "mn7", "dist": 30, "aisleWidth": 5, "floorId": "F1" },
+      { "id": "me14", "from": "mn4", "to": "mn11", "dist": 30, "aisleWidth": 6, "floorId": "F1" },
+      { "id": "me15", "from": "mn6", "to": "mn14", "dist": 30, "aisleWidth": 5, "floorId": "F1" },
+      { "id": "me16", "from": "mn11", "to": "mn15", "dist": 22, "aisleWidth": 8, "floorId": "F1" },
+      { "id": "me17", "from": "mn15", "to": "mn16", "dist": 8, "aisleWidth": 8, "floorId": "F1" },
+      { "id": "me_elv", "from": "mn3", "to": "mn_f2_1", "dist": 8, "aisleWidth": 3, "floorId": "F1", "transitionType": "elevator", "accessible": true },
+      { "id": "me_esc", "from": "mn5", "to": "mn_f2_3", "dist": 6, "aisleWidth": 3, "floorId": "F1", "transitionType": "escalator", "accessible": false },
+      { "id": "me_f2_1", "from": "mn_f2_1", "to": "mn_f2_2", "dist": 22, "aisleWidth": 6, "floorId": "F2" },
+      { "id": "me_f2_2", "from": "mn_f2_2", "to": "mn_f2_3", "dist": 20, "aisleWidth": 6, "floorId": "F2" },
+      { "id": "me_f2_3", "from": "mn_f2_3", "to": "mn_f2_4", "dist": 24, "aisleWidth": 6, "floorId": "F2" },
+      { "id": "me_f2_4", "from": "mn_f2_1", "to": "mn_f2_6", "dist": 22, "aisleWidth": 5, "floorId": "F2" },
+      { "id": "me_f2_5", "from": "mn_f2_5", "to": "mn_f2_6", "dist": 18, "aisleWidth": 5, "floorId": "F2" },
+      { "id": "me_f2_6", "from": "mn_f2_3", "to": "mn_f2_7", "dist": 22, "aisleWidth": 5, "floorId": "F2" },
+      { "id": "me_f2_7", "from": "mn_f2_7", "to": "mn_f2_8", "dist": 14, "aisleWidth": 5, "floorId": "F2" }
+    ]
+  }
+}
