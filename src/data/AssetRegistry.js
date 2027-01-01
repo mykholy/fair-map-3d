@@ -348,7 +348,8 @@ export class AssetRegistry {
   }
 
   /**
-   * Validated glTF / GLB loader enforcing URL safety, file size cap, and ResourceTracker disposal registration.
+   * Validated glTF / GLB loader enforcing URL safety, streaming byte-budget cap (even when HEAD/Content-Length
+   * is omitted), and ResourceTracker disposal registration.
    */
   async loadGLTF(url, { maxBytes = MAX_GLB_BYTES } = {}) {
     const safe = sanitizeUrl(url);
@@ -358,14 +359,62 @@ export class AssetRegistry {
     if (this.gltfCache.has(safe)) return this.gltfCache.get(safe).clone(true);
 
     const headRes = await fetch(safe, { method: 'HEAD' }).catch(() => null);
-    const contentLen = Number(headRes?.headers?.get('content-length') || 0);
-    if (contentLen > maxBytes) {
+    const declaredLen = Number(headRes?.headers?.get('content-length') || 0);
+    if (declaredLen > maxBytes) {
       throw new Error(`GLB asset exceeds ${Math.round(maxBytes / (1024 * 1024))}MB size budget.`);
     }
 
+    const getRes = await fetch(safe);
+    if (!getRes.ok) {
+      throw new Error(`Failed to fetch 3D asset (HTTP ${getRes.status}).`);
+    }
+    const getHeaderLen = Number(getRes.headers?.get('content-length') || 0);
+    if (getHeaderLen > maxBytes) {
+      throw new Error(`GLB asset exceeds ${Math.round(maxBytes / (1024 * 1024))}MB size budget.`);
+    }
+
+    let arrayBuffer;
+    if (getRes.body && typeof getRes.body.getReader === 'function') {
+      const reader = getRes.body.getReader();
+      const chunks = [];
+      let total = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => {});
+          throw new Error(`GLB asset stream exceeded ${Math.round(maxBytes / (1024 * 1024))}MB size budget.`);
+        }
+        chunks.push(value);
+      }
+      const merged = new Uint8Array(total);
+      let offset = 0;
+      for (const ch of chunks) {
+        merged.set(ch, offset);
+        offset += ch.byteLength;
+      }
+      arrayBuffer = merged.buffer;
+    } else {
+      arrayBuffer = await getRes.arrayBuffer();
+      if (arrayBuffer.byteLength > maxBytes) {
+        throw new Error(`GLB asset exceeded ${Math.round(maxBytes / (1024 * 1024))}MB size budget.`);
+      }
+    }
+
+    const basePath = safe.slice(0, safe.lastIndexOf('/') + 1) || './';
+    const scene = await this.parseGLTFBuffer(arrayBuffer, basePath, { maxBytes });
+    this.gltfCache.set(safe, scene);
+    return scene.clone(true);
+  }
+
+  async parseGLTFBuffer(arrayBuffer, basePath = './', { maxBytes = MAX_GLB_BYTES, cacheKey = null } = {}) {
+    if (!arrayBuffer || arrayBuffer.byteLength > maxBytes) {
+      throw new Error(`GLB buffer exceeds ${Math.round(maxBytes / (1024 * 1024))}MB size budget.`);
+    }
     const { GLTFLoader } = await import('three/addons/GLTFLoader.js');
     const loader = new GLTFLoader();
-    const gltf = await loader.loadAsync(safe);
+    const gltf = await loader.parseAsync(arrayBuffer, basePath);
     gltf.scene.traverse((obj) => {
       if (obj.geometry) this.tracker.trackGeometry(obj.geometry);
       if (obj.material) {
@@ -376,7 +425,7 @@ export class AssetRegistry {
         });
       }
     });
-    this.gltfCache.set(safe, gltf.scene);
-    return gltf.scene.clone(true);
+    if (cacheKey) this.gltfCache.set(cacheKey, gltf.scene);
+    return gltf.scene;
   }
 }

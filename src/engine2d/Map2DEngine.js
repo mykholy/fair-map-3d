@@ -57,10 +57,12 @@ export class Map2DEngine {
       this.onSelect = callbacks;
       this.onMapPointPick = null;
       this.onStudioDrag = null;
+      this.onViewportChange = null;
     } else {
       this.onSelect = callbacks.onSelect;
       this.onMapPointPick = callbacks.onMapPointPick;
       this.onStudioDrag = callbacks.onStudioDrag || null;
+      this.onViewportChange = callbacks.onViewportChange || null;
     }
 
     this.pointers = new Map();
@@ -418,20 +420,81 @@ export class Map2DEngine {
   }
 
   getViewportState() {
+    const cx = +(this.vb.x + this.vb.w / 2).toFixed(2);
+    const cy = +(this.vb.y + this.vb.h / 2).toFixed(2);
+    const span = +this.vb.w.toFixed(2);
     return {
-      cx: +(this.vb.x + this.vb.w / 2).toFixed(2),
-      cy: +(this.vb.y + this.vb.h / 2).toFixed(2),
-      span: +this.vb.w.toFixed(2),
+      cx,
+      cy,
+      span,
+      centerX: cx,
+      centerY: cy,
+      spanW: span,
+      floorId: this.state.activeFloor || 'F1',
     };
   }
 
   applyViewportState(vp, animate = false) {
-    if (!vp || !Number.isFinite(vp.cx) || !Number.isFinite(vp.cy)) return;
+    if (!vp) return;
+    const cx = Number.isFinite(vp.cx) ? vp.cx : vp.centerX;
+    const cy = Number.isFinite(vp.cy) ? vp.cy : vp.centerY;
+    const span = Number.isFinite(vp.span) ? vp.span : vp.spanW;
+    if (!Number.isFinite(cx) || !Number.isFinite(cy)) return;
     const rect = this.svg.getBoundingClientRect();
     const aspect = (rect.width || window.innerWidth) / Math.max(rect.height || window.innerHeight, 1);
-    const w = Math.min(this.world.width * 1.4, Math.max(16, Number(vp.span) || 48));
+    const w = Math.min(this.world.width * 1.4, Math.max(16, Number(span) || 48));
     const h = w / aspect;
-    this.animateViewBox({ x: vp.cx - w / 2, y: vp.cy - h / 2, w, h }, animate ? 320 : 0);
+    this.animateViewBox({ x: cx - w / 2, y: cy - h / 2, w, h }, animate ? 320 : 0);
+  }
+
+  /**
+   * O(1) Incremental Studio Drag Preview: updates only the single dragged SVG node + snap alignment guides
+   * without cloning/normalizing the full dataset or rebuilding all 5,000 SVG booths!
+   */
+  previewEntityDrag(target, newPos, guides = []) {
+    if (!target || !newPos) return;
+    if (!this._dragElCache) this._dragElCache = new Map();
+    if (target.kind === 'booth') {
+      let node = this._dragElCache.get(`b:${target.id}`);
+      if (!node || !node.isConnected) {
+        node = this.gBooths?.querySelector(`[data-booth-id="${CSS.escape(target.id)}"]`) || null;
+        if (node) this._dragElCache.set(`b:${target.id}`, node);
+      }
+      const b = target.item;
+      if (node && b) {
+        if (node.tagName === 'polygon' && Array.isArray(newPos.polygon) && newPos.polygon.length >= 3) {
+          node.setAttribute('points', newPos.polygon.map(pt => `${pt[0]},${pt[1]}`).join(' '));
+        } else {
+          node.setAttribute('x', String(newPos.x));
+          node.setAttribute('y', String(newPos.y));
+          if (b.rotation) {
+            node.setAttribute('transform', `rotate(${b.rotation} ${(newPos.x + b.w / 2).toFixed(2)} ${(newPos.y + b.d / 2).toFixed(2)})`);
+          }
+        }
+      }
+    } else if (target.kind === 'facility') {
+      const node = this.gFacilities?.querySelector(`[data-facility-id="${CSS.escape(target.id)}"]`);
+      if (node) node.setAttribute('transform', `translate(${newPos.x}, ${newPos.y})`);
+      const gateNode = this.gGates?.querySelector(`[data-gate-id="${CSS.escape(target.id)}"]`);
+      if (gateNode) gateNode.setAttribute('transform', `translate(${newPos.x}, ${newPos.y})`);
+    } else if (target.kind === 'zone') {
+      const node = this.gZones?.querySelector(`[data-zone-id="${CSS.escape(target.id)}"]`);
+      if (node) {
+        node.setAttribute('x', String(newPos.x));
+        node.setAttribute('y', String(newPos.y));
+      }
+    }
+
+    if (this.state.selected?.id === target.id) {
+      this.renderHighlight();
+    }
+
+    if (this.gStudio) {
+      this.gStudio.querySelectorAll('.studio-guide').forEach(n => n.remove());
+      for (const g of (guides || [])) {
+        el('line', { class: 'studio-guide', x1: g.x1, y1: g.y1, x2: g.x2, y2: g.y2 }, this.gStudio);
+      }
+    }
   }
 
   applyViewBox() {
@@ -456,6 +519,7 @@ export class Map2DEngine {
 
     this.renderVisibleCodes(u);
     this.renderScaleBar(u);
+    this.onViewportChange?.(this.getViewportState());
   }
 
   renderScaleBar(uOverride) {
@@ -479,7 +543,7 @@ export class Map2DEngine {
 
   animateViewBox(targetVB, duration = 380) {
     if (this.animId) cancelAnimationFrame(this.animId);
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const reduced = Boolean(this.state?.reducedMotion) || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (reduced || duration <= 0) {
       this.vb = { ...targetVB };
       this.applyViewBox();
@@ -878,7 +942,8 @@ export class Map2DEngine {
     if (Array.isArray(route.turnMarkers)) {
       for (const tm of route.turnMarkers) {
         if ((tm.floorId || 'F1') !== activeFloor) continue;
-        const deg = ((tm.angleRad || 0) * 180) / Math.PI;
+        const rad = Number.isFinite(tm.headingRad) ? tm.headingRad : (tm.angleRad || 0);
+        const deg = (rad * 180) / Math.PI;
         const tg = el('g', {
           class: 'rt-turn',
           transform: `translate(${tm.x}, ${tm.y}) rotate(${deg.toFixed(1)})`,

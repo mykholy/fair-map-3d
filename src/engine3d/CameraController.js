@@ -34,6 +34,7 @@ export const CAMERA_MODES = [
   'route-overview',
   'first-person',
   'guided-tour',
+  'exploded',
   // v2 compatibility aliases
   'top',
   'perspective',
@@ -49,7 +50,17 @@ const CANONICAL_MODE = {
 };
 
 export class CameraController {
-  constructor({ camera, canvas, data, scheduler, tracker, onModeChange, onTourUpdate, middleMouseMode = 'pan' }) {
+  constructor({
+    camera,
+    canvas,
+    data,
+    scheduler,
+    tracker,
+    onModeChange,
+    onTourUpdate,
+    middleMouseMode = 'pan',
+    middleMouseAction = null,
+  }) {
     this.camera = camera;
     this.canvas = canvas;
     this.data = data;
@@ -57,6 +68,7 @@ export class CameraController {
     this.tracker = tracker;
     this.onModeChange = onModeChange;
     this.onTourUpdate = onTourUpdate;
+    this.middleMouseMode = (middleMouseAction || middleMouseMode) === 'dolly' ? 'dolly' : 'pan';
 
     this.controls = new OrbitControls(this.camera, this.canvas);
     this.controls.enableDamping = true;
@@ -69,9 +81,10 @@ export class CameraController {
     this.controls.minPolarAngle = 0.025;
 
     // Map-first mouse & touch bindings (matching Google/Apple Maps & Reference!)
+    // Middle-button dolly is handled explicitly when middleMouseMode === 'dolly' so OrbitControls.enableZoom stays false.
     this.controls.mouseButtons = {
       LEFT: THREE.MOUSE.PAN,
-      MIDDLE: middleMouseMode === 'dolly' ? THREE.MOUSE.DOLLY : THREE.MOUSE.PAN,
+      MIDDLE: this.middleMouseMode === 'dolly' ? null : THREE.MOUSE.PAN,
       RIGHT: THREE.MOUSE.ROTATE,
     };
     this.controls.touches = {
@@ -96,6 +109,12 @@ export class CameraController {
       lastY: 0,
     };
 
+    this.middleDolly = {
+      active: false,
+      pointerId: null,
+      lastY: 0,
+    };
+
     this.touchGesture = {
       pointers: new Map(),
       prevDist: null,
@@ -109,6 +128,7 @@ export class CameraController {
       pos: new THREE.Vector3(hall.width / 2, 1.68, hall.depth - 9),
       keys: new Set(),
       draggingLook: false,
+      pointerId: null,
       lastPointer: null,
       moveVec: { forward: 0, strafe: 0 },
     };
@@ -139,7 +159,8 @@ export class CameraController {
   }
 
   setMiddleMouseMode(mode = 'pan') {
-    this.controls.mouseButtons.MIDDLE = mode === 'dolly' ? THREE.MOUSE.DOLLY : THREE.MOUSE.PAN;
+    this.middleMouseMode = mode === 'dolly' ? 'dolly' : 'pan';
+    this.controls.mouseButtons.MIDDLE = this.middleMouseMode === 'dolly' ? null : THREE.MOUSE.PAN;
   }
 
   setActiveFloor(floorId = 'F1', elevation = 0) {
@@ -284,9 +305,16 @@ export class CameraController {
       this.scheduler.invalidate('orbit-change');
     });
 
-    // 1. Shift + Left-Drag Dedicated Tilt/Pitch Gesture (capture phase so OrbitControls pan doesn't conflict)
+    // 1. Unified Pointer Down: First-person look (mouse + touch), 2-finger touch gesture, middle-button dolly, Shift+Left tilt
     this.tracker.addListener(this.canvas, 'pointerdown', (e) => {
       this.cancelTransition(true);
+
+      if (this.mode === 'first-person') {
+        this.fp.draggingLook = true;
+        this.fp.pointerId = e.pointerId;
+        this.fp.lastPointer = { x: e.clientX, y: e.clientY };
+        return;
+      }
 
       if (e.pointerType === 'touch') {
         this.touchGesture.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -300,9 +328,14 @@ export class CameraController {
         return;
       }
 
-      if (this.mode === 'first-person') {
-        this.fp.draggingLook = true;
-        this.fp.lastPointer = { x: e.clientX, y: e.clientY };
+      if (e.button === 1 && this.middleMouseMode === 'dolly') {
+        e.stopImmediatePropagation();
+        e.preventDefault();
+        this.middleDolly.active = true;
+        this.middleDolly.pointerId = e.pointerId;
+        this.middleDolly.lastY = e.clientY;
+        this.controls.enabled = false;
+        this.canvas.setPointerCapture?.(e.pointerId);
         return;
       }
 
@@ -319,6 +352,27 @@ export class CameraController {
     }, true);
 
     this.tracker.addListener(window, 'pointermove', (e) => {
+      if (this.mode === 'first-person' && this.fp.draggingLook && this.fp.lastPointer) {
+        if (this.fp.pointerId !== null && e.pointerId !== this.fp.pointerId) return;
+        const dx = e.clientX - this.fp.lastPointer.x;
+        const dy = e.clientY - this.fp.lastPointer.y;
+        this.fp.lastPointer = { x: e.clientX, y: e.clientY };
+        this.fp.yaw -= dx * 0.0042;
+        this.fp.pitch = Math.max(-0.55, Math.min(0.48, this.fp.pitch - dy * 0.0032));
+        this.syncFirstPersonCamera();
+        this.scheduler.invalidate('fp-look');
+        return;
+      }
+
+      if (this.middleDolly.active && e.pointerId === this.middleDolly.pointerId) {
+        const dy = e.clientY - this.middleDolly.lastY;
+        this.middleDolly.lastY = e.clientY;
+        if (Math.abs(dy) > 0.25) {
+          this.zoomAtClientPoint(Math.exp(dy * 0.0065), null, null);
+        }
+        return;
+      }
+
       // Multi-touch 2-finger pinch + rotate + tilt
       if (e.pointerType === 'touch' && this.touchGesture.pointers.has(e.pointerId)) {
         this.touchGesture.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -363,17 +417,6 @@ export class CameraController {
         this.shiftTilt.lastX = e.clientX;
         this.shiftTilt.lastY = e.clientY;
         this.applyOrbitTiltDelta(-dx * 0.0035, -dy * 0.0052);
-        return;
-      }
-
-      if (this.mode === 'first-person' && this.fp.draggingLook && this.fp.lastPointer) {
-        const dx = e.clientX - this.fp.lastPointer.x;
-        const dy = e.clientY - this.fp.lastPointer.y;
-        this.fp.lastPointer = { x: e.clientX, y: e.clientY };
-        this.fp.yaw -= dx * 0.0042;
-        this.fp.pitch = Math.max(-0.55, Math.min(0.48, this.fp.pitch - dy * 0.0032));
-        this.syncFirstPersonCamera();
-        this.scheduler.invalidate('fp-look');
       }
     });
 
@@ -387,14 +430,23 @@ export class CameraController {
           if (this.mode !== 'first-person') this.controls.enabled = true;
         }
       }
+      if (this.middleDolly.active && e.pointerId === this.middleDolly.pointerId) {
+        this.middleDolly.active = false;
+        this.middleDolly.pointerId = null;
+        this.canvas.releasePointerCapture?.(e.pointerId);
+        if (this.mode !== 'first-person') this.controls.enabled = true;
+      }
       if (this.shiftTilt.active && e.pointerId === this.shiftTilt.pointerId) {
         this.shiftTilt.active = false;
         this.shiftTilt.pointerId = null;
         this.canvas.releasePointerCapture?.(e.pointerId);
         if (this.mode !== 'first-person') this.controls.enabled = true;
       }
-      this.fp.draggingLook = false;
-      this.fp.lastPointer = null;
+      if (this.fp.pointerId === null || e.pointerId === this.fp.pointerId) {
+        this.fp.draggingLook = false;
+        this.fp.pointerId = null;
+        this.fp.lastPointer = null;
+      }
     };
 
     this.tracker.addListener(window, 'pointerup', releasePointer);
@@ -534,6 +586,14 @@ export class CameraController {
         const tgt = new THREE.Vector3(this.fp.pos.x, this.floorElevation, this.fp.pos.z);
         const pos = new THREE.Vector3(this.fp.pos.x, this.floorElevation + 34, this.fp.pos.z + 36);
         this.animateTo(pos, tgt, animate ? 460 : 0);
+      } else if (mode === 'exploded') {
+        const { width, depth } = this.data.venue.hall;
+        const dist = Math.max(152, Math.max(width, depth) * 1.12);
+        const shift = this.getOcclusionShift(dist);
+        const midElev = 5.5;
+        const tgt = new THREE.Vector3(width / 2 + shift.dx, midElev, depth / 2 + shift.dz);
+        const pos = new THREE.Vector3(tgt.x + dist * 0.34, midElev + dist * 0.56, tgt.z + dist * 0.78);
+        this.animateTo(pos, tgt, animate ? 520 : 0);
       } else if (mode === 'overview' || mode === 'isometric') {
         this.fitAll(animate, this.floorElevation);
       } else if (mode === 'top-down') {
@@ -652,43 +712,67 @@ export class CameraController {
     return this.controls.getAzimuthalAngle();
   }
 
+  getPolarAngle() {
+    if (this.mode === 'first-person') return Math.PI / 2 - this.fp.pitch;
+    return this.controls.getPolarAngle();
+  }
+
   /**
-   * Shared 2D <-> 3D Viewport State Contract (Phase 1)
+   * Unified 2D <-> 3D Viewport State Contract ({cx, cy, span, azimuth, tilt, floorId} + legacy aliases)
    */
   getViewportState() {
     if (this.mode === 'first-person') {
+      const cx = +this.fp.pos.x.toFixed(2);
+      const cy = +this.fp.pos.z.toFixed(2);
       return {
-        centerX: this.fp.pos.x,
-        centerY: this.fp.pos.z,
+        cx,
+        cy,
+        span: 28,
+        centerX: cx,
+        centerY: cy,
         spanW: 28,
         azimuth: this.fp.yaw,
+        tilt: this.fp.pitch,
         floorId: this.activeFloor,
       };
     }
     const dist = this.camera.position.distanceTo(this.controls.target);
     const fovRad = (this.camera.fov * Math.PI) / 180;
     const visibleH = 2 * dist * Math.tan(fovRad * 0.5);
-    const spanW = Math.max(16, visibleH * (this.camera.aspect || 1.4) * 0.85);
+    const span = +Math.max(16, visibleH * (this.camera.aspect || 1.4) * 0.85).toFixed(2);
+    const cx = +this.controls.target.x.toFixed(2);
+    const cy = +this.controls.target.z.toFixed(2);
     return {
-      centerX: this.controls.target.x,
-      centerY: this.controls.target.z,
-      spanW,
+      cx,
+      cy,
+      span,
+      centerX: cx,
+      centerY: cy,
+      spanW: span,
       azimuth: this.getAzimuth(),
+      tilt: this.controls.getPolarAngle(),
       floorId: this.activeFloor,
     };
   }
 
   applyViewportState(vp, animate = false) {
     if (!vp) return;
+    const cx = Number.isFinite(vp.cx) ? vp.cx : vp.centerX;
+    const cy = Number.isFinite(vp.cy) ? vp.cy : vp.centerY;
+    const span = Number.isFinite(vp.span) ? vp.span : (vp.spanW || 80);
+    if (!Number.isFinite(cx) || !Number.isFinite(cy)) return;
+
     const fovRad = (this.camera.fov * Math.PI) / 180;
-    const visibleH = (vp.spanW || 80) / Math.max(0.5, (this.camera.aspect || 1.4) * 0.85);
+    const visibleH = span / Math.max(0.5, (this.camera.aspect || 1.4) * 0.85);
     const dist = Math.min(
       this.controls.maxDistance,
       Math.max(this.controls.minDistance + 2, visibleH / (2 * Math.tan(fovRad * 0.5)))
     );
     const az = Number.isFinite(vp.azimuth) ? vp.azimuth : this.getAzimuth();
-    const polar = this.mode === 'top-down' ? 0.03 : 0.78;
-    const target = new THREE.Vector3(vp.centerX, this.floorElevation, vp.centerY);
+    const polar = Number.isFinite(vp.tilt) && this.mode !== 'top-down'
+      ? Math.max(this.controls.minPolarAngle, Math.min(this.controls.maxPolarAngle, vp.tilt))
+      : (this.mode === 'top-down' ? 0.03 : 0.78);
+    const target = new THREE.Vector3(cx, this.floorElevation, cy);
     const pos = new THREE.Vector3(
       target.x + Math.sin(az) * Math.sin(polar) * dist,
       this.floorElevation + Math.cos(polar) * dist,

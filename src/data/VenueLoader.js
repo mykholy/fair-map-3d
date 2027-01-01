@@ -21,7 +21,7 @@ export class VenueLoader {
   static async load(options = {}) {
     const warnings = [];
     const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : new URLSearchParams();
-    const syntheticCount = Number(options.syntheticBooths || params.get('entities') || params.get('booths') || 0);
+    const syntheticCount = Number(options.syntheticBooths || options.syntheticCount || params.get('entities') || params.get('booths') || 0);
     const requestedVenueId = String(options.venueId || options.venue || params.get('venue') || 'riyadh').trim().toLowerCase();
 
     if (options.venueData) {
@@ -48,32 +48,56 @@ export class VenueLoader {
       }
     }
 
+    // Check globally published server dataset first when running against the backend (Phase 5 real persistence)
+    if (!options.basePath && !options.apiUrl && options.preferPublished !== false && typeof fetch === 'function') {
+      try {
+        const pubRes = await fetch(`./api/venues/${encodeURIComponent(requestedVenueId)}/published`, {
+          headers: { Accept: 'application/json' },
+          cache: 'no-store',
+        });
+        if (pubRes.ok) {
+          const pubJson = await pubRes.json();
+          if (pubJson?.published && pubJson?.dataset) {
+            let payload = pubJson.dataset;
+            if (syntheticCount >= 100) {
+              payload = VenueLoader.generateDeterministicScaleVenue(syntheticCount, payload);
+            }
+            const normalized = normalizeVenueDataset(payload);
+            if (syntheticCount === 0) VenueLoader.saveOfflineSnapshot(normalized, `published:${requestedVenueId}`);
+            return { data: normalized, warnings, fromCache: false, fromPublishedServer: true, revision: normalized.revision };
+          }
+        }
+      } catch {
+        // Static-only hosting or offline: continue cleanly to preset/static loader
+      }
+    }
+
+    const withScaleIfRequested = (datasetObj) => {
+      if (syntheticCount >= 100) {
+        return normalizeVenueDataset(VenueLoader.generateDeterministicScaleVenue(syntheticCount, datasetObj));
+      }
+      return normalizeVenueDataset(datasetObj);
+    };
+
     // Multi-Venue Catalog Lookup (Mall, Hospital, Office, or default Exhibition)
     const preset = VENUE_CATALOG.find(v => v.id === requestedVenueId || v.slug === requestedVenueId);
     if (preset?.jsonUrl && !options.basePath) {
       try {
         const res = await fetch(preset.jsonUrl, { headers: { Accept: 'application/json' } });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        let rawPayload = await res.json();
-        if (syntheticCount >= 100) {
-          rawPayload = VenueLoader.generateDeterministicScaleVenue(syntheticCount, rawPayload);
-        }
-        const normalized = normalizeVenueDataset(rawPayload);
+        const rawPayload = await res.json();
+        const normalized = withScaleIfRequested(rawPayload);
         if (syntheticCount === 0) VenueLoader.saveOfflineSnapshot(normalized, preset.jsonUrl);
         return { data: normalized, warnings, fromCache: false };
       } catch (err) {
         const cachedPreset = VenueLoader.loadOfflineSnapshot(preset.jsonUrl);
         if (cachedPreset) {
           warnings.push({ code: 'OFFLINE_CACHE_RESTORED', message: 'Offline cached venue restored.' });
-          return { data: cachedPreset, warnings, fromCache: true };
+          return { data: withScaleIfRequested(cachedPreset), warnings, fromCache: true };
         }
         if (BUNDLED_VENUES[preset.id]) {
-          let rawPayload = JSON.parse(JSON.stringify(BUNDLED_VENUES[preset.id]));
-          if (syntheticCount >= 100) {
-            rawPayload = VenueLoader.generateDeterministicScaleVenue(syntheticCount, rawPayload);
-          }
-          const normalized = normalizeVenueDataset(rawPayload);
-          return { data: normalized, warnings, fromCache: true };
+          const rawPayload = JSON.parse(JSON.stringify(BUNDLED_VENUES[preset.id]));
+          return { data: withScaleIfRequested(rawPayload), warnings, fromCache: true };
         }
         throw err;
       }
@@ -97,26 +121,31 @@ export class VenueLoader {
         warnings.push({ code: 'PUBLISHERS_UNAVAILABLE', message: 'Entity metadata failed to load; map remains navigable.' });
       }
 
-      let rawPayload = {
-        venue: { ...venueRes.value, id: 'riyadh', slug: 'riyadh', venueType: 'exhibition' },
+      const fetchedVenue = venueRes.value || {};
+      const rawPayload = {
+        venue: {
+          id: 'riyadh',
+          slug: 'riyadh',
+          venueType: 'exhibition',
+          ...fetchedVenue,
+          id: fetchedVenue.id || fetchedVenue.slug || 'riyadh',
+          slug: fetchedVenue.slug || fetchedVenue.id || 'riyadh',
+          venueType: fetchedVenue.venueType || 'exhibition',
+        },
         booths: boothsRes.status === 'fulfilled' ? boothsRes.value : [],
         facilities: facRes.status === 'fulfilled' ? facRes.value : [],
         navgraph: navRes.value,
         books: booksRes.status === 'fulfilled' ? booksRes.value : null,
       };
 
-      if (syntheticCount >= 100) {
-        rawPayload = VenueLoader.generateDeterministicScaleVenue(syntheticCount, rawPayload);
-      }
-
-      const normalized = normalizeVenueDataset(rawPayload);
+      const normalized = withScaleIfRequested(rawPayload);
       if (syntheticCount === 0) VenueLoader.saveOfflineSnapshot(normalized, basePath);
       return { data: normalized, warnings, fromCache: false };
     } catch (err) {
       const cached = VenueLoader.loadOfflineSnapshot(basePath);
       if (cached) {
         warnings.push({ code: 'OFFLINE_CACHE_RESTORED', message: 'Offline cached venue restored.' });
-        return { data: cached, warnings, fromCache: true };
+        return { data: withScaleIfRequested(cached), warnings, fromCache: true };
       }
       throw err;
     }

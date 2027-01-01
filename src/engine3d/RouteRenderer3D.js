@@ -86,11 +86,13 @@ export class RouteRenderer3D {
       depthWrite: false,
     }));
     this.turnConeGeo = this.tracker.trackGeometry(new THREE.ConeGeometry(0.42, 0.85, 3));
+    this.explodedOffset = 0;
   }
 
   getElev(floorId) {
-    if (this.floorElevMap.has(floorId)) return this.floorElevMap.get(floorId) + 0.22;
-    return floorId === 'F2' ? 5.72 : 0.22;
+    const extra = (this.explodedOffset && floorId && floorId !== 'F1') ? this.explodedOffset : 0;
+    if (this.floorElevMap.has(floorId)) return this.floorElevMap.get(floorId) + 0.22 + extra;
+    return (floorId === 'F2' ? 5.72 : 0.22) + extra;
   }
 
   buildRibbonGeometry(pts3D, width) {
@@ -188,7 +190,7 @@ export class RouteRenderer3D {
       const y = this.getElev(tm.floorId || 'F1') + 0.06;
       const chevron = new THREE.Mesh(this.turnConeGeo, this.turnMat);
       chevron.rotation.x = Math.PI / 2;
-      chevron.rotation.z = -(tm.headingRad || 0) + Math.PI / 2;
+      chevron.rotation.z = (tm.headingRad || 0) - Math.PI / 2;
       chevron.scale.set(1, 1, 0.25);
       chevron.position.set(tm.x, y, tm.y);
       chevron.userData = { sharedGeometry: true, sharedMaterial: true };

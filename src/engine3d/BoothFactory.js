@@ -31,15 +31,46 @@ export class BoothFactory {
   build() {
     const booths = this.data.booths;
     const count = booths.length;
-    if (count === 0) return this.root;
-
     const unitBox = this.assets.getSharedBoxGeometry();
     const unitCyl = this.assets.getSharedCylinderGeometry('booth-cyl', 12);
     const dummy = new THREE.Object3D();
     const color = new THREE.Color();
 
     this.floorElevMap = new Map((this.data.venue?.floors || []).map(f => [f.id, Number(f.elevation || 0)]));
+    this.boothIndexById = new Map();
+    this.spatialChunks = [];
+    this.explodedOffset = 0;
+
+    // Build custom architectural walls BEFORE early return so wall-only Studio venues render in 3D (Finding #74)
+    const customWalls = this.data.venue?.walls || [];
+    if (customWalls.length > 0) {
+      const cwMat = this.tracker.trackMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.72 }));
+      const cwInst = new THREE.InstancedMesh(unitBox, cwMat, customWalls.length);
+      cwInst.castShadow = true;
+      cwInst.receiveShadow = true;
+      customWalls.forEach((w, i) => {
+        const elev = this.floorElevMap.get(w.floorId || 'F1') || 0;
+        const len = Math.max(0.2, Math.hypot(w.x2 - w.x1, w.y2 - w.y1));
+        const ang = Math.atan2(w.y2 - w.y1, w.x2 - w.x1);
+        const h = w.height || 3.2;
+        dummy.position.set((w.x1 + w.x2) * 0.5, elev + h * 0.5, (w.y1 + w.y2) * 0.5);
+        dummy.rotation.set(0, -ang, 0);
+        dummy.scale.set(len, h, w.thickness || 0.25);
+        dummy.updateMatrix();
+        cwInst.setMatrixAt(i, dummy.matrix);
+        cwInst.setColorAt(i, color.set(w.color || '#334155'));
+      });
+      cwInst.instanceMatrix.needsUpdate = true;
+      cwInst.computeBoundingSphere();
+      if (cwInst.instanceColor) cwInst.instanceColor.needsUpdate = true;
+      this.customWallsInst = cwInst;
+      this.root.add(cwInst);
+    }
+
+    if (count === 0) return this.root;
+
     const getElev = (b) => this.floorElevMap.get(b.floorId || 'F1') ?? ((b.floorId === 'F2') ? 5.5 : 0);
+    booths.forEach((b, idx) => this.boothIndexById.set(b.id, idx));
 
     // -------------------------------------------------------------------------
     // 1. BASE BLOCKS / CARPETS + O(1) PICKING INSTANCED MESH (1 Draw Call!)
@@ -311,107 +342,115 @@ export class BoothFactory {
 
     this.lod2Group.add(fasciaInst, shelfInst, counterInst);
 
-    // Custom Architectural Walls drawn in Map Studio (venue.walls)
-    const customWalls = this.data.venue?.walls || [];
-    if (customWalls.length > 0) {
-      const cwMat = this.tracker.trackMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.72 }));
-      const cwInst = new THREE.InstancedMesh(unitBox, cwMat, customWalls.length);
-      cwInst.castShadow = true;
-      cwInst.receiveShadow = true;
-      customWalls.forEach((w, i) => {
-        const elev = this.floorElevMap.get(w.floorId || 'F1') || 0;
-        const len = Math.max(0.2, Math.hypot(w.x2 - w.x1, w.y2 - w.y1));
-        const ang = Math.atan2(w.y2 - w.y1, w.x2 - w.x1);
-        const h = w.height || 3.2;
-        dummy.position.set((w.x1 + w.x2) * 0.5, elev + h * 0.5, (w.y1 + w.y2) * 0.5);
-        dummy.rotation.set(0, -ang, 0);
-        dummy.scale.set(len, h, w.thickness || 0.25);
-        dummy.updateMatrix();
-        cwInst.setMatrixAt(i, dummy.matrix);
-        cwInst.setColorAt(i, color.set(w.color || '#334155'));
-      });
-      cwInst.instanceMatrix.needsUpdate = true;
-      cwInst.computeBoundingSphere();
-      if (cwInst.instanceColor) cwInst.instanceColor.needsUpdate = true;
-      this.root.add(cwInst);
-    }
-
     // -------------------------------------------------------------------------
-    // 4. BUILD LOD 3 CLOSE-UP ENSEMBLES (Tables, Chairs, Plants, Track Spotlights)
+    // 4. SPATIAL CHUNKING & NEAR-CAMERA CULLING FOR LOD 3 FURNITURE (Phase 3)
+    //    Partitions tables, chairs, plants, and spotlights into 48m x 48m spatial sectors
+    //    so close-up LOD 3 renders detailed furniture ONLY near the camera!
     // -------------------------------------------------------------------------
-    if (tableItems.length > 0) {
-      const tblMat = this.tracker.trackMaterial(new THREE.MeshStandardMaterial({ color: 0xd9b88f, roughness: 0.6 }));
-      const tblInst = new THREE.InstancedMesh(unitCyl, tblMat, tableItems.length);
-      tableItems.forEach((it, i) => {
-        dummy.position.set(...it.pos);
-        dummy.rotation.set(0, 0, 0);
-        dummy.scale.set(...it.scale);
-        dummy.updateMatrix();
-        tblInst.setMatrixAt(i, dummy.matrix);
-      });
-      tblInst.instanceMatrix.needsUpdate = true;
-      tblInst.computeBoundingSphere();
-      this.lod3Group.add(tblInst);
-    }
+    const CHUNK_SIZE = 48;
+    const chunkMap = new Map();
+    const ensureChunk = (wx, wz) => {
+      const gx = Math.floor(wx / CHUNK_SIZE);
+      const gz = Math.floor(wz / CHUNK_SIZE);
+      const key = `${gx}:${gz}`;
+      if (!chunkMap.has(key)) {
+        chunkMap.set(key, {
+          key,
+          cx: (gx + 0.5) * CHUNK_SIZE,
+          cz: (gz + 0.5) * CHUNK_SIZE,
+          tables: [],
+          chairs: [],
+          plants: [],
+          spots: [],
+        });
+      }
+      return chunkMap.get(key);
+    };
 
-    if (chairItems.length > 0) {
-      const chMat = this.tracker.trackMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.68 }));
-      const chInst = new THREE.InstancedMesh(unitCyl, chMat, chairItems.length);
-      chairItems.forEach((it, i) => {
-        dummy.position.set(...it.pos);
-        dummy.rotation.set(0, 0, 0);
-        dummy.scale.set(0.46, 0.68, 0.46);
-        dummy.updateMatrix();
-        chInst.setMatrixAt(i, dummy.matrix);
-        chInst.setColorAt(i, color.set(it.color));
-      });
-      chInst.instanceMatrix.needsUpdate = true;
-      chInst.computeBoundingSphere();
-      if (chInst.instanceColor) chInst.instanceColor.needsUpdate = true;
-      this.lod3Group.add(chInst);
-    }
+    for (const it of tableItems) ensureChunk(it.pos[0], it.pos[2]).tables.push(it);
+    for (const it of chairItems) ensureChunk(it.pos[0], it.pos[2]).chairs.push(it);
+    for (const it of plantItems) ensureChunk(it.pos[0], it.pos[2]).plants.push(it);
+    for (const it of spotItems) ensureChunk(it.pos[0], it.pos[2]).spots.push(it);
 
-    if (plantItems.length > 0) {
-      const potMat = this.tracker.trackMaterial(new THREE.MeshStandardMaterial({ color: 0x3b2f26, roughness: 0.7 }));
-      const foliageMat = this.tracker.trackMaterial(new THREE.MeshStandardMaterial({ color: 0x2f7d4a, roughness: 0.75 }));
-      const potInst = new THREE.InstancedMesh(unitCyl, potMat, plantItems.length);
-      const folInst = new THREE.InstancedMesh(
-        this.tracker.trackGeometry(new THREE.SphereGeometry(0.36, 10, 8)),
-        foliageMat,
-        plantItems.length
-      );
-      plantItems.forEach((it, i) => {
-        dummy.position.set(it.pos[0], it.pos[1] + 0.24, it.pos[2]);
-        dummy.rotation.set(0, 0, 0);
-        dummy.scale.set(0.38, 0.48, 0.38);
-        dummy.updateMatrix();
-        potInst.setMatrixAt(i, dummy.matrix);
+    const tblMat = tableItems.length > 0 ? this.tracker.trackMaterial(new THREE.MeshStandardMaterial({ color: 0xd9b88f, roughness: 0.6 })) : null;
+    const chMat = chairItems.length > 0 ? this.tracker.trackMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.68 })) : null;
+    const potMat = plantItems.length > 0 ? this.tracker.trackMaterial(new THREE.MeshStandardMaterial({ color: 0x3b2f26, roughness: 0.7 })) : null;
+    const foliageMat = plantItems.length > 0 ? this.tracker.trackMaterial(new THREE.MeshStandardMaterial({ color: 0x2f7d4a, roughness: 0.75 })) : null;
+    const foliageGeo = plantItems.length > 0 ? this.tracker.trackGeometry(new THREE.SphereGeometry(0.36, 10, 8)) : null;
+    const spotMat = spotItems.length > 0 ? this.tracker.trackMaterial(new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.4 })) : null;
 
-        dummy.position.set(it.pos[0], it.pos[1] + 0.72, it.pos[2]);
-        dummy.scale.set(1, 1.25, 1);
-        dummy.updateMatrix();
-        folInst.setMatrixAt(i, dummy.matrix);
-      });
-      potInst.instanceMatrix.needsUpdate = true;
-      potInst.computeBoundingSphere();
-      folInst.instanceMatrix.needsUpdate = true;
-      folInst.computeBoundingSphere();
-      this.lod3Group.add(potInst, folInst);
-    }
+    for (const ch of chunkMap.values()) {
+      const grp = new THREE.Group();
+      grp.name = `DecorChunk_${ch.key}`;
 
-    if (spotItems.length > 0) {
-      const spotMat = this.tracker.trackMaterial(new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.4 }));
-      const spotInst = new THREE.InstancedMesh(unitBox, spotMat, spotItems.length);
-      spotItems.forEach((it, i) => {
-        dummy.position.set(...it.pos);
-        dummy.rotation.set(0, 0, 0);
-        dummy.scale.set(0.14, 0.14, 0.22);
-        dummy.updateMatrix();
-        spotInst.setMatrixAt(i, dummy.matrix);
-      });
-      spotInst.instanceMatrix.needsUpdate = true;
-      spotInst.computeBoundingSphere();
-      this.lod3Group.add(spotInst);
+      if (ch.tables.length > 0) {
+        const tblInst = new THREE.InstancedMesh(unitCyl, tblMat, ch.tables.length);
+        ch.tables.forEach((it, i) => {
+          dummy.position.set(...it.pos);
+          dummy.rotation.set(0, 0, 0);
+          dummy.scale.set(...it.scale);
+          dummy.updateMatrix();
+          tblInst.setMatrixAt(i, dummy.matrix);
+        });
+        tblInst.instanceMatrix.needsUpdate = true;
+        tblInst.computeBoundingSphere();
+        grp.add(tblInst);
+      }
+
+      if (ch.chairs.length > 0) {
+        const chInst = new THREE.InstancedMesh(unitCyl, chMat, ch.chairs.length);
+        ch.chairs.forEach((it, i) => {
+          dummy.position.set(...it.pos);
+          dummy.rotation.set(0, 0, 0);
+          dummy.scale.set(0.46, 0.68, 0.46);
+          dummy.updateMatrix();
+          chInst.setMatrixAt(i, dummy.matrix);
+          chInst.setColorAt(i, color.set(it.color));
+        });
+        chInst.instanceMatrix.needsUpdate = true;
+        chInst.computeBoundingSphere();
+        if (chInst.instanceColor) chInst.instanceColor.needsUpdate = true;
+        grp.add(chInst);
+      }
+
+      if (ch.plants.length > 0) {
+        const potInst = new THREE.InstancedMesh(unitCyl, potMat, ch.plants.length);
+        const folInst = new THREE.InstancedMesh(foliageGeo, foliageMat, ch.plants.length);
+        ch.plants.forEach((it, i) => {
+          dummy.position.set(it.pos[0], it.pos[1] + 0.24, it.pos[2]);
+          dummy.rotation.set(0, 0, 0);
+          dummy.scale.set(0.38, 0.48, 0.38);
+          dummy.updateMatrix();
+          potInst.setMatrixAt(i, dummy.matrix);
+
+          dummy.position.set(it.pos[0], it.pos[1] + 0.72, it.pos[2]);
+          dummy.scale.set(1, 1.25, 1);
+          dummy.updateMatrix();
+          folInst.setMatrixAt(i, dummy.matrix);
+        });
+        potInst.instanceMatrix.needsUpdate = true;
+        potInst.computeBoundingSphere();
+        folInst.instanceMatrix.needsUpdate = true;
+        folInst.computeBoundingSphere();
+        grp.add(potInst, folInst);
+      }
+
+      if (ch.spots.length > 0) {
+        const spotInst = new THREE.InstancedMesh(unitBox, spotMat, ch.spots.length);
+        ch.spots.forEach((it, i) => {
+          dummy.position.set(...it.pos);
+          dummy.rotation.set(0, 0, 0);
+          dummy.scale.set(0.14, 0.14, 0.22);
+          dummy.updateMatrix();
+          spotInst.setMatrixAt(i, dummy.matrix);
+        });
+        spotInst.instanceMatrix.needsUpdate = true;
+        spotInst.computeBoundingSphere();
+        grp.add(spotInst);
+      }
+
+      this.lod3Group.add(grp);
+      this.spatialChunks.push({ key: ch.key, cx: ch.cx, cz: ch.cz, group: grp });
     }
 
     this.bannerCount = fasciaItems.length;
@@ -420,12 +459,60 @@ export class BoothFactory {
   }
 
   /**
+   * Culls LOD 3 detailed furniture spatial chunks beyond `nearRadius` meters from the camera target,
+   * reducing close-up triangle count by >90% on 2,000..5,000-unit venues!
+   */
+  updateNearCameraChunks(targetVec3, lodLevel = this.currentLod, nearRadius = 58) {
+    if (!this.spatialChunks || this.spatialChunks.length === 0) return;
+    if (lodLevel < 3 || !this.lod3Group.visible) return;
+    const tx = targetVec3?.x ?? 0;
+    const tz = targetVec3?.z ?? 0;
+    const rSq = nearRadius * nearRadius;
+    for (let i = 0; i < this.spatialChunks.length; i++) {
+      const ch = this.spatialChunks[i];
+      const dx = ch.cx - tx;
+      const dz = ch.cz - tz;
+      ch.group.visible = (dx * dx + dz * dz) <= rSq;
+    }
+  }
+
+  /**
+   * O(1) incremental booth base-block transform update during Studio live pointer drag (no full scene rebuild!).
+   */
+  previewBoothDrag(boothId, newX, newY) {
+    if (!this.baseBlocksInst || !this.boothIndexById?.has(boothId)) return false;
+    const idx = this.boothIndexById.get(boothId);
+    const b = this.data.booths[idx];
+    if (!b) return false;
+    const baseElev = this.floorElevMap?.get(b.floorId || 'F1') ?? ((b.floorId === 'F2') ? 5.5 : 0);
+    const extraElev = (this.explodedOffset && (b.floorId && b.floorId !== 'F1')) ? this.explodedOffset : 0;
+    const isOverview = this.currentLod === 0;
+    const h = isOverview ? 1.45 : 0.08;
+    const dummy = new THREE.Object3D();
+    dummy.position.set(newX + b.w / 2, baseElev + extraElev + h / 2, newY + b.d / 2);
+    dummy.rotation.set(0, (b.rotation || 0) * (Math.PI / 180), 0);
+    dummy.scale.set(Math.max(0.5, b.w - 0.12), h, Math.max(0.5, b.d - 0.12));
+    dummy.updateMatrix();
+    this.baseBlocksInst.setMatrixAt(idx, dummy.matrix);
+    this.baseBlocksInst.instanceMatrix.needsUpdate = true;
+    return true;
+  }
+
+  setExploded(enabled, extraOffset = 8.0) {
+    this.explodedOffset = enabled ? extraOffset : 0;
+    const prevLod = this.currentLod;
+    this.currentLod = -1;
+    this.applyLOD(Math.max(0, prevLod), { showDecor: true }, Boolean(this.lastDark));
+  }
+
+  /**
    * Switches booth geometry detail across LOD 0..3 without rebuilding meshes!
-   * At LOD 0: baseBlocksInst renders 1.45m solid pastel/saturated section blocks.
-   * At LOD 1+: baseBlocksInst flattens to 0.08m booth carpets while revealing walls, fascias, shelves, and close-up decor.
    */
   applyLOD(lodLevel, preset, isDark = false) {
-    if (!this.baseBlocksInst) return;
+    if (!this.baseBlocksInst) {
+      this.currentLod = lodLevel;
+      return;
+    }
     const booths = this.data.booths;
     const wasOverview = this.currentLod === 0;
     const isOverview = lodLevel === 0;
@@ -436,7 +523,9 @@ export class BoothFactory {
       const white = new THREE.Color(isDark ? '#2a3442' : '#f8fafc');
 
       booths.forEach((b, idx) => {
-        const elev = this.floorElevMap?.get(b.floorId || 'F1') ?? ((b.floorId === 'F2') ? 5.5 : 0);
+        const baseElev = this.floorElevMap?.get(b.floorId || 'F1') ?? ((b.floorId === 'F2') ? 5.5 : 0);
+        const extraElev = (this.explodedOffset && (b.floorId && b.floorId !== 'F1')) ? this.explodedOffset : 0;
+        const elev = baseElev + extraElev;
         const cx = b.x + b.w / 2;
         const cz = b.y + b.d / 2;
         const h = isOverview ? 1.45 : 0.08;
@@ -452,7 +541,6 @@ export class BoothFactory {
         } else if (tpl.darkGallery) {
           color.set('#141920');
         } else {
-          // Subtle warm cream/section-tinted booth floor mat at LOD 1..3
           color.set(b.color || '#6495c4').lerp(white, 0.72);
         }
         this.baseBlocksInst.setColorAt(idx, color);

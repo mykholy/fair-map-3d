@@ -31,12 +31,18 @@ export class Map3DEngine {
       this.onHover = null;
       this.onMapPointPick = null;
       this.onTourUpdate = null;
+      this.onViewportChange = null;
     } else {
       this.onSelect = callbacks.onSelect;
       this.onHover = callbacks.onHover;
       this.onMapPointPick = callbacks.onMapPointPick;
       this.onTourUpdate = callbacks.onTourUpdate;
+      this.onViewportChange = callbacks.onViewportChange || null;
     }
+
+    this.explodedView = false;
+    this.importedModels = [];
+    this.importedGroup = null;
 
     this.tracker = new ResourceTracker();
     this.scene = new THREE.Scene();
@@ -138,11 +144,16 @@ export class Map3DEngine {
     });
     this.labels = new SmartLabelManager({ labelLayerEl: this.labelLayer, state: this.state, data: this.data });
 
+    this.importedGroup = new THREE.Group();
+    this.importedGroup.name = 'ImportedGLBAssets';
+    this._syncImportedGLBGroup();
+
     this.worldGroup = new THREE.Group();
     this.worldGroup.add(
       this.arch.build(isDark, preset.floorTexScale),
       this.booths.build(),
       this.facilities.build(),
+      this.importedGroup,
       this.highlighter.root,
       this.routeRenderer.root
     );
@@ -158,11 +169,55 @@ export class Map3DEngine {
     this.arch.setActiveFloor(activeFloor);
     this.cameraCtrl.setActiveFloor(activeFloor, elev);
     this.groundPlane.constant = -elev;
+    if (this.explodedView) {
+      this.arch.setExploded(true, 8.0);
+      this.booths.setExploded(true, 8.0);
+      if (this.routeRenderer) this.routeRenderer.explodedOffset = 8.0;
+    }
+    this.applyLayerVisibility(this.state.layers);
     this.renderUserLocation();
     this.renderHighlight();
     this.renderRoute();
     this.renderFilter();
     this.scheduler.invalidateShadows();
+  }
+
+  _syncImportedGLBGroup() {
+    if (!this.importedGroup) return;
+    this.importedGroup.clear();
+    const activeFloor = this.state.activeFloor || 'F1';
+    for (const spec of this.importedModels) {
+      if (!spec?.scene) continue;
+      const onUpper = (spec.floorId || 'F1') !== 'F1';
+      const baseElev = this.getFloorElevation(spec.floorId || 'F1');
+      const extra = (this.explodedView && onUpper) ? 8.0 : 0;
+      spec.scene.position.set(spec.x || 0, baseElev + extra, spec.y || 0);
+      spec.scene.rotation.y = ((spec.rotationDeg || 0) * Math.PI) / 180;
+      const s = Number(spec.scale) > 0 ? Number(spec.scale) : 1;
+      spec.scene.scale.set(s, s, s);
+      spec.scene.visible = this.explodedView || (spec.floorId || 'F1') === activeFloor;
+      this.importedGroup.add(spec.scene);
+    }
+  }
+
+  attachImportedGLB({ id, scene, x = null, y = null, floorId = null, scale = 1, rotationDeg = 0 }) {
+    if (!scene) return null;
+    const { hall } = this.data.venue;
+    const spec = {
+      id: id || `glb-${Date.now()}`,
+      scene,
+      x: Number.isFinite(x) ? x : hall.width * 0.5,
+      y: Number.isFinite(y) ? y : hall.depth * 0.5,
+      floorId: floorId || this.state.activeFloor || 'F1',
+      scale: Number(scale) > 0 ? Number(scale) : 1,
+      rotationDeg: Number(rotationDeg) || 0,
+    };
+    this.importedModels = this.importedModels.filter(m => m.id !== spec.id);
+    this.importedModels.push(spec);
+    this._syncImportedGLBGroup();
+    this.scheduler.invalidateShadows();
+    this.scheduler.invalidate('glb-attach');
+    return spec;
   }
 
   getFloorElevation(floorId = 'F1') {
@@ -175,11 +230,17 @@ export class Map3DEngine {
    * Rebuilds 3D scene cleanly in-place (used by Map Studio live edits & FairMapEngine.loadVenue).
    */
   rebuildScene(newData) {
+    const venueChanged = newData?.venue?.id && this.data?.venue?.id && newData.venue.id !== this.data.venue.id;
+    if (venueChanged) {
+      this.importedModels = [];
+      this.explodedView = false;
+    }
     this.data = newData;
     this.cameraCtrl.data = newData;
     this.cameraCtrl.setActiveFloor(this.state.activeFloor || 'F1', this.getFloorElevation(this.state.activeFloor || 'F1'));
 
     if (this.worldGroup) {
+      if (this.importedGroup) this.worldGroup.remove(this.importedGroup);
       this.scene.remove(this.worldGroup);
       this.tracker.disposeObjectTree(this.worldGroup);
       this.worldGroup = null;
@@ -187,6 +248,38 @@ export class Map3DEngine {
     this.tracker.disposeSceneResources();
     this.buildSceneGraph();
     this.scheduler.invalidateShadows();
+  }
+
+  setExplodedView(enabled, animateCamera = true) {
+    this.explodedView = Boolean(enabled);
+    this.arch?.setExploded?.(this.explodedView, 8.0);
+    this.booths?.setExploded?.(this.explodedView, 8.0);
+    if (this.routeRenderer) {
+      this.routeRenderer.explodedOffset = this.explodedView ? 8.0 : 0;
+      this.renderRoute();
+    }
+    this._syncImportedGLBGroup();
+    if (animateCamera) {
+      this.cameraCtrl.setMode(this.explodedView ? 'exploded' : 'isometric', true);
+    }
+    this.labels?.invalidate();
+    this.scheduler.invalidateShadows();
+    this.scheduler.invalidate('exploded-view');
+  }
+
+  previewEntityDrag(target, newPos) {
+    if (!target || !newPos) return;
+    if (target.kind === 'booth') {
+      this.booths?.previewBoothDrag?.(target.id, newPos.x, newPos.y);
+    }
+    if (this.state.selected?.id === target.id) {
+      this.highlighter.setSelected({
+        ...target,
+        item: { ...target.item, x: newPos.x, y: newPos.y },
+      });
+    }
+    this.labels?.invalidate();
+    this.scheduler.invalidate('studio-drag-preview');
   }
 
   handleQualityTierChange(preset) {
@@ -216,6 +309,7 @@ export class Map3DEngine {
       const isDark = this.state.resolvedTheme === 'dark';
       this.arch.applyLOD(res.level, preset);
       this.booths.applyLOD(res.level, preset, isDark);
+      this.booths.updateNearCameraChunks?.(this.cameraCtrl.controls.target, res.level, 58);
       this.facilities.applyLOD(res.level, preset);
       this.canvas.dataset.lod = String(res.level);
       this.labels.invalidate();
@@ -226,6 +320,10 @@ export class Map3DEngine {
   onFrame({ now, dt, dirty, reducedMotion }) {
     const camMoved = this.cameraCtrl.update(now, dt);
     const lodRes = this.applyLODState(false);
+
+    if (dirty || camMoved || lodRes.changed) {
+      this.booths?.updateNearCameraChunks?.(this.cameraCtrl.controls.target, lodRes.level, 58);
+    }
 
     let animDirty = false;
     if (!reducedMotion) {
@@ -245,6 +343,9 @@ export class Map3DEngine {
       this.updateCompass();
       this.labels.update(this.camera, this.cameraCtrl.controls.target, lodRes.level, this.quality.getPreset());
       this.quality.evaluateAutoQuality(this.scheduler.getMetrics(), now);
+      if (camMoved || dirty) {
+        this.onViewportChange?.(this.getViewportState());
+      }
     }
 
     return {
@@ -275,7 +376,8 @@ export class Map3DEngine {
     const elev = this.getFloorElevation(floorId);
     this.groundPlane.constant = -elev;
     this.cameraCtrl.setActiveFloor(floorId, elev);
-    if (this.cameraCtrl.mode !== 'first-person') {
+    this._syncImportedGLBGroup();
+    if (this.cameraCtrl.mode !== 'first-person' && !this.explodedView) {
       this.cameraCtrl.fitAll(true, elev);
     }
     this.labels?.invalidate();
@@ -325,7 +427,11 @@ export class Map3DEngine {
     if (!layers) return;
     if (this.booths?.root) this.booths.root.visible = layers.booths !== false;
     if (this.facilities?.root) this.facilities.root.visible = layers.facilities !== false;
-    if (this.arch?.zonesGroup) this.arch.zonesGroup.visible = layers.zones !== false;
+    if (this.arch?.setZonesVisible) {
+      this.arch.setZonesVisible(layers.zones !== false);
+    } else if (this.arch?.zonesGroup) {
+      this.arch.zonesGroup.visible = layers.zones !== false;
+    }
     if (this.labelLayer) this.labelLayer.style.display = layers.labels === false ? 'none' : '';
     if (this.routeRenderer?.root) this.routeRenderer.root.visible = layers.routes !== false;
     this.scheduler.invalidate('layers');
@@ -372,7 +478,7 @@ export class Map3DEngine {
     this.scheduler.invalidate('user-loc');
   }
 
-  // O(1) Instanced Booth + Facility Raycast Picking (Floor-Aware across F1 & F2)
+  // O(1) Instanced Booth + Facility Raycast Picking (Floor-Aware across F1 & F2, including Exploded View)
   pickAtClientPos(clientX, clientY) {
     const rect = this.canvas.getBoundingClientRect();
     this.pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
@@ -386,19 +492,21 @@ export class Map3DEngine {
     }
     if (this.facilities?.pickables && this.facilities?.root?.visible !== false) targets.push(...this.facilities.pickables);
     if (this.highlighter?.activeFilterPickables?.length) targets.push(...this.highlighter.activeFilterPickables);
-    if (this.arch?.f2Group?.visible) targets.push(...this.arch.f2Group.children);
+    if (this.arch?.f2Group?.visible && this.arch?.f2ZonesGroup?.visible) {
+      targets.push(...this.arch.f2ZonesGroup.children);
+    }
 
     const hits = this.raycaster.intersectObjects(targets, false);
     for (const hit of hits) {
       if (hit.object === this.booths?.baseBlocksInst && hit.instanceId !== undefined) {
         const b = this.data.booths[hit.instanceId];
-        if (b && (b.floorId || 'F1') === activeFloor) {
+        if (b && (this.explodedView || (b.floorId || 'F1') === activeFloor)) {
           return { kind: 'booth', id: b.id, item: b };
         }
         continue;
       }
       const target = hit.object.userData?.target;
-      if (target && (target.item?.floorId || 'F1') === activeFloor) {
+      if (target && (this.explodedView || (target.item?.floorId || 'F1') === activeFloor)) {
         return target;
       }
     }

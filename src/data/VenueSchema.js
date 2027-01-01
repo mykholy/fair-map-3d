@@ -76,6 +76,19 @@ export function sanitizeUrl(value) {
   return '';
 }
 
+const SAFE_RASTER_DATA_URL_RE = /^data:image\/(?:png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i;
+const MAX_RASTER_DATA_URL_CHARS = 8 * 1024 * 1024;
+
+export function sanitizeImageUrl(value) {
+  if (!value || typeof value !== 'string') return '';
+  const trimmed = value.trim();
+  if (!trimmed) return '';
+  if (trimmed.length <= MAX_RASTER_DATA_URL_CHARS && SAFE_RASTER_DATA_URL_RE.test(trimmed)) {
+    return trimmed;
+  }
+  return sanitizeUrl(trimmed);
+}
+
 export function sanitizeId(value, fallback = '') {
   const str = String(value ?? '').trim();
   if (!str) return fallback;
@@ -103,17 +116,29 @@ export function inferBoothTemplate(b, venueType = 'exhibition') {
   return 'standard';
 }
 
-function buildDefaultEntrances(x, y, w, d, openSides, explicitEntry, navNodeId) {
+export function buildDefaultEntrances(x, y, w, d, openSides, explicitEntry, navNodeId) {
   const sides = Array.isArray(openSides) && openSides.length ? openSides : ['south'];
-  const list = sides.map((side, i) => {
+  return sides.map((side, i) => {
     let ex = +(x + w / 2).toFixed(2);
     let ey = +(y + d + 1.2).toFixed(2);
     if (side === 'north') { ex = +(x + w / 2).toFixed(2); ey = +(y - 1.2).toFixed(2); }
     else if (side === 'east') { ex = +(x + w + 1.2).toFixed(2); ey = +(y + d / 2).toFixed(2); }
     else if (side === 'west') { ex = +(x - 1.2).toFixed(2); ey = +(y + d / 2).toFixed(2); }
-    if (i === 0 && Array.isArray(explicitEntry) && explicitEntry.length === 2) {
-      ex = Number(explicitEntry[0]);
-      ey = Number(explicitEntry[1]);
+    if (i === 0 && Array.isArray(explicitEntry) && explicitEntry.length === 2 &&
+        Number.isFinite(Number(explicitEntry[0])) && Number.isFinite(Number(explicitEntry[1]))) {
+      const candX = Number(explicitEntry[0]);
+      const candY = Number(explicitEntry[1]);
+      const nearBox = candX >= x - 4.5 && candX <= x + w + 4.5 && candY >= y - 4.5 && candY <= y + d + 4.5;
+      const matchesSide = (
+        (side === 'north' && candY <= y + 0.6) ||
+        (side === 'south' && candY >= y + d - 0.6) ||
+        (side === 'west' && candX <= x + 0.6) ||
+        (side === 'east' && candX >= x + w - 0.6)
+      );
+      if (nearBox && matchesSide) {
+        ex = candX;
+        ey = candY;
+      }
     }
     return {
       id: `ent-${side}-${i + 1}`,
@@ -122,34 +147,67 @@ function buildDefaultEntrances(x, y, w, d, openSides, explicitEntry, navNodeId) 
       side,
       accessible: true,
       primary: i === 0,
-      navNodeId: i === 0 ? (navNodeId || null) : null,
+      navNodeId: i === 0 ? (navNodeId ? sanitizeId(navNodeId) : null) : null,
+      generated: true,
     };
   });
-  return list;
+}
+
+function isGeneratedEntranceRecord(e) {
+  if (!e || typeof e !== 'object') return true;
+  if (e.authored === true) return false;
+  if (e.generated === true) return true;
+  if (e.label || e.labelAr || e.labelEn) return false;
+  if (e.accessible === false) return false;
+  return /^ent-(north|south|east|west)-\d+$/i.test(String(e.id || ''));
 }
 
 function normalizeEntrances(rawEntrances, x, y, w, d, openSides, explicitEntry, navNodeId) {
   if (Array.isArray(rawEntrances) && rawEntrances.length > 0) {
-    return rawEntrances.map((e, i) => ({
-      id: sanitizeId(e.id, `ent-${i + 1}`),
-      x: Number.isFinite(Number(e.x)) ? Number(e.x) : +(x + w / 2).toFixed(2),
-      y: Number.isFinite(Number(e.y)) ? Number(e.y) : +(y + d + 1.2).toFixed(2),
-      side: ['north', 'south', 'east', 'west'].includes(e.side) ? e.side : 'south',
-      accessible: e.accessible !== false,
-      primary: i === 0 ? e.primary !== false : Boolean(e.primary),
-      navNodeId: e.navNodeId ? sanitizeId(e.navNodeId) : null,
-    }));
+    const hasAuthored = rawEntrances.some(e => !isGeneratedEntranceRecord(e));
+    if (hasAuthored) {
+      return rawEntrances.map((e, i) => {
+        const out = {
+          id: sanitizeId(e.id, `ent-${i + 1}`),
+          x: Number.isFinite(Number(e.x)) ? Number(e.x) : +(x + w / 2).toFixed(2),
+          y: Number.isFinite(Number(e.y)) ? Number(e.y) : +(y + d + 1.2).toFixed(2),
+          side: ['north', 'south', 'east', 'west'].includes(e.side) ? e.side : 'south',
+          accessible: e.accessible !== false,
+          primary: i === 0 ? e.primary !== false : Boolean(e.primary),
+          navNodeId: e.navNodeId ? sanitizeId(e.navNodeId) : null,
+          authored: !isGeneratedEntranceRecord(e),
+        };
+        if (e.label) out.label = String(e.label);
+        if (e.labelAr) out.labelAr = String(e.labelAr);
+        if (e.labelEn) out.labelEn = String(e.labelEn);
+        return out;
+      });
+    }
+    // All previous entrances were auto-generated: verify if geometry/openSides/entry changed, and regenerate cleanly!
   }
   return buildDefaultEntrances(x, y, w, d, openSides, explicitEntry, navNodeId);
 }
 
+const VALID_AVAILABILITY_VALUES = [
+  'open',
+  'available',
+  'occupied',
+  'busy',
+  'restricted',
+  'closed',
+  'temporarily_closed',
+  'reserved',
+];
+
 /**
  * Normalizes v1/v2 split payloads or unified v3 Nazzem payloads into an authoritative
- * v3 runtime dataset while preserving 100% of v2 properties (`booths`, `facilities`, `venue.zones`, `venue.gates`).
+ * v3.1 runtime dataset while preserving 100% of v2 properties (`booths`, `facilities`, `venue.zones`, `venue.gates`).
  */
 export function normalizeVenueDataset(rawInput) {
   const raw = stripDangerousKeys(rawInput || {});
   const venueMeta = raw.venue || raw;
+  const venueId = sanitizeId(venueMeta.id || venueMeta.slug, 'riyadh');
+  const venueSlug = sanitizeId(venueMeta.slug || venueMeta.id, venueId);
   const venueType = SUPPORTED_VENUE_TYPES.includes(venueMeta.venueType) ? venueMeta.venueType : 'exhibition';
   const hall = {
     width: Math.max(20, Number(venueMeta.hall?.width || 150)),
@@ -160,6 +218,9 @@ export function normalizeVenueDataset(rawInput) {
     originY: Number(venueMeta.hall?.originY || 0),
   };
   const scaleMetersPerUnit = Number(raw.coordinateScale ?? venueMeta.coordinateScale ?? 1.0);
+  const scaleCalibrated = (raw.scaleCalibrated === false || venueMeta.scaleCalibrated === false)
+    ? false
+    : (Number.isFinite(scaleMetersPerUnit) && scaleMetersPerUnit > 0);
 
   const buildings = Array.isArray(venueMeta.buildings) && venueMeta.buildings.length
     ? venueMeta.buildings.map((bld, idx) => ({
@@ -170,22 +231,29 @@ export function normalizeVenueDataset(rawInput) {
     : [{ id: 'B1', nameAr: 'المبنى الرئيسي', nameEn: 'Main Building' }];
 
   const floors = Array.isArray(venueMeta.floors) && venueMeta.floors.length
-    ? venueMeta.floors.map((fl, idx) => ({
-        ...fl,
-        id: sanitizeId(fl.id, `F${idx + 1}`),
-        buildingId: sanitizeId(fl.buildingId, buildings[0].id),
-        level: Number(fl.level ?? idx),
-        elevation: Number(fl.elevation ?? idx * 5.5),
-        nameAr: String(fl.nameAr || `الطابق ${idx + 1}`),
-        nameEn: String(fl.nameEn || `Floor ${idx + 1}`),
-        backgroundPlan: fl.backgroundPlan ? {
-          url: sanitizeUrl(fl.backgroundPlan.url),
-          opacity: Number(fl.backgroundPlan.opacity ?? 0.45),
-          width: Number(fl.backgroundPlan.width || hall.width),
-          depth: Number(fl.backgroundPlan.depth || hall.depth),
-          calibrated: fl.backgroundPlan.calibrated !== false,
-        } : null,
-      }))
+    ? venueMeta.floors.map((fl, idx) => {
+        const bg = fl.backgroundPlan;
+        const bgHeight = bg ? Number(bg.height ?? bg.depth ?? hall.depth) : 0;
+        return {
+          ...fl,
+          id: sanitizeId(fl.id, `F${idx + 1}`),
+          buildingId: sanitizeId(fl.buildingId, buildings[0].id),
+          level: Number(fl.level ?? idx),
+          elevation: Number(fl.elevation ?? idx * 5.5),
+          nameAr: String(fl.nameAr || `الطابق ${idx + 1}`),
+          nameEn: String(fl.nameEn || `Floor ${idx + 1}`),
+          backgroundPlan: bg ? {
+            url: sanitizeImageUrl(bg.url),
+            x: Number.isFinite(Number(bg.x)) ? Number(bg.x) : 0,
+            y: Number.isFinite(Number(bg.y)) ? Number(bg.y) : 0,
+            opacity: Number(bg.opacity ?? 0.45),
+            width: Math.max(1, Number(bg.width || hall.width)),
+            height: Math.max(1, bgHeight || hall.depth),
+            depth: Math.max(1, Number(bg.depth ?? bg.height ?? hall.depth)),
+            calibrated: bg.calibrated !== false,
+          } : null,
+        };
+      })
     : [
         { id: 'F1', buildingId: buildings[0].id, level: 0, nameAr: 'الطابق الأرضي · القاعة الرئيسية', nameEn: 'Ground Floor · Main Hall', elevation: 0, backgroundPlan: null },
         { id: 'F2', buildingId: buildings[0].id, level: 1, nameAr: 'الميزانين · قاعات المؤتمرات', nameEn: 'Mezzanine · Conference Suites', elevation: 5.5, backgroundPlan: null },
@@ -193,7 +261,11 @@ export function normalizeVenueDataset(rawInput) {
 
   const validFloorIds = new Set(floors.map(f => f.id));
   const defaultFloorId = floors[0].id;
-  const ensureFloor = (fid) => (fid && validFloorIds.has(fid) ? fid : defaultFloorId);
+  const ensureFloor = (fid) => {
+    if (!fid) return defaultFloorId;
+    const clean = sanitizeId(fid);
+    return (clean && validFloorIds.has(clean)) ? clean : defaultFloorId;
+  };
 
   const sections = (venueMeta.sections || []).map((s, idx) => ({
     ...s,
@@ -230,16 +302,18 @@ export function normalizeVenueDataset(rawInput) {
     const nameEn = String(b.nameEn || b.publisherEn || b.tenantEn || nameAr);
     const categoryAr = String(b.categoryAr || (venueType === 'mall' ? 'متجر' : (venueType === 'hospital' ? 'عيادة تخصصية' : 'دور النشر')));
     const categoryEn = String(b.categoryEn || (venueType === 'mall' ? 'Retail Store' : (venueType === 'hospital' ? 'Specialty Clinic' : 'Publishers')));
+    const sectionId = sanitizeId(b.section, sections[0]?.id || 'A');
 
     return {
       ...b,
       id,
+      qrId: sanitizeId(b.qrId, `qr-${venueId}-${id}`),
       code,
       index: idx,
       entityType: b.entityType || defaultUnitKind,
       floorId,
       buildingId: sanitizeId(b.buildingId, buildings[0].id),
-      section: sanitizeId(b.section, sections[0]?.id || 'A'),
+      section: sectionId,
       rotation: Number(b.rotation || 0),
       x,
       y,
@@ -254,6 +328,7 @@ export function normalizeVenueDataset(rawInput) {
       openSides,
       entry,
       entrances,
+      navNodeId: primaryEnt.navNodeId || (b.navNodeId ? sanitizeId(b.navNodeId) : null),
       sizeLabelAr: b.sizeLabelAr || `${w}×${d} م`,
       sizeLabelEn: b.sizeLabelEn || `${w}×${d} m`,
       exhibitorId: sanitizeId(b.exhibitorId, `ex-${id}`),
@@ -268,10 +343,10 @@ export function normalizeVenueDataset(rawInput) {
       countryEn: String(b.countryEn || ''),
       descriptionAr: String(b.descriptionAr || ''),
       descriptionEn: String(b.descriptionEn || ''),
-      logo: sanitizeUrl(b.logo),
+      logo: sanitizeImageUrl(b.logo),
       images: Array.isArray(b.images)
         ? b.images.map(img => ({
-            url: sanitizeUrl(typeof img === 'string' ? img : img?.url),
+            url: sanitizeImageUrl(typeof img === 'string' ? img : img?.url),
             captionAr: String(img?.captionAr || ''),
             captionEn: String(img?.captionEn || ''),
           })).filter(img => img.url)
@@ -296,15 +371,18 @@ export function normalizeVenueDataset(rawInput) {
         nameEn: String(b.tenant?.nameEn || nameEn),
         countryAr: String(b.tenant?.countryAr || b.countryAr || ''),
         countryEn: String(b.tenant?.countryEn || b.countryEn || ''),
+        brand: String(b.tenant?.brand || ''),
+        manager: String(b.tenant?.manager || ''),
+        licenseCode: String(b.tenant?.licenseCode || ''),
       },
-      availability: ['open', 'available', 'occupied', 'closed', 'temporarily_closed', 'reserved'].includes(b.availability)
+      availability: VALID_AVAILABILITY_VALUES.includes(b.availability)
         ? b.availability
         : 'open',
       customMetadata: b.customMetadata && typeof b.customMetadata === 'object' ? b.customMetadata : {},
       relatedIds: Array.isArray(b.relatedIds) ? b.relatedIds.map(r => sanitizeId(r)).filter(Boolean) : [],
       products: Array.isArray(b.products) ? b.products : [],
       services: Array.isArray(b.services) ? b.services : [],
-      color: sanitizeColor(b.color || secMap.get(b.section)?.color, '#6495c4'),
+      color: sanitizeColor(b.color || secMap.get(sectionId)?.color, '#6495c4'),
     };
   });
 
@@ -329,6 +407,7 @@ export function normalizeVenueDataset(rawInput) {
     return {
       ...z,
       id,
+      qrId: sanitizeId(z.qrId, `qr-${venueId}-${id}`),
       code: String(z.code || id.toUpperCase()),
       entityType: z.entityType || 'room',
       floorId: ensureFloor(z.floorId),
@@ -347,7 +426,7 @@ export function normalizeVenueDataset(rawInput) {
       descriptionEn: String(z.descriptionEn || z.noteEn || ''),
       hoursAr: String(z.hoursAr || venueMeta.defaultHoursAr || '10:00 ص – 10:00 م'),
       hoursEn: String(z.hoursEn || venueMeta.defaultHoursEn || '10:00 AM – 10:00 PM'),
-      availability: z.availability || 'open',
+      availability: VALID_AVAILABILITY_VALUES.includes(z.availability) ? z.availability : 'open',
     };
   });
 
@@ -357,6 +436,7 @@ export function normalizeVenueDataset(rawInput) {
     return {
       ...g,
       id,
+      qrId: sanitizeId(g.qrId, `qr-${venueId}-${id}`),
       code: String(g.code || `G${g.number || idx + 1}`),
       number: String(g.number || idx + 1),
       entityType: gateKind === 'emergency' ? 'exit' : 'entrance',
@@ -374,6 +454,7 @@ export function normalizeVenueDataset(rawInput) {
     return {
       ...f,
       id,
+      qrId: sanitizeId(f.qrId, `qr-${venueId}-${id}`),
       code: String(f.code || id.toUpperCase()),
       entityType: f.type === 'gate' ? 'entrance' : 'facility',
       floorId: ensureFloor(f.floorId),
@@ -386,7 +467,7 @@ export function normalizeVenueDataset(rawInput) {
       descriptionEn: String(f.descriptionEn || f.noteEn || ''),
       hoursAr: String(f.hoursAr || venueMeta.defaultHoursAr || 'طوال ساعات العمل'),
       hoursEn: String(f.hoursEn || venueMeta.defaultHoursEn || 'All Operating Hours'),
-      availability: f.availability || 'open',
+      availability: VALID_AVAILABILITY_VALUES.includes(f.availability) ? f.availability : 'open',
     };
   });
 
@@ -396,6 +477,7 @@ export function normalizeVenueDataset(rawInput) {
     if (!facIds.has(g.id)) {
       facilities.push({
         id: g.id,
+        qrId: g.qrId,
         code: g.code,
         type: 'gate',
         entityType: g.entityType,
@@ -471,7 +553,8 @@ export function normalizeVenueDataset(rawInput) {
   }));
 
   const normalizedEdges = (navgraph.edges || []).map((e, idx) => {
-    const tr = ['elevator', 'stairs', 'escalator', 'ramp'].includes(e.transitionType) ? e.transitionType : null;
+    const rawTr = e.transitionType || (['elevator', 'stairs', 'escalator', 'ramp'].includes(e.type) ? e.type : null);
+    const tr = ['elevator', 'stairs', 'escalator', 'ramp'].includes(rawTr) ? rawTr : null;
     const defaultAcc = tr === 'stairs' || tr === 'escalator' ? false : (e.accessible !== false);
     return {
       ...e,
@@ -508,19 +591,28 @@ export function normalizeVenueDataset(rawInput) {
 
   // Unified entity directory across all selectable POIs
   const entities = [
-    ...booths.map(b => ({ kind: 'booth', entityType: b.entityType, id: b.id, code: b.code, floorId: b.floorId, item: b })),
-    ...facilities.map(f => ({ kind: 'facility', entityType: f.entityType, id: f.id, code: f.code, floorId: f.floorId, item: f })),
-    ...zones.map(z => ({ kind: 'zone', entityType: z.entityType, id: z.id, code: z.code, floorId: z.floorId, item: z })),
+    ...booths.map(b => ({ kind: 'booth', entityType: b.entityType, id: b.id, qrId: b.qrId, code: b.code, floorId: b.floorId, item: b })),
+    ...facilities.map(f => ({ kind: 'facility', entityType: f.entityType, id: f.id, qrId: f.qrId, code: f.code, floorId: f.floorId, item: f })),
+    ...zones.map(z => ({ kind: 'zone', entityType: z.entityType, id: z.id, qrId: z.qrId, code: z.code, floorId: z.floorId, item: z })),
   ];
+
+  const resolvedRevision = Math.max(
+    1,
+    Number.isFinite(Number(raw.revision)) ? Number(raw.revision) : 1,
+    Number.isFinite(Number(venueMeta.revision)) ? Number(venueMeta.revision) : 1
+  );
 
   return {
     schemaVersion: VENUE_SCHEMA_VERSION,
     coordinateScale: scaleMetersPerUnit,
+    revision: resolvedRevision,
     venue: {
       ...venueMeta,
-      id: sanitizeId(venueMeta.id || venueMeta.slug, 'riyadh'),
-      slug: sanitizeId(venueMeta.slug || venueMeta.id, 'riyadh'),
+      id: venueId,
+      slug: venueSlug,
       venueType,
+      revision: resolvedRevision,
+      scaleCalibrated,
       nameAr: String(venueMeta.nameAr || 'معرض الرياض الدولي للكتاب'),
       nameEn: String(venueMeta.nameEn || 'Riyadh International Book Fair'),
       subtitleAr: String(venueMeta.subtitleAr || 'الخريطة المكانية الذكية · نظّم'),
@@ -555,7 +647,10 @@ export function normalizeVenueDataset(rawInput) {
         destinationColor: sanitizeColor(venueMeta.branding?.destinationColor, '#ff5a1f'),
         entranceColor: sanitizeColor(venueMeta.branding?.entranceColor, '#0b7a43'),
         accessibleColor: sanitizeColor(venueMeta.branding?.accessibleColor, '#0d9488'),
-        logoUrl: sanitizeUrl(venueMeta.branding?.logoUrl),
+        logoUrl: sanitizeImageUrl(venueMeta.branding?.logoUrl),
+        brandBadgeAr: String(venueMeta.branding?.brandBadgeAr || 'نظّم Spatial'),
+        brandBadgeEn: String(venueMeta.branding?.brandBadgeEn || 'Nazzem Spatial'),
+        hidePoweredBy: Boolean(venueMeta.branding?.hidePoweredBy),
       },
     },
     booths,
@@ -581,8 +676,26 @@ function isSimpleValidPolygon(poly) {
   return Math.abs(area2) > 0.2;
 }
 
+function segmentCrossesBox(x1, y1, x2, y2, minX, minY, maxX, maxY) {
+  let t0 = 0;
+  let t1 = 1;
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const checks = [[-dx, x1 - minX], [dx, maxX - x1], [-dy, y1 - minY], [dy, maxY - y1]];
+  for (const [p, q] of checks) {
+    if (Math.abs(p) < 1e-8) {
+      if (q < 0) return false;
+    } else {
+      const r = q / p;
+      if (p < 0) { if (r > t1) return false; if (r > t0) t0 = r; }
+      else { if (r < t0) return false; if (r < t1) t1 = r; }
+    }
+  }
+  return t0 <= t1;
+}
+
 /**
- * Comprehensive 9-Rule Spatial & Topological Validator (Phase 9 & CI QA)
+ * Comprehensive Spatial & Topological Validator (Phase 5, Phase 9 & CI QA)
  */
 export function validateVenueDataset(dataset) {
   const overlaps = [];
@@ -593,10 +706,15 @@ export function validateVenueDataset(dataset) {
   const disconnectedNodes = [];
   const unreachableDestinations = [];
   const invalidFloorConnections = [];
+  const edgesCrossingObstacles = [];
   const warnings = [];
 
-  const missingScaleCalibration = !Number.isFinite(dataset.coordinateScale) || dataset.coordinateScale <= 0;
-  if (missingScaleCalibration) warnings.push('Missing or invalid coordinateScale calibration.');
+  const missingScaleCalibration = (
+    !Number.isFinite(dataset.coordinateScale) ||
+    dataset.coordinateScale <= 0 ||
+    dataset.venue?.scaleCalibrated === false
+  );
+  if (missingScaleCalibration) warnings.push('Missing or uncalibrated coordinateScale.');
 
   const { width, depth } = dataset.venue.hall;
   const floorSet = new Set((dataset.venue.floors || []).map(f => f.id));
@@ -638,10 +756,24 @@ export function validateVenueDataset(dataset) {
     }
   }
 
-  // 3. Directed & cross-floor navigation graph topology check
+  // 3. Directed & cross-floor navigation graph topology + wall-crossing check
   const nodeMap = new Map(dataset.navgraph.nodes.map(n => [n.id, n]));
   const adj = new Map();
   for (const n of dataset.navgraph.nodes) adj.set(n.id, []);
+
+  const wallsByFloor = new Map();
+  for (const w of (dataset.venue?.walls || [])) {
+    const f = w.floorId || 'F1';
+    if (!wallsByFloor.has(f)) wallsByFloor.set(f, []);
+    const pad = (w.thickness || 0.25) * 0.5;
+    wallsByFloor.get(f).push({
+      id: w.id,
+      minX: Math.min(w.x1, w.x2) - pad,
+      minY: Math.min(w.y1, w.y2) - pad,
+      maxX: Math.max(w.x1, w.x2) + pad,
+      maxY: Math.max(w.y1, w.y2) + pad,
+    });
+  }
 
   for (const e of dataset.navgraph.edges) {
     const na = nodeMap.get(e.from);
@@ -656,6 +788,14 @@ export function validateVenueDataset(dataset) {
     if (na.floorId !== nb.floorId && !e.transitionType) {
       invalidFloorConnections.push({ edgeId: e.id, reason: 'cross_floor_missing_transition_type' });
     }
+    if (na.floorId === nb.floorId) {
+      for (const wBox of (wallsByFloor.get(na.floorId) || [])) {
+        if (segmentCrossesBox(na.x, na.y, nb.x, nb.y, wBox.minX, wBox.minY, wBox.maxX, wBox.maxY)) {
+          edgesCrossingObstacles.push({ edgeId: e.id, obstacleId: wBox.id, obstacleKind: 'wall' });
+          break;
+        }
+      }
+    }
     if (e.closed) continue;
     if (e.oneWay) {
       if (e.direction === 'reverse') adj.get(e.to)?.push(e.from);
@@ -669,7 +809,7 @@ export function validateVenueDataset(dataset) {
   const visited = new Set();
   if (dataset.navgraph.nodes.length > 0) {
     const defaultOrigin = dataset.facilities.find(f => f.id === dataset.venue.defaultOriginId) || dataset.facilities[0];
-    let startNodeId = defaultOrigin?.navNodeId && nodeMap.has(defaultOrigin.navNodeId)
+    const startNodeId = defaultOrigin?.navNodeId && nodeMap.has(defaultOrigin.navNodeId)
       ? defaultOrigin.navNodeId
       : dataset.navgraph.nodes[0].id;
 
@@ -688,7 +828,6 @@ export function validateVenueDataset(dataset) {
       if (!visited.has(n.id)) disconnectedNodes.push(n.id);
     }
 
-    // Check reachable booths from default entrance
     const findClosest = (x, y, floorId) => {
       let best = null, bestD = Infinity;
       for (const n of dataset.navgraph.nodes) {
@@ -730,6 +869,7 @@ export function validateVenueDataset(dataset) {
     disconnectedNodes,
     unreachableDestinations,
     invalidFloorConnections,
+    edgesCrossingObstacles,
     missingScaleCalibration,
     warnings,
   };
