@@ -1,17 +1,45 @@
 {
-  "timestamp": "2027-01-01T00:56:57.456Z",
+  "version": "3.1.0",
+  "timestamp": "2027-01-01T13:58:32.063Z",
   "environment": {
     "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
     "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
-    "vendor": "Google Inc. (Google)"
+    "vendor": "Google Inc. (Google)",
+    "isSoftwareRasterizer": true,
+    "rasterizerDisclosure": "Headless Linux VM CPU software rasterization (Google SwiftShader) — CPU raster times do NOT represent hardware GPU frame rates.",
+    "viewport": {
+      "width": 1280,
+      "height": 720,
+      "dpr": 1
+    }
+  },
+  "contextLossRecovery": {
+    "supported": true,
+    "lostHandled": false,
+    "restoredCleanly": true
+  },
+  "venueSwitchDisposal": {
+    "cycles": 6,
+    "baseline": {
+      "geometries": 22,
+      "textures": 18
+    },
+    "finalMem": {
+      "geometries": 15,
+      "textures": 15
+    },
+    "deltaGeometries": -7,
+    "deltaTextures": -3
   },
   "benchmarks": [
     {
       "scale": "Default Production (106 booths)",
-      "loadMs": 6927,
+      "loadMs": 11109,
       "idleRafCalls600ms": 0,
+      "inputToRenderMs": 10.1,
       "overview": {
         "booths": 106,
+        "facilities": 36,
         "navNodes": 176,
         "navEdges": 212,
         "drawCalls": 161,
@@ -19,31 +47,44 @@
         "textures": 15,
         "geometries": 15,
         "liveGLBuffers": 71,
-        "domNodes": 812
+        "domNodes": 931,
+        "usedJSHeapMB": 10.9
       },
       "closeupLod3": {
-        "drawCalls": 215,
-        "triangles": 52436
+        "drawCalls": 41,
+        "triangles": 34462,
+        "visibleChunks": null,
+        "totalChunks": null
       },
-      "rotPerf": {
-        "avgRenderMs": 4.63,
-        "p95RenderMs": 7.7
+      "orbit60Frames": {
+        "frames": 60,
+        "avgRenderMs": 25.34,
+        "p95RenderMs": 12,
+        "maxRenderMs": 1251.6,
+        "framesOver50ms": 1
+      },
+      "studioDragPerf": {
+        "steps": 10,
+        "avgDragStepMs": 0.1,
+        "maxDragStepMs": 0.2
       },
       "routePerf": {
-        "routeMs": 111.8,
-        "distance": 93,
+        "syncRouteMs": 2.2,
+        "workerRouteMs": 19.9,
+        "distance": 81,
+        "workerMatchesSync": true,
         "geometryValid": true
       },
       "churn10Cycles": {
         "before": {
           "geometries": 24,
           "textures": 18,
-          "glBuffers": 120
+          "glBuffers": 126
         },
         "after": {
           "geometries": 24,
           "textures": 18,
-          "glBuffers": 120
+          "glBuffers": 126
         },
         "deltaGeometries": 0,
         "deltaTextures": 0,
@@ -52,10 +93,12 @@
     },
     {
       "scale": "100 Entities",
-      "loadMs": 1973,
+      "loadMs": 2530,
       "idleRafCalls600ms": 0,
+      "inputToRenderMs": 1358.1,
       "overview": {
         "booths": 100,
+        "facilities": 7,
         "navNodes": 92,
         "navEdges": 106,
         "drawCalls": 59,
@@ -63,19 +106,32 @@
         "textures": 11,
         "geometries": 11,
         "liveGLBuffers": 55,
-        "domNodes": 584
+        "domNodes": 697,
+        "usedJSHeapMB": 12.12
       },
       "closeupLod3": {
-        "drawCalls": 112,
-        "triangles": 36830
+        "drawCalls": 26,
+        "triangles": 23552,
+        "visibleChunks": null,
+        "totalChunks": null
       },
-      "rotPerf": {
-        "avgRenderMs": 5.83,
-        "p95RenderMs": 9.5
+      "orbit60Frames": {
+        "frames": 60,
+        "avgRenderMs": 2.06,
+        "p95RenderMs": 9.6,
+        "maxRenderMs": 14.6,
+        "framesOver50ms": 0
+      },
+      "studioDragPerf": {
+        "steps": 10,
+        "avgDragStepMs": 1.28,
+        "maxDragStepMs": 11.4
       },
       "routePerf": {
-        "routeMs": 54.6,
+        "syncRouteMs": 6.6,
+        "workerRouteMs": 15.8,
         "distance": 17,
+        "workerMatchesSync": true,
         "geometryValid": true
       },
       "churn10Cycles": {
@@ -96,10 +152,12 @@
     },
     {
       "scale": "500 Entities",
-      "loadMs": 3617,
+      "loadMs": 3179,
       "idleRafCalls600ms": 0,
+      "inputToRenderMs": 3197.7,
       "overview": {
         "booths": 500,
+        "facilities": 7,
         "navNodes": 376,
         "navEdges": 445,
         "drawCalls": 59,
@@ -107,19 +165,32 @@
         "textures": 11,
         "geometries": 11,
         "liveGLBuffers": 55,
-        "domNodes": 1011
+        "domNodes": 1524,
+        "usedJSHeapMB": 14.64
       },
       "closeupLod3": {
-        "drawCalls": 112,
-        "triangles": 161966
+        "drawCalls": 24,
+        "triangles": 82264,
+        "visibleChunks": null,
+        "totalChunks": null
       },
-      "rotPerf": {
-        "avgRenderMs": 1.92,
-        "p95RenderMs": 2.7
+      "orbit60Frames": {
+        "frames": 60,
+        "avgRenderMs": 1.53,
+        "p95RenderMs": 6.6,
+        "maxRenderMs": 8.2,
+        "framesOver50ms": 0
+      },
+      "studioDragPerf": {
+        "steps": 10,
+        "avgDragStepMs": 0.1,
+        "maxDragStepMs": 0.3
       },
       "routePerf": {
-        "routeMs": 62.6,
+        "syncRouteMs": 4.9,
+        "workerRouteMs": 14.2,
         "distance": 54,
+        "workerMatchesSync": true,
         "geometryValid": true
       },
       "churn10Cycles": {
@@ -140,10 +211,12 @@
     },
     {
       "scale": "1,000 Entities",
-      "loadMs": 1921,
+      "loadMs": 4039,
       "idleRafCalls600ms": 0,
+      "inputToRenderMs": 2865.9,
       "overview": {
         "booths": 1000,
+        "facilities": 7,
         "navNodes": 706,
         "navEdges": 831,
         "drawCalls": 59,
@@ -151,19 +224,32 @@
         "textures": 11,
         "geometries": 11,
         "liveGLBuffers": 55,
-        "domNodes": 1565
+        "domNodes": 1912,
+        "usedJSHeapMB": 18.87
       },
       "closeupLod3": {
-        "drawCalls": 112,
-        "triangles": 318350
+        "drawCalls": 24,
+        "triangles": 155648,
+        "visibleChunks": null,
+        "totalChunks": null
       },
-      "rotPerf": {
-        "avgRenderMs": 3.1,
-        "p95RenderMs": 4.4
+      "orbit60Frames": {
+        "frames": 60,
+        "avgRenderMs": 2.98,
+        "p95RenderMs": 13.4,
+        "maxRenderMs": 21.8,
+        "framesOver50ms": 0
+      },
+      "studioDragPerf": {
+        "steps": 10,
+        "avgDragStepMs": 0.34,
+        "maxDragStepMs": 2.6
       },
       "routePerf": {
-        "routeMs": 123.2,
-        "distance": 110,
+        "syncRouteMs": 1.9,
+        "workerRouteMs": 4.9,
+        "distance": 108,
+        "workerMatchesSync": true,
         "geometryValid": true
       },
       "churn10Cycles": {
@@ -184,10 +270,12 @@
     },
     {
       "scale": "2,000 Entities",
-      "loadMs": 4671,
+      "loadMs": 2556,
       "idleRafCalls600ms": 0,
+      "inputToRenderMs": 6289.8,
       "overview": {
         "booths": 2000,
+        "facilities": 7,
         "navNodes": 1376,
         "navEdges": 1641,
         "drawCalls": 59,
@@ -195,19 +283,32 @@
         "textures": 11,
         "geometries": 11,
         "liveGLBuffers": 55,
-        "domNodes": 2697
+        "domNodes": 3110,
+        "usedJSHeapMB": 22.96
       },
       "closeupLod3": {
-        "drawCalls": 112,
-        "triangles": 630974
+        "drawCalls": 24,
+        "triangles": 302272,
+        "visibleChunks": null,
+        "totalChunks": null
       },
-      "rotPerf": {
-        "avgRenderMs": 4.85,
-        "p95RenderMs": 10
+      "orbit60Frames": {
+        "frames": 60,
+        "avgRenderMs": 3.35,
+        "p95RenderMs": 12.9,
+        "maxRenderMs": 22.6,
+        "framesOver50ms": 0
+      },
+      "studioDragPerf": {
+        "steps": 10,
+        "avgDragStepMs": 0.12,
+        "maxDragStepMs": 0.2
       },
       "routePerf": {
-        "routeMs": 256.3,
+        "syncRouteMs": 52.6,
+        "workerRouteMs": 26,
         "distance": 135,
+        "workerMatchesSync": true,
         "geometryValid": true
       },
       "churn10Cycles": {
@@ -228,10 +329,12 @@
     },
     {
       "scale": "5,000 Entities",
-      "loadMs": 6900,
+      "loadMs": 3600,
       "idleRafCalls600ms": 0,
+      "inputToRenderMs": 7452,
       "overview": {
         "booths": 5000,
+        "facilities": 7,
         "navNodes": 1342,
         "navEdges": 1971,
         "drawCalls": 59,
@@ -239,19 +342,32 @@
         "textures": 11,
         "geometries": 11,
         "liveGLBuffers": 55,
-        "domNodes": 5989
+        "domNodes": 6387,
+        "usedJSHeapMB": 45.65
       },
       "closeupLod3": {
-        "drawCalls": 112,
-        "triangles": 1568126
+        "drawCalls": 24,
+        "triangles": 741424,
+        "visibleChunks": null,
+        "totalChunks": null
       },
-      "rotPerf": {
-        "avgRenderMs": 9.92,
-        "p95RenderMs": 18.3
+      "orbit60Frames": {
+        "frames": 60,
+        "avgRenderMs": 3.58,
+        "p95RenderMs": 13,
+        "maxRenderMs": 16.9,
+        "framesOver50ms": 0
+      },
+      "studioDragPerf": {
+        "steps": 10,
+        "avgDragStepMs": 0.11,
+        "maxDragStepMs": 0.3
       },
       "routePerf": {
-        "routeMs": 675.2,
-        "distance": 191,
+        "syncRouteMs": 5.9,
+        "workerRouteMs": 8.9,
+        "distance": 182,
+        "workerMatchesSync": true,
         "geometryValid": true
       },
       "churn10Cycles": {

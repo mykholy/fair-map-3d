@@ -794,6 +794,12 @@ body[data-sidebar-collapsed="1"] .fp-bar {
   font-size: 11.8px;
   color: var(--ink-2);
 }
+.banner-ok {
+  background: rgba(11, 122, 67, 0.12);
+  border: 1px solid rgba(11, 122, 67, 0.34);
+  color: var(--go);
+  font-weight: 600;
+}
 
 .card {
   padding: 11px 12px;
@@ -1568,6 +1574,66 @@ body[data-kiosk="1"] .btn-primary, body[data-kiosk="1"] .btn-secondary { padding
 }
 
 .print-route-sheet { display: none; }
+
+/* Interactive Mini-Map Radar & Presentation Mode (v3.1) */
+.minimap-wrap {
+  position: fixed;
+  bottom: 14px;
+  inset-inline-end: 202px;
+  z-index: 14;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+.minimap-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.minimap-card {
+  width: 174px;
+  padding: 7px;
+  border-radius: 14px;
+}
+.minimap-card[hidden] { display: none; }
+.minimap-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 8px;
+  background: var(--canvas);
+  cursor: crosshair;
+}
+
+.exit-pres-btn {
+  position: fixed;
+  top: 14px;
+  inset-inline-start: 14px;
+  z-index: 30;
+  padding: 8px 14px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.exit-pres-btn[hidden] { display: none; }
+
+body[data-presentation="1"] .panel,
+body[data-presentation="1"] .reopen-panel-btn,
+body[data-presentation="1"] .mobile-brand,
+body[data-presentation="1"] .controls,
+body[data-presentation="1"] .layers-popover,
+body[data-presentation="1"] .legend-wrap,
+body[data-presentation="1"] .qr,
+body[data-presentation="1"] .minimap-wrap {
+  display: none !important;
+}
 
 /* ==========================================================================
    Responsive Mobile Layout (<=760px: 3-State Safe-Area Bottom Sheet & >=44px Touch Targets)

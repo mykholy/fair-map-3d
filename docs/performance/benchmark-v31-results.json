@@ -1,0 +1,390 @@
+{
+  "version": "3.1.0",
+  "timestamp": "2027-01-01T13:58:32.063Z",
+  "environment": {
+    "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+    "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+    "vendor": "Google Inc. (Google)",
+    "isSoftwareRasterizer": true,
+    "rasterizerDisclosure": "Headless Linux VM CPU software rasterization (Google SwiftShader) — CPU raster times do NOT represent hardware GPU frame rates.",
+    "viewport": {
+      "width": 1280,
+      "height": 720,
+      "dpr": 1
+    }
+  },
+  "contextLossRecovery": {
+    "supported": true,
+    "lostHandled": false,
+    "restoredCleanly": true
+  },
+  "venueSwitchDisposal": {
+    "cycles": 6,
+    "baseline": {
+      "geometries": 22,
+      "textures": 18
+    },
+    "finalMem": {
+      "geometries": 15,
+      "textures": 15
+    },
+    "deltaGeometries": -7,
+    "deltaTextures": -3
+  },
+  "benchmarks": [
+    {
+      "scale": "Default Production (106 booths)",
+      "loadMs": 11109,
+      "idleRafCalls600ms": 0,
+      "inputToRenderMs": 10.1,
+      "overview": {
+        "booths": 106,
+        "facilities": 36,
+        "navNodes": 176,
+        "navEdges": 212,
+        "drawCalls": 161,
+        "triangles": 5620,
+        "textures": 15,
+        "geometries": 15,
+        "liveGLBuffers": 71,
+        "domNodes": 931,
+        "usedJSHeapMB": 10.9
+      },
+      "closeupLod3": {
+        "drawCalls": 41,
+        "triangles": 34462,
+        "visibleChunks": null,
+        "totalChunks": null
+      },
+      "orbit60Frames": {
+        "frames": 60,
+        "avgRenderMs": 25.34,
+        "p95RenderMs": 12,
+        "maxRenderMs": 1251.6,
+        "framesOver50ms": 1
+      },
+      "studioDragPerf": {
+        "steps": 10,
+        "avgDragStepMs": 0.1,
+        "maxDragStepMs": 0.2
+      },
+      "routePerf": {
+        "syncRouteMs": 2.2,
+        "workerRouteMs": 19.9,
+        "distance": 81,
+        "workerMatchesSync": true,
+        "geometryValid": true
+      },
+      "churn10Cycles": {
+        "before": {
+          "geometries": 24,
+          "textures": 18,
+          "glBuffers": 126
+        },
+        "after": {
+          "geometries": 24,
+          "textures": 18,
+          "glBuffers": 126
+        },
+        "deltaGeometries": 0,
+        "deltaTextures": 0,
+        "deltaGLBuffers": 0
+      }
+    },
+    {
+      "scale": "100 Entities",
+      "loadMs": 2530,
+      "idleRafCalls600ms": 0,
+      "inputToRenderMs": 1358.1,
+      "overview": {
+        "booths": 100,
+        "facilities": 7,
+        "navNodes": 92,
+        "navEdges": 106,
+        "drawCalls": 59,
+        "triangles": 3790,
+        "textures": 11,
+        "geometries": 11,
+        "liveGLBuffers": 55,
+        "domNodes": 697,
+        "usedJSHeapMB": 12.12
+      },
+      "closeupLod3": {
+        "drawCalls": 26,
+        "triangles": 23552,
+        "visibleChunks": null,
+        "totalChunks": null
+      },
+      "orbit60Frames": {
+        "frames": 60,
+        "avgRenderMs": 2.06,
+        "p95RenderMs": 9.6,
+        "maxRenderMs": 14.6,
+        "framesOver50ms": 0
+      },
+      "studioDragPerf": {
+        "steps": 10,
+        "avgDragStepMs": 1.28,
+        "maxDragStepMs": 11.4
+      },
+      "routePerf": {
+        "syncRouteMs": 6.6,
+        "workerRouteMs": 15.8,
+        "distance": 17,
+        "workerMatchesSync": true,
+        "geometryValid": true
+      },
+      "churn10Cycles": {
+        "before": {
+          "geometries": 20,
+          "textures": 14,
+          "glBuffers": 103
+        },
+        "after": {
+          "geometries": 20,
+          "textures": 14,
+          "glBuffers": 103
+        },
+        "deltaGeometries": 0,
+        "deltaTextures": 0,
+        "deltaGLBuffers": 0
+      }
+    },
+    {
+      "scale": "500 Entities",
+      "loadMs": 3179,
+      "idleRafCalls600ms": 0,
+      "inputToRenderMs": 3197.7,
+      "overview": {
+        "booths": 500,
+        "facilities": 7,
+        "navNodes": 376,
+        "navEdges": 445,
+        "drawCalls": 59,
+        "triangles": 9022,
+        "textures": 11,
+        "geometries": 11,
+        "liveGLBuffers": 55,
+        "domNodes": 1524,
+        "usedJSHeapMB": 14.64
+      },
+      "closeupLod3": {
+        "drawCalls": 24,
+        "triangles": 82264,
+        "visibleChunks": null,
+        "totalChunks": null
+      },
+      "orbit60Frames": {
+        "frames": 60,
+        "avgRenderMs": 1.53,
+        "p95RenderMs": 6.6,
+        "maxRenderMs": 8.2,
+        "framesOver50ms": 0
+      },
+      "studioDragPerf": {
+        "steps": 10,
+        "avgDragStepMs": 0.1,
+        "maxDragStepMs": 0.3
+      },
+      "routePerf": {
+        "syncRouteMs": 4.9,
+        "workerRouteMs": 14.2,
+        "distance": 54,
+        "workerMatchesSync": true,
+        "geometryValid": true
+      },
+      "churn10Cycles": {
+        "before": {
+          "geometries": 20,
+          "textures": 14,
+          "glBuffers": 103
+        },
+        "after": {
+          "geometries": 20,
+          "textures": 14,
+          "glBuffers": 103
+        },
+        "deltaGeometries": 0,
+        "deltaTextures": 0,
+        "deltaGLBuffers": 0
+      }
+    },
+    {
+      "scale": "1,000 Entities",
+      "loadMs": 4039,
+      "idleRafCalls600ms": 0,
+      "inputToRenderMs": 2865.9,
+      "overview": {
+        "booths": 1000,
+        "facilities": 7,
+        "navNodes": 706,
+        "navEdges": 831,
+        "drawCalls": 59,
+        "triangles": 15622,
+        "textures": 11,
+        "geometries": 11,
+        "liveGLBuffers": 55,
+        "domNodes": 1912,
+        "usedJSHeapMB": 18.87
+      },
+      "closeupLod3": {
+        "drawCalls": 24,
+        "triangles": 155648,
+        "visibleChunks": null,
+        "totalChunks": null
+      },
+      "orbit60Frames": {
+        "frames": 60,
+        "avgRenderMs": 2.98,
+        "p95RenderMs": 13.4,
+        "maxRenderMs": 21.8,
+        "framesOver50ms": 0
+      },
+      "studioDragPerf": {
+        "steps": 10,
+        "avgDragStepMs": 0.34,
+        "maxDragStepMs": 2.6
+      },
+      "routePerf": {
+        "syncRouteMs": 1.9,
+        "workerRouteMs": 4.9,
+        "distance": 108,
+        "workerMatchesSync": true,
+        "geometryValid": true
+      },
+      "churn10Cycles": {
+        "before": {
+          "geometries": 20,
+          "textures": 14,
+          "glBuffers": 103
+        },
+        "after": {
+          "geometries": 20,
+          "textures": 14,
+          "glBuffers": 103
+        },
+        "deltaGeometries": 0,
+        "deltaTextures": 0,
+        "deltaGLBuffers": 0
+      }
+    },
+    {
+      "scale": "2,000 Entities",
+      "loadMs": 2556,
+      "idleRafCalls600ms": 0,
+      "inputToRenderMs": 6289.8,
+      "overview": {
+        "booths": 2000,
+        "facilities": 7,
+        "navNodes": 1376,
+        "navEdges": 1641,
+        "drawCalls": 59,
+        "triangles": 28774,
+        "textures": 11,
+        "geometries": 11,
+        "liveGLBuffers": 55,
+        "domNodes": 3110,
+        "usedJSHeapMB": 22.96
+      },
+      "closeupLod3": {
+        "drawCalls": 24,
+        "triangles": 302272,
+        "visibleChunks": null,
+        "totalChunks": null
+      },
+      "orbit60Frames": {
+        "frames": 60,
+        "avgRenderMs": 3.35,
+        "p95RenderMs": 12.9,
+        "maxRenderMs": 22.6,
+        "framesOver50ms": 0
+      },
+      "studioDragPerf": {
+        "steps": 10,
+        "avgDragStepMs": 0.12,
+        "maxDragStepMs": 0.2
+      },
+      "routePerf": {
+        "syncRouteMs": 52.6,
+        "workerRouteMs": 26,
+        "distance": 135,
+        "workerMatchesSync": true,
+        "geometryValid": true
+      },
+      "churn10Cycles": {
+        "before": {
+          "geometries": 20,
+          "textures": 14,
+          "glBuffers": 103
+        },
+        "after": {
+          "geometries": 20,
+          "textures": 14,
+          "glBuffers": 103
+        },
+        "deltaGeometries": 0,
+        "deltaTextures": 0,
+        "deltaGLBuffers": 0
+      }
+    },
+    {
+      "scale": "5,000 Entities",
+      "loadMs": 3600,
+      "idleRafCalls600ms": 0,
+      "inputToRenderMs": 7452,
+      "overview": {
+        "booths": 5000,
+        "facilities": 7,
+        "navNodes": 1342,
+        "navEdges": 1971,
+        "drawCalls": 59,
+        "triangles": 67094,
+        "textures": 11,
+        "geometries": 11,
+        "liveGLBuffers": 55,
+        "domNodes": 6387,
+        "usedJSHeapMB": 45.65
+      },
+      "closeupLod3": {
+        "drawCalls": 24,
+        "triangles": 741424,
+        "visibleChunks": null,
+        "totalChunks": null
+      },
+      "orbit60Frames": {
+        "frames": 60,
+        "avgRenderMs": 3.58,
+        "p95RenderMs": 13,
+        "maxRenderMs": 16.9,
+        "framesOver50ms": 0
+      },
+      "studioDragPerf": {
+        "steps": 10,
+        "avgDragStepMs": 0.11,
+        "maxDragStepMs": 0.3
+      },
+      "routePerf": {
+        "syncRouteMs": 5.9,
+        "workerRouteMs": 8.9,
+        "distance": 182,
+        "workerMatchesSync": true,
+        "geometryValid": true
+      },
+      "churn10Cycles": {
+        "before": {
+          "geometries": 20,
+          "textures": 14,
+          "glBuffers": 103
+        },
+        "after": {
+          "geometries": 20,
+          "textures": 14,
+          "glBuffers": 103
+        },
+        "deltaGeometries": 0,
+        "deltaTextures": 0,
+        "deltaGLBuffers": 0
+      }
+    }
+  ]
+}

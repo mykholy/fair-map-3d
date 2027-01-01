@@ -7,7 +7,7 @@
 | :--- | :--- | :--- |
 | **Left Mouse Drag** | **Map Pan** across active floor plane | `OrbitControls.mouseButtons.LEFT = THREE.MOUSE.PAN` (`screenSpacePanning = false`). |
 | **Right Mouse Drag** | **Orbit Rotation** (azimuth & polar) | `OrbitControls.mouseButtons.RIGHT = THREE.MOUSE.ROTATE`; suppressed from entity click picking (`e.button === 0` guard in `Map3DEngine.bindPickingEvents`). |
-| **Middle Mouse Drag** | **Configurable Pan** (default `PAN`, optional `DOLLY`) | `options.middleMouseAction` (`'pan'` default). |
+| **Middle Mouse Drag** | **Configurable Pan or Dolly** (default `'pan'`, optional `'dolly'`) | `cameraCtrl.middleMouseMode` (`'pan'` default) and `cameraCtrl.setMiddleMouseMode('pan' \| 'dolly')`. |
 | **Shift + Left Drag** | **Dedicated Camera Pitch / Tilt** | Custom capture-phase pointer listener maps vertical drag `dy` directly to spherical polar angle `[minPolarAngle, maxPolarAngle]`. |
 | **Mouse Wheel** | **Zoom Toward Cursor** | Analytical ray-plane ground intersection before & after clamped dolly step (`[minDistance, maxDistance]`) shifts both `camera.position` and `controls.target` so the world point under the cursor remains anchored. |
 | **Single Left Click (`<= 6px` move)** | **Select Entity & Auto-Route** | Deferred pointer capture in 2D and `6px` movement threshold in 2D/3D prevent accidental selection during pan/orbit drags. |

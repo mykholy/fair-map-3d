@@ -3,13 +3,16 @@ info:
   title: Nazzem Spatial Engine v3.0 — Laravel Integration API Contract
   version: 3.0.0
   description: >
-    Tenant-isolated REST API contract for integrating Nazzem Spatial Engine v3.0 with Laravel backends
+    Tenant-isolated REST API contract for integrating Nazzem Spatial Engine with Laravel backends
     (`Arrays-sa/naz-api`) and host web/mobile clients (`Arrays-sa/naz-front`).
+    Note: The standalone reference server (`server.mjs`) implements a separate lightweight local contract
+    (`/api/health`, `/api/venues`, `/api/venues/{venueId}/published|revisions|publish|rollback`, `/api/books`,
+    `/api/ai/guide`, `/api/ingest/pdf`) documented in `docs/v3/openapi-standalone.yaml`.
 servers:
   - url: https://api.nazzem.arrays.sa/api/v1/spatial
-    description: Production Nazzem API
-  - url: http://localhost:4173/api
-    description: Local Standalone Reference Server
+    description: Production Nazzem Laravel API (`Arrays-sa/naz-api`)
+  - url: https://staging-api.nazzem.arrays.sa/api/v1/spatial
+    description: Staging Nazzem Laravel API (`Arrays-sa/naz-api`)
 
 components:
   securitySchemes:

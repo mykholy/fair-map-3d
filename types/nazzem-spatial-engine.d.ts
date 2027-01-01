@@ -1,5 +1,5 @@
 /**
- * TypeScript Declarations for Nazzem Spatial Engine v3.0 (`FairMapEngine` / `NazzemSpatialEngine`)
+ * TypeScript Declarations for Nazzem Spatial Engine v3.1 (`FairMapEngine` / `NazzemSpatialEngine`)
  * Compatible with `Arrays-sa/naz-front` and standalone TypeScript host applications.
  */
 
@@ -19,6 +19,12 @@ export type MapViewMode = '2d' | '3d';
 export type LanguageCode = 'ar' | 'en';
 export type GraphicsQualityMode = 'auto' | 'low' | 'medium' | 'high' | 'ultra';
 
+export interface AnalyticsRecord {
+  event: string;
+  timestamp: number;
+  [key: string]: unknown;
+}
+
 export interface SpatialEngineOptions {
   venueId?: 'riyadh' | 'mall' | 'hospital' | 'office' | string;
   apiUrl?: string;
@@ -29,7 +35,7 @@ export interface SpatialEngineOptions {
   adminToken?: string | null;
   force2DFallback?: boolean;
   allowedParentOrigins?: string[];
-  onAnalytics?: (event: { name: string; payload: Record<string, unknown>; ts: number }) => void;
+  onAnalytics?: (record: AnalyticsRecord) => void;
 }
 
 export interface RouteOptions {
@@ -45,6 +51,15 @@ export interface RouteStep {
   stopNum?: number;
 }
 
+export interface RouteTurnMarker {
+  x: number;
+  y: number;
+  floorId: string;
+  headingRad: number;
+  angleDeg: number;
+  angleRad: number;
+}
+
 export interface CalculatedRoute {
   from: ResolvedTarget;
   to: ResolvedTarget;
@@ -54,8 +69,9 @@ export interface CalculatedRoute {
   minutes: number;
   accessibleOnly: boolean;
   geometryValid: boolean;
+  coordinateScale?: number;
   transitions: Array<{ fromFloor: string; toFloor: string; type: string; x: number; y: number }>;
-  turnMarkers: Array<{ x: number; y: number; floorId: string; angleRad: number }>;
+  turnMarkers: RouteTurnMarker[];
   isMultiStop?: boolean;
 }
 
@@ -94,16 +110,23 @@ export declare class NazzemSpatialEngine {
   constructor(options?: SpatialEngineOptions);
 
   initialize(options?: SpatialEngineOptions): Promise<this>;
-  loadVenue(venuePayloadOrOptions: string | SpatialEngineOptions | Record<string, unknown>): Promise<Record<string, unknown>>;
-  switchVenue(venueId: string): Promise<Record<string, unknown>>;
+  /** Retained v2 initialization alias */
+  init(): Promise<this>;
+
+  loadVenue(venuePayloadOrOptions: string | SpatialEngineOptions | Record<string, unknown>): Promise<Record<string, unknown> | null>;
+  switchVenue(venueId: string): Promise<Record<string, unknown> | null>;
   switchFloor(floorId: string): string;
   selectEntity(entityIdOrCode: string, focusCamera?: boolean): ResolvedTarget | null;
+  /** Retained v2 booth selection alias */
+  selectBooth(codeOrId: string, focusCamera?: boolean): ResolvedTarget | null;
   focusEntity(entityIdOrCode: string, distance?: number): ResolvedTarget | null;
   calculateRoute(fromId: string | null, toId: string, options?: RouteOptions): CalculatedRoute | null;
+  /** Retained v2 navigation alias */
+  navigate(fromId: string | null, toId: string, options?: RouteOptions): CalculatedRoute | null;
   startNavigation(options?: { guidedTour?: boolean; speakDirections?: boolean }): boolean;
   setOrigin(originIdOrCoords: string | [number, number], floorId?: string): ResolvedTarget | null;
   clearRoute(): void;
-  generateShareLink(overrides?: { venueId?: string; floorId?: string; entityId?: string; fromId?: string; toId?: string; checkpointId?: string }): string;
+  generateShareLink(overrides?: { venueId?: string; floorId?: string; entityId?: string; fromId?: string; toId?: string; checkpointId?: string; qrId?: string }): string;
   generateQRCode(urlOrOverrides?: string | Record<string, unknown>, options?: { format?: 'svg' | 'png'; size?: number }): Promise<GeneratedQRResult>;
   updateEntity(entityId: string, patch: Record<string, unknown>): boolean;
   updateVenue(venuePatch: Record<string, unknown>): Record<string, unknown>;

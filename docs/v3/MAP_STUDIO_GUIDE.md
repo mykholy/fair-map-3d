@@ -31,9 +31,9 @@ Before publishing, Map Studio runs 9 deterministic checks:
 4. **Missing Entrances** (`missingEntrances`) — Units lacking valid doorway coordinates.
 5. **Duplicate IDs** (`duplicateIds`) — Colliding IDs across booths, facilities, gates, and zones.
 6. **Disconnected Navigation Graph** (`disconnectedNodes`) — BFS reachability from primary entrance node.
-7. **Unreachable Destinations** (`unreachableEntities`) — Entities whose `navNodeId` cannot be reached from `defaultOriginId`.
-8. **Invalid Floor Connections & Obstacle-Crossing Edges** (`invalidFloorConnections`, `edgesCrossingObstacles`).
-9. **Missing Scale Calibration** (`missingScaleCalibration`) — Flags uncalibrated raster imports.
+7. **Unreachable Destinations** (`unreachableDestinations`, aliased as `unreachableEntities`) — Entities whose `navNodeId` cannot be reached from `defaultOriginId` (reported as an advisory warning without flipping `valid` to `false` when the core walkable graph is connected, so intentionally restricted/staff rooms remain publishable).
+8. **Invalid Floor Connections & Obstacle-Crossing Edges** (`invalidFloorConnections`, `edgesCrossingObstacles`) — Both checks block `valid` when non-empty (`edgesCrossingObstacles` verifies every walkable edge against booth footprints and architectural walls).
+9. **Missing Scale Calibration** (`missingScaleCalibration`) — Flags uncalibrated imports or explicit `venue.scaleCalibrated === false` (`valid` requires `missingScaleCalibration === false`).
 
 ---
 

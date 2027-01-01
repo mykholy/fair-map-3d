@@ -1,5 +1,5 @@
 /**
- * UIController — Complete Bilingual Visitor, Voice/AI, Share/QR, Studio v3 & Importer UI (Nazzem Spatial Engine v3.0)
+ * UIController — Complete Bilingual Visitor, Voice/AI, Share/QR, Studio v3 & Importer UI (Nazzem Spatial Engine v3.1)
  */
 import { t, getDomainCopy } from '../i18n.js';
 import {
@@ -8,7 +8,7 @@ import {
   generatePrintableQRCardHtml,
 } from '../qr.js';
 import { highlightText } from '../search/DiscoveryEngine.js';
-import { BOOTH_TEMPLATES, VENUE_TYPES, sanitizeColor, sanitizeUrl } from '../data/VenueSchema.js';
+import { BOOTH_TEMPLATES, VENUE_TYPES, sanitizeColor, sanitizeUrl, sanitizeImageUrl } from '../data/VenueSchema.js';
 import { BUNDLED_FIXTURES } from '../data/BundledVenues.js';
 import { FloorPlanIngestionPipeline } from '../ingestion/FloorPlanIngestionPipeline.js';
 
@@ -39,8 +39,8 @@ const DOMAIN_SUGGESTED_QUERIES = {
     en: ['A-12', 'A-26', 'Jors', 'Riyadh', 'C-43'],
   },
   mall: {
-    ar: ['M-101', 'M-201', 'قهوة', 'مصعد', 'سينما'],
-    en: ['M-101', 'M-201', 'Coffee', 'Elevator', 'Cinema'],
+    ar: ['M-101', 'M-105', 'D-201', 'قهوة', 'سينما'],
+    en: ['M-101', 'M-105', 'D-201', 'Coffee', 'Cinema'],
   },
   hospital: {
     ar: ['H-101', 'القلب', 'الأشعة', 'الصيدلية', 'مصعد'],
@@ -102,10 +102,14 @@ export class UIController {
     this.searchResults = { publishers: [], facilities: [], zones: [], sections: [], books: [], booksLoading: false, booksError: false };
     this.alternativeRoutes = [];
     this.activeAltRouteIdx = 0;
+    this._altRouteContextKey = null;
+    this._altClosedEdgesOverride = null;
     this.activeResultIdx = -1;
     this.stepsExpanded = false;
     this.studioValidation = null;
     this.lastImportPreview = null;
+    this.presentationMode = false;
+    this.miniMapCollapsed = false;
     this.toastTimer = null;
     this.kioskTimer = null;
     this.windowListeners = [];
@@ -132,6 +136,13 @@ export class UIController {
       openVisitBtn: document.getElementById('openVisitBtn'),
       openFacilitiesBtn: document.getElementById('openFacilitiesBtn'),
       visitBadge: document.getElementById('visitBadge'),
+      explodeBtn: document.getElementById('explodeBtn'),
+      exitPresentationBtn: document.getElementById('exitPresentationBtn'),
+      miniMapWrap: document.getElementById('miniMapWrap'),
+      miniMapToggleBtn: document.getElementById('miniMapToggleBtn'),
+      miniMapTitle: document.getElementById('miniMapTitle'),
+      miniMapCard: document.getElementById('miniMapCard'),
+      miniMapSvg: document.getElementById('miniMapSvg'),
       layersBtn: document.getElementById('layersBtn'),
       layersPanel: document.getElementById('layersPanel'),
       legendBtn: document.getElementById('legendBtn'),
@@ -151,6 +162,7 @@ export class UIController {
     };
 
     this.refreshSectionColors();
+    this.applyVenueBranding();
     this.bindStaticEvents();
     this.bindStateEvents();
     this.bindVoiceEvents();
@@ -158,6 +170,7 @@ export class UIController {
     this.renderStaticChrome();
     this.renderFloorSwitcher();
     this.renderDesktopQR();
+    this.renderMiniMap();
     this.renderPanel();
 
     if (this.state.debugHud) {
@@ -178,12 +191,66 @@ export class UIController {
     return (this.state.view === '3d' && this.map3d) ? this.map3d : this.map2d;
   }
 
-  routeOptions() {
+  /**
+   * Finding #13: Honor caller overrides (`closedEdges` Set/Array, `accessibleOnly`, `walkingSpeedMpm`)
+   * rather than reading exclusively from `this.state.closedEdges`.
+   */
+  routeOptions(overrides = {}) {
+    let closed = this.state.closedEdges;
+    if (overrides.closedEdges !== undefined && overrides.closedEdges !== null) {
+      closed = overrides.closedEdges instanceof Set
+        ? overrides.closedEdges
+        : new Set(Array.isArray(overrides.closedEdges) ? overrides.closedEdges : []);
+    }
     return {
-      accessibleOnly: this.state.accessibleOnly,
-      closedEdges: this.state.closedEdges,
-      walkingSpeedMpm: this.state.walkingSpeedMpm,
+      accessibleOnly: overrides.accessibleOnly ?? this.state.accessibleOnly,
+      closedEdges: closed,
+      walkingSpeedMpm: overrides.walkingSpeedMpm ?? this.state.walkingSpeedMpm,
     };
+  }
+
+  _computeRouteContextKey(route, closedSet = null) {
+    if (!route || route.isMultiStop) return null;
+    const closed = closedSet || this._altClosedEdgesOverride || this.state.closedEdges || new Set();
+    const closedKey = [...closed].sort().join(',');
+    return `${route.from?.id || ''}->${route.to?.id || ''}|a11y:${Boolean(route.accessibleOnly)}|closed:${closedKey}`;
+  }
+
+  /**
+   * Finding #12: Synchronize `this.alternativeRoutes` whenever `state.route` changes through ANY
+   * entry point (including `SpatialAssistant`, `FairMapEngine.calculateRoute`, multi-stop, or `clearRoute`).
+   */
+  syncAlternativeRoutesWithActiveRoute() {
+    const route = this.state.route;
+    if (!route || route.isMultiStop || !route.from || !route.to) {
+      this.alternativeRoutes = [];
+      this.activeAltRouteIdx = 0;
+      this._altRouteContextKey = null;
+      this._altClosedEdgesOverride = null;
+      return;
+    }
+
+    const activeKey = this._computeRouteContextKey(route);
+    if (this._altRouteContextKey === activeKey && this.alternativeRoutes.includes(route)) {
+      this.activeAltRouteIdx = Math.max(0, this.alternativeRoutes.indexOf(route));
+      return;
+    }
+
+    // Route was installed externally (e.g. SpatialAssistant -> state.setRoute): recompute aligned alternatives
+    this._altClosedEdgesOverride = null;
+    const opts = this.routeOptions({ accessibleOnly: Boolean(route.accessibleOnly) });
+    const rawAlts = this.router.computeAlternativeRoutes(route.from, route.to, this.state.lang, {
+      ...opts,
+      maxAlternatives: 2,
+    });
+    const deduped = [route];
+    for (const ar of rawAlts) {
+      const isDup = deduped.some(prev => Math.abs(prev.distance - ar.distance) < 1 && prev.steps.length === ar.steps.length);
+      if (!isDup) deduped.push(ar);
+    }
+    this.alternativeRoutes = deduped;
+    this.activeAltRouteIdx = 0;
+    this._altRouteContextKey = this._computeRouteContextKey(route, opts.closedEdges);
   }
 
   getOriginSourceLabel() {
@@ -204,6 +271,7 @@ export class UIController {
         ? this.router.computeMultiStopRoute(startT, stopsT, this.state.visitRoundTrip, this.state.lang, this.routeOptions())
         : null;
       this.alternativeRoutes = [];
+      this._altRouteContextKey = null;
       this.state.setRoute(nextMulti);
     } else {
       const f = this.state.resolveTarget(this.state.routeFromId || route?.from?.id) || this.state.userLocation || this.state.getDefaultOriginTarget();
@@ -216,12 +284,20 @@ export class UIController {
     }
   }
 
-  computeAndSetSingleRoute(fromTarget, toTarget, { pushHistory = false } = {}) {
-    const detailed = this.router.computeRouteDetailed(fromTarget, toTarget, this.state.lang, this.routeOptions());
+  computeAndSetSingleRoute(fromTarget, toTarget, {
+    pushHistory = false,
+    closedEdges = undefined,
+    accessibleOnly = undefined,
+    walkingSpeedMpm = undefined,
+  } = {}) {
+    const opts = this.routeOptions({ closedEdges, accessibleOnly, walkingSpeedMpm });
+    const detailed = this.router.computeRouteDetailed(fromTarget, toTarget, this.state.lang, opts);
     if (!detailed.route) {
       this.state.lastRouteError = detailed.errorReason || 'UNREACHABLE_DESTINATION';
       this.alternativeRoutes = [];
       this.activeAltRouteIdx = 0;
+      this._altRouteContextKey = null;
+      this._altClosedEdgesOverride = null;
       this.state.setRoute(null, fromTarget.id, toTarget.id, { pushHistory });
       this.state.emit('route.failed', {
         fromId: fromTarget.id,
@@ -233,7 +309,7 @@ export class UIController {
 
     this.state.lastRouteError = null;
     const rawAlts = this.router.computeAlternativeRoutes(fromTarget, toTarget, this.state.lang, {
-      ...this.routeOptions(),
+      ...opts,
       maxAlternatives: 2,
     });
     const deduped = [];
@@ -243,7 +319,9 @@ export class UIController {
     }
     this.alternativeRoutes = deduped;
     this.activeAltRouteIdx = 0;
+    this._altClosedEdgesOverride = closedEdges !== undefined && closedEdges !== null ? opts.closedEdges : null;
     const primary = this.alternativeRoutes[0];
+    this._altRouteContextKey = this._computeRouteContextKey(primary, opts.closedEdges);
     this.voice?.setRouteSteps(primary.steps);
     this.state.setRoute(primary, fromTarget.id, toTarget.id, { pushHistory });
     return primary;
@@ -256,8 +334,11 @@ export class UIController {
   setData(newData) {
     this.data = newData;
     this.refreshSectionColors();
+    this.applyVenueBranding();
+    this.els.explodeBtn?.setAttribute('aria-pressed', String(Boolean(this.map3d?.explodedView)));
     this.renderStaticChrome();
     this.renderFloorSwitcher();
+    this.renderMiniMap();
     if (!this.els.legendPanel.hidden) this.renderLegend();
     this.renderPanel();
   }
@@ -462,10 +543,40 @@ export class UIController {
       const isTop = this.map3d.cameraCtrl.mode === 'top-down' || this.map3d.cameraCtrl.mode === 'top';
       this.map3d.cameraCtrl.setMode(isTop ? 'isometric' : 'top-down', true);
     });
+    this.els.explodeBtn?.addEventListener('click', () => {
+      if (!this.map3d) return;
+      const next = !this.map3d.explodedView;
+      this.map3d.setExplodedView(next, true);
+      this.els.explodeBtn.setAttribute('aria-pressed', String(next));
+      if (this.state.panelMode === 'settings') this.renderSettingsView();
+    });
     document.getElementById('compassBtn').addEventListener('click', () => this.map3d?.resetNorth());
     document.getElementById('resetBtn').addEventListener('click', () => {
       this.map2d.fitAll(true);
       this.map3d?.fitAll(true);
+    });
+
+    // Presentation Mode Exit Button
+    this.els.exitPresentationBtn?.addEventListener('click', () => {
+      this.setPresentationMode(false);
+      if (this.state.panelMode === 'settings') this.renderSettingsView();
+    });
+
+    // Mini-Map Radar Collapse & Click-to-Navigate
+    this.els.miniMapToggleBtn?.addEventListener('click', () => {
+      this.miniMapCollapsed = !this.miniMapCollapsed;
+      if (this.els.miniMapCard) this.els.miniMapCard.hidden = this.miniMapCollapsed;
+      this.els.miniMapToggleBtn.setAttribute('aria-expanded', String(!this.miniMapCollapsed));
+    });
+    this.els.miniMapSvg?.addEventListener('click', (e) => {
+      const rect = this.els.miniMapSvg.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const hall = this.data?.venue?.hall || { width: 120, depth: 80 };
+      const rx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      const ry = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+      const wx = rx * (hall.width || 120);
+      const wy = ry * (hall.depth || 80);
+      this.activeMap().flyTo(wx, wy, this.state.view === '3d' ? 42 : 48);
     });
 
     // Layers Popover
@@ -534,6 +645,10 @@ export class UIController {
 
     // Studio keyboard shortcuts: Undo, Redo, Copy, Paste, Duplicate, Delete
     this.addWindowListener('keydown', (e) => {
+      if (e.key === 'Escape' && this.presentationMode) {
+        this.setPresentationMode(false);
+        return;
+      }
       if (this.state.panelMode !== 'studio') return;
       const tag = document.activeElement?.tagName?.toLowerCase();
       if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
@@ -656,6 +771,7 @@ export class UIController {
         this.map3d?.requestRender();
       }
       this.renderDesktopQR();
+      this.updateMiniMapViewport(this.activeMap()?.getViewportState?.());
       this.analytics?.track('view_switch', { view: detail.view });
     });
 
@@ -663,6 +779,7 @@ export class UIController {
       this.map2d.setActiveFloor(detail.floorId);
       this.map3d?.setActiveFloor(detail.floorId);
       this.renderFloorSwitcher();
+      this.renderMiniMap();
       if (this.studio?.showNavGraph) this.syncStudio2DOverlay();
     });
 
@@ -673,6 +790,7 @@ export class UIController {
 
     this.state.addEventListener('themechange', () => {
       this.map3d?.applyTheme();
+      this.renderMiniMap();
     });
 
     this.state.addEventListener('langchange', () => {
@@ -694,6 +812,7 @@ export class UIController {
     this.state.addEventListener('selectchange', ({ detail }) => {
       this.map2d.renderHighlight();
       this.map3d?.renderHighlight();
+      this.renderMiniMap();
       if (detail.target && detail.focusCamera) {
         const [x, y] = this.state.getTargetCoords(detail.target);
         this.map2d.flyTo(x, y, 40);
@@ -712,12 +831,17 @@ export class UIController {
     this.state.addEventListener('locationchange', () => {
       this.map2d.renderUserLocation();
       this.map3d?.renderUserLocation();
+      this.renderMiniMap();
       this.renderPanel();
     });
 
     this.state.addEventListener('routechange', () => {
+      // Findings #11 & #12: Always synchronize Voice TTS steps and alternativeRoutes with the active route!
+      this.voice?.setRouteSteps(this.state.route?.steps || []);
+      this.syncAlternativeRoutesWithActiveRoute();
       this.map2d.renderRoute();
       this.map3d?.renderRoute();
+      this.renderMiniMap();
       this.renderPrintableRouteSheet();
       if (this.state.route?.points?.length) {
         this.map2d.fitPoints(this.state.route.points);
@@ -743,6 +867,7 @@ export class UIController {
 
     this.state.addEventListener('cameramodechange', ({ detail }) => {
       document.getElementById('topBtn')?.setAttribute('aria-pressed', String(detail.mode === 'top-down' || detail.mode === 'top'));
+      this.els.explodeBtn?.setAttribute('aria-pressed', String(detail.mode === 'exploded' || Boolean(this.map3d?.explodedView)));
       this.renderFirstPersonBar();
       if (this.state.panelMode === 'settings') this.renderSettingsView();
     });
@@ -840,6 +965,112 @@ export class UIController {
   }
 
   // -------------------------------------------------------------------------
+  // WHITE-LABEL BRANDING, PRESENTATION MODE & INTERACTIVE MINI-MAP RADAR
+  // -------------------------------------------------------------------------
+  applyVenueBranding() {
+    const root = document.documentElement;
+    if (!root) return;
+    const b = this.data?.venue?.branding || null;
+    if (b?.primaryColor) {
+      const pc = sanitizeColor(b.primaryColor, '');
+      if (pc) {
+        root.style.setProperty('--route', pc);
+        root.style.setProperty('--route-core', pc);
+      }
+    } else {
+      root.style.removeProperty('--route');
+      root.style.removeProperty('--route-core');
+    }
+    if (b?.destinationColor) {
+      const dc = sanitizeColor(b.destinationColor, '');
+      if (dc) root.style.setProperty('--accent', dc);
+    } else {
+      root.style.removeProperty('--accent');
+    }
+    if (b?.entranceColor) {
+      const ec = sanitizeColor(b.entranceColor, '');
+      if (ec) root.style.setProperty('--go', ec);
+    } else {
+      root.style.removeProperty('--go');
+    }
+  }
+
+  setPresentationMode(enabled) {
+    this.presentationMode = Boolean(enabled);
+    document.body.dataset.presentation = this.presentationMode ? '1' : '0';
+    if (this.els.exitPresentationBtn) {
+      this.els.exitPresentationBtn.hidden = !this.presentationMode;
+    }
+    this.map3d?.resize();
+    this.map3d?.requestRender();
+  }
+
+  renderMiniMap() {
+    const svg = this.els.miniMapSvg;
+    if (!svg || !this.data?.venue) return;
+    const hall = this.data.venue.hall || { width: 120, depth: 80 };
+    const hw = Math.max(10, Number(hall.width) || 120);
+    const hd = Math.max(10, Number(hall.depth) || 80);
+    const activeFloor = this.state.activeFloor || 'F1';
+    svg.setAttribute('viewBox', `0 0 ${hw} ${hd}`);
+
+    const floorBooths = (this.data.booths || []).filter(b => (b.floorId || 'F1') === activeFloor);
+    const stride = floorBooths.length > 600 ? Math.ceil(floorBooths.length / 400) : 1;
+    const boothRects = [];
+    for (let i = 0; i < floorBooths.length; i += stride) {
+      const b = floorBooths[i];
+      const c = sanitizeColor(b.color || this.secColors.get(b.section), '#6495c4');
+      boothRects.push(`<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.d}" fill="${c}" fill-opacity="0.55" rx="0.6" />`);
+    }
+
+    let routePoly = '';
+    if (this.state.route?.points?.length > 1) {
+      const pts = this.state.route.points
+        .filter(pt => !pt[2] || pt[2] === activeFloor)
+        .map(pt => `${pt[0].toFixed(1)},${pt[1].toFixed(1)}`)
+        .join(' ');
+      if (pts) {
+        routePoly = `<polyline points="${pts}" fill="none" stroke="var(--route)" stroke-width="${Math.max(1.4, hw * 0.014).toFixed(2)}" stroke-linecap="round" stroke-linejoin="round" />`;
+      }
+    }
+
+    let selMarker = '';
+    if (this.state.selected && (this.state.selected.item?.floorId || 'F1') === activeFloor) {
+      const [sx, sy] = this.state.getTargetCoords(this.state.selected);
+      const r = Math.max(2.2, hw * 0.022).toFixed(1);
+      selMarker = `<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="${r}" fill="var(--accent)" stroke="#fff" stroke-width="0.9" />`;
+    }
+
+    svg.innerHTML = `
+      <rect x="0" y="0" width="${hw}" height="${hd}" fill="var(--m-hall)" stroke="var(--m-wall)" stroke-width="${Math.max(0.8, hw * 0.008).toFixed(2)}" rx="2" />
+      <g>${boothRects.join('')}</g>
+      ${routePoly}
+      ${selMarker}
+      <rect id="miniMapViewportRect" x="0" y="0" width="${hw}" height="${hd}" fill="rgba(29, 123, 246, 0.10)" stroke="var(--route)" stroke-width="${Math.max(1.1, hw * 0.011).toFixed(2)}" rx="1.5" pointer-events="none" />
+    `;
+    this.updateMiniMapViewport(this.activeMap()?.getViewportState?.());
+  }
+
+  updateMiniMapViewport(vp) {
+    const svg = this.els.miniMapSvg;
+    const rectEl = svg?.querySelector('#miniMapViewportRect');
+    if (!rectEl || !vp || !this.data?.venue) return;
+    const hall = this.data.venue.hall || { width: 120, depth: 80 };
+    const hw = Math.max(10, Number(hall.width) || 120);
+    const hd = Math.max(10, Number(hall.depth) || 80);
+    const cx = Number.isFinite(vp.cx) ? vp.cx : (Number.isFinite(vp.centerX) ? vp.centerX : hw * 0.5);
+    const cy = Number.isFinite(vp.cy) ? vp.cy : (Number.isFinite(vp.centerY) ? vp.centerY : hd * 0.5);
+    const spanW = Math.max(8, Math.min(hw, Number(vp.span ?? vp.spanW) || hw));
+    const spanH = Math.max(6, Math.min(hd, spanW * (hd / hw)));
+    const rx = Math.max(0, Math.min(hw - spanW, cx - spanW * 0.5));
+    const ry = Math.max(0, Math.min(hd - spanH, cy - spanH * 0.5));
+    rectEl.setAttribute('x', rx.toFixed(1));
+    rectEl.setAttribute('y', ry.toFixed(1));
+    rectEl.setAttribute('width', spanW.toFixed(1));
+    rectEl.setAttribute('height', spanH.toFixed(1));
+  }
+
+  // -------------------------------------------------------------------------
   // CHROME, LAYERS POPOVER, FILTERS, FLOOR SWITCHER, TOUR & FP BARS
   // -------------------------------------------------------------------------
   renderStaticChrome() {
@@ -857,12 +1088,16 @@ export class UIController {
     if (this.els.venueSelectLabel) this.els.venueSelectLabel.textContent = t(lang, 'venueSwitcherLabel');
     if (this.els.venueSelect) {
       const vid = this.state.venueId || 'riyadh';
-      this.els.venueSelect.innerHTML = ['riyadh', 'mall', 'hospital', 'office'].map(key => `
-        <option value="${key}" ${vid === key ? 'selected' : ''}>${esc(t(lang, `venues.${key}`))}</option>
+      const standardKeys = ['riyadh', 'mall', 'hospital', 'office'];
+      const keys = standardKeys.includes(vid) ? standardKeys : [...standardKeys, vid];
+      this.els.venueSelect.innerHTML = keys.map(key => `
+        <option value="${esc(key)}" ${vid === key ? 'selected' : ''}>${esc(standardKeys.includes(key) ? t(lang, `venues.${key}`) : (lang === 'ar' ? v.nameAr : v.nameEn))}</option>
       `).join('');
     }
 
     if (this.els.reopenPanelText) this.els.reopenPanelText.textContent = t(lang, 'reopenSidebar');
+    if (this.els.miniMapTitle) this.els.miniMapTitle.textContent = t(lang, 'miniMapToggle');
+    if (this.els.exitPresentationBtn) this.els.exitPresentationBtn.textContent = `✕ ${t(lang, 'exitPresentation')}`;
     this.els.langBtn.textContent = t(lang, 'langToggle');
     this.els.mobileLangBtn.textContent = t(lang, 'langShort');
     this.els.q.placeholder = dom.searchPlaceholder || t(lang, 'searchPlaceholder');
@@ -886,6 +1121,7 @@ export class UIController {
     setBtnLabel('rotl', 'rotateLeft');
     setBtnLabel('rotr', 'rotateRight');
     setBtnLabel('topBtn', 'topView');
+    setBtnLabel('explodeBtn', 'explodedView');
     setBtnLabel('compassBtn', 'resetNorth');
     setBtnLabel('locBtn', 'locateMe');
     setBtnLabel('layersBtn', 'layersTitle');
@@ -1186,7 +1422,9 @@ export class UIController {
 
     const fromTarget = this.state.userLocation || this.state.getDefaultOriginTarget();
     if (this.state.autoRouteOnSelect && fromTarget && fromTarget.id !== target.id) {
-      this.state.setSelected(target, false);
+      this.state.withUrlSyncSuppressed(() => {
+        this.state.setSelected(target, false);
+      });
       this.state.panelMode = 'route';
       const route = this.computeAndSetSingleRoute(fromTarget, target);
       if (!route && focusCamera) {
@@ -1205,10 +1443,12 @@ export class UIController {
   startRouteTo(toTarget) {
     if (!toTarget) return;
     if (toTarget.item?.floorId && toTarget.item.floorId !== this.state.activeFloor) {
-      this.state.setFloor(toTarget.item.floorId);
+      this.state.setFloor(toTarget.item.floorId, false);
     }
     const fromTarget = this.state.userLocation || this.state.getDefaultOriginTarget();
-    this.state.setSelected(toTarget, false);
+    this.state.withUrlSyncSuppressed(() => {
+      this.state.setSelected(toTarget, false);
+    });
     this.state.panelMode = 'route';
     const route = this.computeAndSetSingleRoute(fromTarget, toTarget, { pushHistory: true });
     this.analytics?.track('route_created', {
@@ -1626,10 +1866,16 @@ export class UIController {
     const website = sanitizeUrl(item.website);
     const phone = item.contact?.phone || '';
     const email = item.contact?.email || '';
+    // Finding #53: Respect facility `accessible: false` when `accessibility.wheelchair` is not explicitly set
+    const isStepFree = item.accessibility?.wheelchair !== undefined
+      ? item.accessibility.wheelchair !== false
+      : item.accessible !== false;
     const a11yNotes = lang === 'ar'
-      ? (item.accessibility?.notesAr || (item.accessibility?.wheelchair !== false ? 'ميسّر للكرسي المتحرك' : ''))
-      : (item.accessibility?.notesEn || (item.accessibility?.wheelchair !== false ? 'Step-free wheelchair access' : ''));
-    const mediaSrc = sanitizeUrl(item.images?.[0] || item.logo || '');
+      ? (item.accessibility?.notesAr || (isStepFree ? 'ميسّر للكرسي المتحرك' : ''))
+      : (item.accessibility?.notesEn || (isStepFree ? 'Step-free wheelchair access' : ''));
+    // Finding #54: Sanitize item.images?.[0]?.url (or string) first and fall back to sanitized item.logo
+    const rawFirstImg = typeof item.images?.[0] === 'object' ? item.images?.[0]?.url : item.images?.[0];
+    const mediaSrc = sanitizeImageUrl(rawFirstImg || '') || sanitizeImageUrl(item.logo || '');
 
     const metaRows = [];
     if (hours) metaRows.push(`<div class="meta-row"><span>${esc(t(lang, 'metaHours'))}</span><strong>${esc(hours)}</strong></div>`);
@@ -1727,15 +1973,37 @@ export class UIController {
       allTargets.push({ id, label });
     };
 
-    if (route?.from?.kind === 'point') pushOption(route.from.id, this.state.getTargetName(route.from));
-    if (route?.to?.kind === 'point') pushOption(route.to.id, this.state.getTargetName(route.to));
-    for (const f of this.data.facilities) pushOption(f.id, `${f.floorId || 'F1'} · ${lang === 'ar' ? f.nameAr : f.nameEn}`);
-    for (const z of (this.data.venue?.zones || [])) pushOption(z.id, `${z.floorId || 'F1'} · ${lang === 'ar' ? z.nameAr : z.nameEn}`);
-    for (const b of this.data.booths) pushOption(b.id, `${b.code} · ${lang === 'ar' ? b.publisherAr : b.publisherEn}`);
-
     const defaultOrigin = this.state.getDefaultOriginTarget();
     const fromId = route?.from?.id || this.state.routeFromId || defaultOrigin?.id || 'gate-1';
     const toId = route?.to?.id || this.state.routeToId || this.state.selected?.id || '';
+
+    const ensureTargetOption = (id) => {
+      if (!id || seenIds.has(id)) return;
+      const tObj = this.state.resolveTarget(id);
+      if (!tObj) return;
+      if (tObj.kind === 'booth') {
+        const b = tObj.item;
+        pushOption(b.id, `${b.code} · ${lang === 'ar' ? b.publisherAr : b.publisherEn}`);
+      } else if (tObj.item) {
+        pushOption(tObj.id, `${tObj.item.floorId || 'F1'} · ${lang === 'ar' ? tObj.item.nameAr : tObj.item.nameEn}`);
+      } else {
+        pushOption(tObj.id, this.state.getTargetName(tObj));
+      }
+    };
+
+    if (route?.from?.kind === 'point') pushOption(route.from.id, this.state.getTargetName(route.from));
+    if (route?.to?.kind === 'point') pushOption(route.to.id, this.state.getTargetName(route.to));
+    ensureTargetOption(fromId);
+    ensureTargetOption(toId);
+    if (this.state.selected?.id) ensureTargetOption(this.state.selected.id);
+
+    for (const f of this.data.facilities) pushOption(f.id, `${f.floorId || 'F1'} · ${lang === 'ar' ? f.nameAr : f.nameEn}`);
+    for (const z of (this.data.venue?.zones || [])) pushOption(z.id, `${z.floorId || 'F1'} · ${lang === 'ar' ? z.nameAr : z.nameEn}`);
+    const maxDropdownUnits = Math.min(this.data.booths.length, 250);
+    for (let i = 0; i < maxDropdownUnits; i++) {
+      const b = this.data.booths[i];
+      pushOption(b.id, `${b.code} · ${lang === 'ar' ? b.publisherAr : b.publisherEn}`);
+    }
 
     const routeErrKey = this.state.lastRouteError === 'NO_ACCESSIBLE_PATH'
       ? 'routeErrNoAccessible'
@@ -1872,9 +2140,14 @@ export class UIController {
 
     this.els.panelBody.querySelectorAll('[data-alt-idx]').forEach(btn => {
       btn.addEventListener('click', () => {
+        // Finding #12: Validate that alternativeRoutes still matches the active route context before switching
+        const currentKey = this._computeRouteContextKey(this.state.route);
+        if (!currentKey || this._altRouteContextKey !== currentKey) {
+          this.syncAlternativeRoutesWithActiveRoute();
+        }
         const idx = Number(btn.dataset.altIdx);
         const chosen = this.alternativeRoutes[idx];
-        if (chosen) {
+        if (chosen && this._computeRouteContextKey(chosen) === this._computeRouteContextKey(this.state.route)) {
           this.activeAltRouteIdx = idx;
           this.voice?.setRouteSteps(chosen.steps);
           this.state.setRoute(chosen, chosen.from?.id || fromId, chosen.to?.id || toId);
@@ -2177,6 +2450,11 @@ export class UIController {
           <option value="first-person" ${camMode === 'first-person' ? 'selected' : ''}>${esc(t(lang, 'camFirstPerson'))}</option>
           <option value="guided-tour" ${camMode === 'guided-tour' ? 'selected' : ''}>${esc(t(lang, 'camGuidedTour'))}</option>
         </select>
+
+        <label class="check-row" style="margin-top:6px">
+          <input type="checkbox" id="setExplodeChk" ${this.map3d?.explodedView ? 'checked' : ''} />
+          <span>🏢 ${esc(t(lang, 'explodedView'))}</span>
+        </label>
       </div>` : ''}
 
       <div class="card">
@@ -2198,6 +2476,10 @@ export class UIController {
         <label class="check-row">
           <input type="checkbox" id="setKioskChk" ${this.state.kioskMode ? 'checked' : ''} />
           <span>🖥️ ${esc(t(lang, 'kioskModeLabel'))}</span>
+        </label>
+        <label class="check-row">
+          <input type="checkbox" id="setPresChk" ${this.presentationMode ? 'checked' : ''} />
+          <span>🎬 ${esc(t(lang, 'presentationModeLabel'))}</span>
         </label>
         <label class="check-row">
           <input type="checkbox" id="setPerfHudChk" ${this.perfOverlay?.enabled ? 'checked' : ''} />
@@ -2237,6 +2519,12 @@ export class UIController {
         this.map3d.cameraCtrl.setMode(val, true, coords);
       }
     });
+    this.els.panelBody.querySelector('#setExplodeChk')?.addEventListener('change', (e) => {
+      if (!this.map3d) return;
+      this.state.setView('3d');
+      this.map3d.setExplodedView(e.target.checked, true);
+      this.els.explodeBtn?.setAttribute('aria-pressed', String(e.target.checked));
+    });
     this.els.panelBody.querySelector('#walkSpeedSel')?.addEventListener('change', (e) => {
       this.state.walkingSpeedMpm = Number(e.target.value) || 75;
       this.recomputeActiveRoute();
@@ -2251,6 +2539,9 @@ export class UIController {
     });
     this.els.panelBody.querySelector('#setKioskChk')?.addEventListener('change', (e) => {
       this.state.setKioskMode(e.target.checked);
+    });
+    this.els.panelBody.querySelector('#setPresChk')?.addEventListener('change', (e) => {
+      this.setPresentationMode(e.target.checked);
     });
     this.els.panelBody.querySelector('#setPerfHudChk')?.addEventListener('change', (e) => {
       this.state.debugHud = e.target.checked;
@@ -2267,7 +2558,7 @@ export class UIController {
   }
 
   // -------------------------------------------------------------------------
-  // PHASE 9: MAP STUDIO v3 AUTHORING VIEW
+  // PHASE 9: MAP STUDIO v3.1 AUTHORING VIEW
   // -------------------------------------------------------------------------
   renderStudioView() {
     if (!this.studio) return this.renderHomeView();
@@ -2277,6 +2568,8 @@ export class UIController {
     const selFac = sel?.kind === 'facility' ? sel.item : null;
     const vReport = this.studioValidation || this.studio.validate();
     const versions = this.studio.getPublishedVersions();
+    const isServerMode = Boolean(this.studio.getAdminToken?.()) || versions[0]?.persistenceMode === 'server-persisted';
+    const hasRollback = versions.length > 0 || Boolean(this.studio.getAdminToken?.());
 
     this.els.panelBody.innerHTML = `
       <div class="route-header">
@@ -2284,7 +2577,7 @@ export class UIController {
         <button type="button" class="pill-btn" id="closeStudioBtn">${esc(t(lang, 'close'))}</button>
       </div>
 
-      <div class="ai-badge">${esc(t(lang, 'studioLocalBadge'))}</div>
+      <div class="ai-badge">${esc(t(lang, isServerMode ? 'studioServerBadge' : 'studioLocalBadge'))} · Rev ${esc(this.data.venue?.revision || 1)}</div>
 
       <div class="card-actions">
         <button type="button" class="btn-secondary" id="stUndoBtn" ${this.studio.canUndo() ? '' : 'disabled'}>↩ ${esc(t(lang, 'studioUndo'))}</button>
@@ -2405,18 +2698,34 @@ export class UIController {
       </div>
 
       <!-- 9-Rule Spatial & Topological Validation Report -->
-      <div class="${vReport.valid ? 'banner-info' : 'banner-warn'}">
+      <div class="${vReport.valid ? 'banner-info banner-ok' : 'banner-warn'}">
         ${vReport.valid
-          ? `✅ Valid Topology: 0 overlaps, 0 disconnected nodes, 0 obstacle crossings (${this.data.booths.length} units)`
-          : `⚠️ Issues — Overlaps: ${vReport.overlaps.length} | Disconnected: ${vReport.disconnectedNodes.length} | Unreachable: ${vReport.unreachableEntities?.length || 0} | Duplicate IDs: ${vReport.duplicateIds?.length || 0}${vReport.missingScaleCalibration ? ' | Needs Scale Calibration' : ''}`}
+          ? `✅ Valid Topology: 0 overlaps, 0 disconnected nodes, 0 obstacle crossings (${this.data.booths.length} units)${(vReport.unreachableDestinations?.length || 0) > 0 ? ` · Advisory unreachable: ${vReport.unreachableDestinations.length}` : ''}`
+          : `⚠️ Issues — Overlaps: ${vReport.overlaps.length} | Disconnected: ${vReport.disconnectedNodes.length} | Obstacle Edges: ${vReport.edgesCrossingObstacles?.length || 0} | Unreachable: ${vReport.unreachableDestinations?.length || 0} | Duplicate IDs: ${vReport.duplicateIds?.length || 0}${vReport.missingScaleCalibration ? ' | Needs Scale Calibration' : ''}`}
+      </div>
+
+      <!-- Server Publishing Authentication (In-Memory Only, Never Stored in URL or localStorage) -->
+      <div class="card" style="padding:8px 10px">
+        <label style="display:flex;flex-direction:column;gap:4px;font-size:11.5px;color:var(--ink-2)">
+          <span>🔐 ${esc(lang === 'ar' ? 'رمز نشر المشرف (اختياري للنشر على الخادم)' : 'Admin Publish Token (optional for global server publish)')}</span>
+          <input
+            type="password"
+            id="stAdminTokenInput"
+            autocomplete="off"
+            placeholder="${esc(lang === 'ar' ? 'اتركه فارغاً لحفظ مسودة محلية فقط' : 'Leave blank for browser-local draft only')}"
+            value="${esc(this._adminTokenSession || '')}"
+            style="padding:6px 8px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--ink);font-size:12px"
+          />
+        </label>
       </div>
 
       <div class="card-actions">
         <button type="button" class="btn-secondary" id="stValidateBtn">✓ ${esc(t(lang, 'studioValidate'))}</button>
         <button type="button" class="btn-primary" id="stPublishBtn">🚀 ${esc(t(lang, 'studioPublish'))}</button>
-        ${versions.length > 0 ? `<button type="button" class="btn-secondary" id="stRollbackBtn">⏪ ${esc(t(lang, 'studioRollback'))} (${versions.length})</button>` : ''}
+        ${(hasRollback || Boolean(this.studio.getAdminToken?.())) ? `<button type="button" class="btn-secondary" id="stRollbackBtn">⏪ ${esc(t(lang, 'studioRollback'))}${versions.length > 0 ? ` (${versions.length})` : ''}</button>` : ''}
         <button type="button" class="btn-secondary" id="stOpenImporterBtn">🗺️ ${esc(t(lang, 'studioImport'))}</button>
         <button type="button" class="btn-secondary" id="stBulkQrBtn">🏁 ${esc(t(lang, 'studioBulkQr'))}</button>
+        <button type="button" class="btn-secondary" id="stBulkQrZipBtn">📦 ${esc(t(lang, 'studioBulkQrZip'))}</button>
         <button type="button" class="btn-secondary" id="stExportBtn">⬇ ${esc(t(lang, 'studioExport'))}</button>
       </div>
     `;
@@ -2568,7 +2877,19 @@ export class UIController {
       this.renderStudioView();
     });
 
+    this.els.panelBody.querySelector('#stAdminTokenInput')?.addEventListener('input', (e) => {
+      this._adminTokenSession = e.target.value.trim();
+      this.studio.getAdminToken = () => this._adminTokenSession || null;
+    });
+
     this.els.panelBody.querySelector('#stPublishBtn')?.addEventListener('click', async () => {
+      const tokenEl = this.els.panelBody.querySelector('#stAdminTokenInput');
+      if (tokenEl) {
+        this._adminTokenSession = tokenEl.value.trim();
+        if (this._adminTokenSession) {
+          this.studio.getAdminToken = () => this._adminTokenSession;
+        }
+      }
       const res = await this.studio.publishVersion();
       if (res.ok) {
         this.showToast(`Published ${res.version.versionId} (${res.version.persistenceMode})`);
@@ -2578,7 +2899,20 @@ export class UIController {
       }
     });
 
-    this.els.panelBody.querySelector('#stRollbackBtn')?.addEventListener('click', () => {
+    this.els.panelBody.querySelector('#stRollbackBtn')?.addEventListener('click', async () => {
+      const tokenEl = this.els.panelBody.querySelector('#stAdminTokenInput');
+      if (tokenEl && tokenEl.value.trim()) {
+        this._adminTokenSession = tokenEl.value.trim();
+        this.studio.getAdminToken = () => this._adminTokenSession;
+      }
+      if (this.studio.getAdminToken?.()) {
+        const srv = await this.studio.rollbackServerVersion();
+        if (srv.ok) {
+          this.showToast(`Rolled back server revision (${srv.versionId})`);
+          this.renderStudioView();
+          return;
+        }
+      }
       if (this.studio.rollbackVersion()) {
         this.showToast('Rolled back to saved version');
         this.renderStudioView();
@@ -2598,7 +2932,19 @@ export class UIController {
       a.download = `${this.data.venue.id || 'venue'}-bulk-qr-cards.html`;
       a.click();
       URL.revokeObjectURL(url);
-      this.state.emit('qr.generated', { bulk: true });
+      this.state.emit('qr.generated', { bulk: true, format: 'html' });
+    });
+
+    this.els.panelBody.querySelector('#stBulkQrZipBtn')?.addEventListener('click', () => {
+      const zipBytes = this.studio.exportBulkQRZip();
+      const blob = new Blob([zipBytes], { type: 'application/zip' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${this.data.venue.id || 'venue'}-bulk-qr-archive.zip`;
+      a.click();
+      URL.revokeObjectURL(url);
+      this.state.emit('qr.generated', { bulk: true, format: 'zip' });
     });
 
     this.els.panelBody.querySelector('#stExportBtn')?.addEventListener('click', () => {
@@ -2630,8 +2976,8 @@ export class UIController {
       <div class="modal-body">
         <p class="hint-text">
           ${esc(lang === 'ar'
-            ? 'يدعم الاستيراد المتجهي الحتمي لملفات SVG و GeoJSON و Venue JSON و ASCII DXF، وتحليل الرؤية الحاسوبية لمخططات PNG/JPEG مع معايرة المقياس وفحص الطوبولوجيا قبل النشر.'
-            : 'Supports deterministic vector extraction for SVG, GeoJSON, Venue JSON, and ASCII DXF, plus CV contour/corridor extraction for PNG/JPEG floor plans with scale calibration & review before publishing.')}
+            ? 'يدعم الاستيراد المتجهي الحتمي لملفات SVG و PDF و GeoJSON و Venue JSON و ASCII DXF، وتحليل الرؤية الحاسوبية لمخططات PNG/JPEG، وتركيب مجسمات GLB ثلاثية الأبعاد مع فحص الطوبولوجيا قبل النشر.'
+            : 'Supports deterministic vector extraction for SVG, PDF, GeoJSON, Venue JSON, and ASCII DXF, CV contour/corridor extraction for PNG/JPEG floor plans, and 3D GLB scene attachment with scale calibration & review before publishing.')}
         </p>
 
         <div class="card">
@@ -2657,8 +3003,8 @@ export class UIController {
             </label>
           </div>
           <label class="btn-primary" style="text-align:center;cursor:pointer;margin-top:6px">
-            ⬆ ${esc(lang === 'ar' ? 'اختر ملف مخطط (SVG, GeoJSON, JSON, DXF, PNG, JPG)' : 'Upload Floor Plan (SVG, GeoJSON, JSON, DXF, PNG, JPG)')}
-            <input type="file" id="impFileInput" accept=".svg,.geojson,.json,.dxf,.png,.jpg,.jpeg,.glb,.gltf" hidden />
+            ⬆ ${esc(lang === 'ar' ? 'اختر ملف مخطط أو مجسم (SVG, PDF, GeoJSON, JSON, DXF, PNG, JPG, GLB)' : 'Upload Floor Plan or 3D GLB (SVG, PDF, GeoJSON, JSON, DXF, PNG, JPG, GLB)')}
+            <input type="file" id="impFileInput" accept=".svg,.pdf,.geojson,.json,.dxf,.png,.jpg,.jpeg,.glb,.gltf" hidden />
           </label>
         </div>
 
@@ -2735,7 +3081,7 @@ export class UIController {
             r.onerror = rej;
             r.readAsDataURL(file);
           });
-        } else if (ext === 'glb') {
+        } else if (ext === 'glb' || ext === 'pdf') {
           content = await file.arrayBuffer();
         } else {
           content = await file.text();
@@ -2748,6 +3094,24 @@ export class UIController {
           calibratedWidthMeters,
         });
         if (ingested.isAssetOnly) {
+          if (ext === 'glb' && this.map3d?.assets?.parseGLTFBuffer && this.map3d?.attachImportedGLB) {
+            const gltf = await this.map3d.assets.parseGLTFBuffer(content);
+            if (gltf?.scene) {
+              const hall = this.data?.venue?.hall || { width: 120, depth: 80 };
+              const cx = (hall.width || 120) * 0.5;
+              const cy = (hall.depth || 80) * 0.5;
+              this.map3d.attachImportedGLB(file.name.replace(/\.glb$/i, ''), gltf.scene, {
+                floorId: this.state.activeFloor || 'F1',
+                x: cx,
+                y: cy,
+              });
+              this.state.setView('3d');
+              this.map3d.flyTo(cx, cy, 24);
+              dlg.close();
+              this.showToast(`Attached 3D GLB Asset: ${ingested.fileName}`);
+              return;
+            }
+          }
           this.showToast(`Validated 3D Asset: ${ingested.fileName}`);
           return;
         }
@@ -2943,6 +3307,8 @@ export class UIController {
    * Phase 4 Universal Share & QR Modal:
    * Supports Native Web Share API, WhatsApp, Copy Link, Download PNG, Download SVG,
    * Print-Ready QR Card, and "You Are Here" QR Checkpoint generation!
+   * Finding #52: Gracefully catches QR byte-capacity overflow (>858 bytes) without breaking
+   * link sharing or truncating the URL!
    */
   openQRDialog(dialogEl, title, desc, targetUrl, entityTarget = null, isCheckpoint = false) {
     if (!dialogEl) return;
@@ -2951,7 +3317,14 @@ export class UIController {
       ? this.state.buildShareableURL({ checkpointId: entityTarget.id })
       : (targetUrl || this.state.buildShareableURL());
 
-    const qrSvg = generateQRSvg(activeUrl, 196);
+    let qrSvg = '';
+    let qrCapacityError = '';
+    try {
+      qrSvg = generateQRSvg(activeUrl, 196);
+    } catch {
+      qrCapacityError = t(lang, 'qrCapacityExceeded');
+    }
+
     const whatsappHref = `https://wa.me/?text=${encodeURIComponent(`${title} — ${activeUrl}`)}`;
     const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
@@ -2961,7 +3334,9 @@ export class UIController {
         <button type="button" class="pill-btn" data-close-dlg>${esc(t(lang, 'close'))}</button>
       </div>
       <div class="modal-body qr-modal-box">
-        ${qrSvg}
+        ${qrCapacityError
+          ? `<div class="unreachable-box" role="alert" data-qr-capacity-error>${esc(qrCapacityError)}</div>`
+          : qrSvg}
         <p class="hint-text">${esc(desc)}</p>
 
         ${entityTarget ? `
@@ -2977,14 +3352,21 @@ export class UIController {
             ? `<button type="button" class="btn-secondary" data-native-share>📤 ${esc(t(lang, 'nativeShare'))}</button>`
             : `<a class="btn-secondary" href="${esc(whatsappHref)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;text-align:center">💬 ${esc(t(lang, 'whatsappShare'))}</a>`}
           ${canNativeShare ? `<a class="btn-secondary" href="${esc(whatsappHref)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;text-align:center">💬 ${esc(t(lang, 'whatsappShare'))}</a>` : ''}
-          <button type="button" class="btn-secondary" data-dl-png>🖼 ${esc(t(lang, 'downloadPng'))}</button>
-          <button type="button" class="btn-secondary" data-dl-svg>⬇ ${esc(t(lang, 'downloadSvg'))}</button>
-          <button type="button" class="btn-secondary" data-print-qr>🖨️ ${esc(t(lang, 'printQrCard'))}</button>
+          ${!qrCapacityError ? `
+            <button type="button" class="btn-secondary" data-dl-png>🖼 ${esc(t(lang, 'downloadPng'))}</button>
+            <button type="button" class="btn-secondary" data-dl-svg>⬇ ${esc(t(lang, 'downloadSvg'))}</button>
+            <button type="button" class="btn-secondary" data-print-qr>🖨️ ${esc(t(lang, 'printQrCard'))}</button>
+          ` : ''}
         </div>
       </div>
     `;
 
-    this.state.emit('qr.generated', { url: activeUrl, entityId: entityTarget?.id || null, isCheckpoint });
+    this.state.emit('qr.generated', {
+      url: activeUrl,
+      entityId: entityTarget?.id || null,
+      isCheckpoint,
+      qrRendered: !qrCapacityError,
+    });
 
     dialogEl.querySelector('[data-close-dlg]')?.addEventListener('click', () => dialogEl.close());
     dialogEl.querySelector('[data-copy-link]')?.addEventListener('click', () => this.copyLink(activeUrl));
@@ -2998,6 +3380,7 @@ export class UIController {
     });
 
     dialogEl.querySelector('[data-dl-svg]')?.addEventListener('click', () => {
+      if (!qrSvg) return;
       const blob = new Blob([qrSvg], { type: 'image/svg+xml;charset=utf-8' });
       const u = URL.createObjectURL(blob);
       const a = document.createElement('a');

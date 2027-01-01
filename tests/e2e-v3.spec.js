@@ -34,7 +34,7 @@ test.describe('Nazzem Spatial Engine v3.0 — Full Acceptance & Security Suite',
     const health = await request.get('/api/health');
     expect(health.status()).toBe(200);
     const hJson = await health.json();
-    expect(hJson.version).toBe('3.0.0');
+    expect(['3.0.0', '3.1.0']).toContain(hJson.version);
     expect(health.headers()['x-content-type-options']).toBe('nosniff');
     expect(health.headers()['content-security-policy']).toContain("default-src 'self'");
 
@@ -240,7 +240,7 @@ test.describe('Nazzem Spatial Engine v3.0 — Full Acceptance & Security Suite',
     expect(rasterCount.units).toBeGreaterThanOrEqual(2);
     expect(rasterCount.calibrated).toBe(true);
 
-    // Edit unit in Studio, Publish Local Draft, verify version saved
+    // Edit unit in Studio, Publish Local Draft, verify full dataset saved AND actually survives page.reload()! (Finding #1)
     await page.evaluate(async () => {
       const eng = window.nazzemSpatialEngine;
       eng.studio.updateBooth('A-01', { publisherEn: 'Published Quantum Booth' });
@@ -249,6 +249,14 @@ test.describe('Nazzem Spatial Engine v3.0 — Full Acceptance & Security Suite',
     const versionsAfterPub = await page.evaluate(() => window.nazzemSpatialEngine.studio.getPublishedVersions());
     expect(versionsAfterPub.length).toBeGreaterThanOrEqual(1);
     expect(versionsAfterPub[0].persistenceMode).toBe('browser-local-draft');
+    expect(versionsAfterPub[0].dataset.booths.find(b => b.id === 'A-01')?.publisherEn).toBe('Published Quantum Booth');
+
+    await page.reload();
+    await page.waitForFunction(() => Boolean(window.nazzemSpatialEngine?.data));
+    const restoredPublisher = await page.evaluate(() =>
+      window.nazzemSpatialEngine.data.booths.find(b => b.id === 'A-01')?.publisherEn
+    );
+    expect(restoredPublisher).toBe('Published Quantum Booth');
   });
 
   test('5. WebGL-Unavailable Automatic 2D Fallback (/?nowebgl=1), Mobile Touch Targets (>=44px) & Lifecycle Teardown', async ({ browser }) => {

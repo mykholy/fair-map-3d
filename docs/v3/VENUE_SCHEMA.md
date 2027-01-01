@@ -67,7 +67,7 @@ Every unit in `booths[]` (booth, retail shop, hospital clinic, office room) and 
 | `entityType` | `string` | `'booth'`, `'shop'`, `'clinic'`, `'room'`, `'office'`, `'dining'`, `'facility'`. |
 | `floorId` / `section` | `string` | Calibrated floor ID (`F1`, `F2`) and wing/section grouping. |
 | `x, y, w, d, rotation, polygon` | `number / array` | Metric footprint bounding box + optional arbitrary `<polygon>` vertex ring. |
-| `template` | `string` | One of **19 3D templates**: `standard`, `small`, `medium`, `large`, `corner`, `island`, `open-front`, `premium`, `custom`, `sponsor`, `interactive`, `retail-store`, `anchor-store`, `kiosk-island`, `clinic-room`, `ward-suite`, `office-pod`, `conference-room`, `dining-unit`. |
+| `template` | `string` | One of **19 3D templates**: `standard`, `small`, `medium`, `large`, `corner`, `island`, `open-front`, `premium`, `custom-gallery`, `sponsor`, `interactive`, `retail-store`, `anchor-store`, `kiosk-island`, `clinic-room`, `ward-suite`, `office-pod`, `conference-room`, `dining-unit`. |
 | `nameAr` / `nameEn` (`publisherAr`/`En`) | `string` | Bilingual display names (cross-aliased automatically for v2 compatibility). |
 | `categoryAr` / `categoryEn` | `string` | Bilingual semantic category. |
 | `descriptionAr` / `descriptionEn` | `string` | Rich bilingual description. |

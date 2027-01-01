@@ -7,7 +7,7 @@ All automated scalability benchmarks in [`tests/benchmark-scalability.mjs`](../.
 - **Execution Environment**: Ubuntu 24.04 x86_64 Cloud VM (`HeadlessChrome/158.0.0.0`, viewport `1440×900`)
 - **WebGL Backend**: `ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)` — **CPU software rasterizer** (no discrete or integrated hardware GPU available in the headless VM).
 - **Important Engineering Disclosure**:
-  - `avgRenderMs` and `p95RenderMs` measure main-thread CPU WebGL command submission + SwiftShader software rasterization dispatch per frame during continuous 360° orbit rotation.
+  - In this v3.0 baseline report, `avgRenderMs` and `p95RenderMs` measure main-thread CPU WebGL command submission + SwiftShader software rasterization across 6 synchronous renders while alternating camera x-position (`p95RenderMs` = maximum of those 6 samples). See [`docs/v3.1/PERFORMANCE_REPORT.md`](../v3.1/PERFORMANCE_REPORT.md) for the expanded v3.1 60-frame continuous 360° orbit + Studio drag + input-latency benchmark suite.
   - Under **SwiftShader CPU rasterization**, software pixel shading dominates execution time and **must not** be reported as representative real-device hardware GPU frame rates.
   - Conversely, **architectural invariants**—**`O(1)` draw calls**, **triangle counts**, **idle `requestAnimationFrame` count (`0`)**, **texture/geometry counts**, and **10-cycle GPU buffer/texture/geometry memory deltas (`0/0/0`)**—are deterministic engine properties independent of the host GPU driver.
 

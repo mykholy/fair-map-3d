@@ -7,18 +7,20 @@ TypeScript declarations are shipped at [`types/nazzem-spatial-engine.d.ts`](../.
 ```ts
 import { NazzemSpatialEngine } from './src/FairMapEngine.js';
 
-const engine = await NazzemSpatialEngine.initialize({
+const engine = new NazzemSpatialEngine({
   venueId: 'mall', // or apiUrl: 'https://api.nazzem.arrays.sa/api/v1/spatial/venues/mall/map'
   aiEndpoint: '/api/ai/guide',
   publishEndpoint: '/api/v1/spatial/venues/mall/publish',
   onAnalytics: (ev) => console.log('[Nazzem Telemetry]', ev),
 });
 
-// Listen to structured Phase 13 lifecycle events
+// Listen to structured Phase 13 lifecycle events BEFORE awaiting initialize() so initial map.ready is received
 engine.on('map.ready', (e) => console.log('Ready:', e.detail));
 engine.on('entity.selected', (e) => console.log('Selected:', e.detail));
 engine.on('route.calculated', (e) => console.log('Route:', e.detail));
 engine.on('route.failed', (e) => console.warn('Unreachable:', e.detail));
+
+await engine.initialize();
 
 // Programmatic spatial control
 engine.switchFloor('F2');
