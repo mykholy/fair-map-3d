@@ -79,11 +79,13 @@ export class VoiceController extends EventTarget {
       rec.continuous = false;
 
       rec.onstart = () => {
+        if (this._recognition !== rec) return;
         this.listening = true;
         this.emit('sttstate', { listening: true });
       };
 
       rec.onresult = (event) => {
+        if (this._recognition !== rec) return;
         let finalTxt = '';
         let interimTxt = '';
         for (let i = event.resultIndex; i < event.results.length; i++) {
@@ -100,7 +102,9 @@ export class VoiceController extends EventTarget {
       };
 
       rec.onerror = (ev) => {
+        if (this._recognition !== rec) return;
         this.listening = false;
+        this._recognition = null;
         this.emit('sttstate', { listening: false });
         const err = { code: ev.error || 'STT_ERROR', message: ev.message || ev.error || 'Voice recognition failed' };
         onError?.(err);
@@ -108,6 +112,7 @@ export class VoiceController extends EventTarget {
       };
 
       rec.onend = () => {
+        if (this._recognition !== rec) return;
         this.listening = false;
         this._recognition = null;
         this.emit('sttstate', { listening: false });

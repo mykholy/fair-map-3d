@@ -32,6 +32,7 @@ export const ALLOWED_VISITOR_TOOLS = Object.freeze([
   'generate_entity_qr',
   'add_to_itinerary',
   'clear_route',
+  'clarify_ambiguous',
 ]);
 
 const ALLOWED_TOOL_SET = new Set(ALLOWED_VISITOR_TOOLS);
@@ -67,22 +68,24 @@ const FACILITY_INTENT_KEYWORDS = [
 ];
 
 export class SpatialAssistant {
-  /**
-   * @param {Object} deps
-   * @param {import('../state.js').AppState} deps.state
-   * @param {import('../search/DiscoveryEngine.js').DiscoveryEngine} deps.searchEngine
-   * @param {import('../navigation/WayfindingEngine.js').WayfindingEngine} deps.router
-   * @param {Object} deps.actions - Engine/UI action callbacks
-   * @param {string|null} [deps.serverEndpoint] - Optional server-side AI proxy (`/api/ai/guide`)
-   */
-  constructor({ state, searchEngine, router, actions = {}, serverEndpoint = null }) {
+  constructor({ state, searchEngine, router, actions = {}, serverEndpoint = null, requestTimeoutMs = 4500 }) {
     this.state = state;
     this.searchEngine = searchEngine;
     this.router = router;
     this.actions = actions;
     this.serverEndpoint = serverEndpoint;
+    this.requestTimeoutMs = Math.max(500, Number(requestTimeoutMs) || 4500);
     this.providerMode = 'local-deterministic';
     this.history = [];
+    this.pendingClarification = null;
+    this._activeAbort = null;
+  }
+
+  cancelPendingRequest() {
+    if (this._activeAbort) {
+      this._activeAbort.abort();
+      this._activeAbort = null;
+    }
   }
 
   getOriginTarget() {
@@ -93,6 +96,41 @@ export class SpatialAssistant {
     if (/[\u0600-\u06FF]/.test(text)) return 'ar';
     if (/[a-zA-Z]/.test(text)) return 'en';
     return this.state.lang || 'ar';
+  }
+
+  _buildSafeVenueContext() {
+    const data = this.state.data;
+    if (!data) return { venueId: this.state.venueId, entities: [] };
+    const entities = [];
+    for (const b of (data.booths || []).slice(0, 180)) {
+      entities.push({
+        id: b.id,
+        code: b.code,
+        nameAr: sanitizeMetadataForPrompt(b.nameAr || b.publisherAr).slice(0, 64),
+        nameEn: sanitizeMetadataForPrompt(b.nameEn || b.publisherEn).slice(0, 64),
+        type: b.entityType || 'unit',
+        floorId: b.floorId || 'F1',
+      });
+    }
+    for (const f of (data.facilities || []).slice(0, 70)) {
+      entities.push({
+        id: f.id,
+        code: f.code || f.id,
+        nameAr: sanitizeMetadataForPrompt(f.nameAr).slice(0, 64),
+        nameEn: sanitizeMetadataForPrompt(f.nameEn).slice(0, 64),
+        type: f.type || 'facility',
+        floorId: f.floorId || 'F1',
+      });
+    }
+    return {
+      venueId: data.venue?.id || this.state.venueId,
+      venueName: sanitizeMetadataForPrompt(data.venue?.nameEn || data.venue?.nameAr || ''),
+      activeFloor: this.state.activeFloor || 'F1',
+      originId: this.getOriginTarget()?.id || 'gate-1',
+      accessibleOnly: Boolean(this.state.accessibleOnly),
+      floors: (data.venue?.floors || []).map(fl => fl.id),
+      entities,
+    };
   }
 
   /**
@@ -112,6 +150,29 @@ export class SpatialAssistant {
     const lang = args.lang || this.state.lang || 'ar';
 
     switch (toolName) {
+      case 'clarify_ambiguous': {
+        const rawCands = Array.isArray(args.candidates) ? args.candidates : [];
+        const resolved = rawCands
+          .map(c => (typeof c === 'string' ? this.state.resolveTarget(c) : this.state.resolveTarget(c?.id)))
+          .filter(Boolean)
+          .slice(0, 4);
+        if (resolved.length === 0) {
+          return { ok: false, tool: toolName, error: 'ENTITY_NOT_FOUND' };
+        }
+        if (resolved.length === 1) {
+          return this.executeTool('select_entity', { entityId: resolved[0].id, lang });
+        }
+        this.pendingClarification = resolved;
+        const choices = resolved.map((t, idx) => ({
+          option: idx + 1,
+          id: t.id,
+          code: t.item?.code || t.id,
+          name: this.state.getTargetName(t),
+          floorId: t.item?.floorId || 'F1',
+        }));
+        return { ok: true, tool: toolName, choices };
+      }
+
       case 'search_entities': {
         const q = sanitizeMetadataForPrompt(args.query || '');
         const res = this.searchEngine.searchInstant(q);
@@ -233,7 +294,7 @@ export class SpatialAssistant {
           this.state.lastRouteError = detailed.errorReason;
           this.state.setSelected(toT, false);
           this.state.panelMode = 'route';
-          this.state.setRoute(null, fromT.id, toT.id);
+          this.state.setRoute(null, fromT.id, toT.id, { errorReason: detailed.errorReason });
           return { ok: false, tool: toolName, error: detailed.errorReason || 'UNREACHABLE_DESTINATION' };
         }
         this.state.lastRouteError = null;
@@ -253,6 +314,11 @@ export class SpatialAssistant {
       }
 
       case 'calculate_multi_stop_route': {
+        // Finding #10: Honor wheelchair accessibility requested in the multi-stop utterance as well as state.accessibleOnly
+        if (args.accessibleOnly !== undefined) {
+          this.state.accessibleOnly = Boolean(args.accessibleOnly);
+        }
+        const useAccessible = Boolean(args.accessibleOnly ?? this.state.accessibleOnly);
         const origin = args.fromId ? (this.state.resolveTarget(args.fromId) || this.getOriginTarget()) : this.getOriginTarget();
         let stopIds = Array.isArray(args.stopIds) && args.stopIds.length > 0
           ? args.stopIds
@@ -266,24 +332,31 @@ export class SpatialAssistant {
           return { ok: false, tool: toolName, error: 'NO_STOPS_PROVIDED' };
         }
         const ordered = this.router.optimizeVisitOrder(origin, stopTargets, Boolean(args.roundTrip), {
-          accessibleOnly: this.state.accessibleOnly,
+          accessibleOnly: useAccessible,
           closedEdges: this.state.closedEdges,
         });
         this.state.setVisitOrder(ordered.map(s => s.id));
         const multiRoute = this.router.computeMultiStopRoute(origin, ordered, Boolean(args.roundTrip), lang, {
-          accessibleOnly: this.state.accessibleOnly,
+          accessibleOnly: useAccessible,
           closedEdges: this.state.closedEdges,
           walkingSpeedMpm: this.state.walkingSpeedMpm,
         });
-        if (!multiRoute) return { ok: false, tool: toolName, error: 'MULTI_STOP_UNREACHABLE' };
+        if (!multiRoute) {
+          return {
+            ok: false,
+            tool: toolName,
+            error: useAccessible ? 'NO_ACCESSIBLE_PATH' : 'MULTI_STOP_UNREACHABLE',
+          };
+        }
         this.state.panelMode = 'route';
-        this.state.setRoute(multiRoute);
+        this.state.setRoute(multiRoute, origin.id, null);
         return {
           ok: true,
           tool: toolName,
           stops: ordered.map(s => this.state.getTargetName(s)),
           distance: multiRoute.distance,
           minutes: multiRoute.minutes,
+          accessibleOnly: Boolean(multiRoute.accessibleOnly),
         };
       }
 
@@ -312,7 +385,6 @@ export class SpatialAssistant {
         this.state.setView('3d');
         let activeRoute = this.state.route;
         if (!activeRoute) {
-          // Build a scenic showcase route across the active floor if no route is active yet
           const origin = this.getOriginTarget();
           const firstBooth = this.state.data?.booths?.find(b => (b.floorId || 'F1') === (origin?.item?.floorId || 'F1')) || this.state.data?.booths?.[0];
           if (origin && firstBooth) {
@@ -381,12 +453,29 @@ export class SpatialAssistant {
     const norm = normalizeArabic(text);
     const lang = this.detectResponseLang(text);
 
-    // 1. Share route / mobile handoff ("شارك المسار ده على الموبايل", "share route", "send to phone")
+    // 0. Follow-up conversational disambiguation reply ("1", "2", "الأول", "الثاني", "first", "second")
+    if (this.pendingClarification && this.pendingClarification.length > 0) {
+      let pickIdx = -1;
+      if (/^(?:1|١|الاول|اول|first|option 1)$/i.test(norm)) pickIdx = 0;
+      else if (/^(?:2|٢|الثاني|تاني|second|option 2)$/i.test(norm)) pickIdx = 1;
+      else if (/^(?:3|٣|الثالث|تالت|third|option 3)$/i.test(norm)) pickIdx = 2;
+      if (pickIdx >= 0 && this.pendingClarification[pickIdx]) {
+        const chosen = this.pendingClarification[pickIdx];
+        this.pendingClarification = null;
+        return { tool: 'calculate_route', args: { toId: chosen.id, lang } };
+      }
+      this.pendingClarification = null;
+    }
+
+    // Detect wheelchair accessibility preference early so EVERY routing branch inherits it (Finding #10)
+    const wantsAccessible = /((?:ال|لل)?كرسي\s*(?:ال)?متحرك|ذوي\s*(?:ال)?اعاقه|بدون\s*(?:سلم|سلالم|درج)|ميسر|wheelchair|accessible|step[- ]?free)/i.test(norm);
+
+    // 1. Share route / mobile handoff
     if (/(شارك|ابعت|انقل).*(مسار|طريق|موبايل|جوال|هاتف)|share.*(route|mobile|phone)|qr.*route/i.test(norm)) {
       return { tool: 'share_route', args: { lang } };
     }
 
-    // 2. Generate QR for specific entity ("رمز qr", "كيو ار")
+    // 2. Generate QR for specific entity
     if (/(qr|كيو ار|باركود)/.test(norm)) {
       const codeMatch = text.match(/\b([A-Za-z]{1,4}\s*[-_]?\s*\d{1,4})\b/);
       return {
@@ -395,12 +484,12 @@ export class SpatialAssistant {
       };
     }
 
-    // 3. Guided tour ("لف بيا المعرض", "جولة", "خدني جولة", "guided tour", "tour the venue")
+    // 3. Guided tour
     if (/(لف بيا|لففني|خدني جوله|ابدا جوله|جوله في|جوله موجهه|guided tour|tour the|walk me around)/i.test(norm)) {
       return { tool: 'start_guided_tour', args: { lang } };
     }
 
-    // 4. Switch Floor ("اعرضلي الطابق الثاني", "الدور الثاني", "الطابق الاول", "floor 2", "second floor", "ground floor")
+    // 4. Switch Floor
     if (/(طابق|دور|الدور|الطابق|floor|level)\s*(?:ال)?(ثاني|تاني|2|second|f2)/i.test(norm) || /\bf2\b/i.test(norm)) {
       return { tool: 'switch_floor', args: { floorId: 'F2', lang } };
     }
@@ -408,7 +497,7 @@ export class SpatialAssistant {
       return { tool: 'switch_floor', args: { floorId: 'F1', lang } };
     }
 
-    // 5. Switch 2D / 3D View ("حول 2d", "خريطة ثنائية", "switch to 2d", "3d view")
+    // 5. Switch 2D / 3D View
     if (/\b2d\b|ثنائيه الابعاد|مسقط افقي/i.test(norm)) {
       return { tool: 'switch_view', args: { view: '2d', lang } };
     }
@@ -416,36 +505,74 @@ export class SpatialAssistant {
       return { tool: 'switch_view', args: { view: '3d', lang } };
     }
 
-    // 6. Clear / cancel route ("الغي المسار", "مسح المسار", "clear route", "cancel navigation")
+    // 6. Clear / cancel route
     if (/(الغي|امسح|وقف|انهاء).*(مسار|توجيه|ملاحه)|(clear|cancel|stop)\s+(route|navigation)/i.test(norm)) {
       return { tool: 'clear_route', args: { lang } };
     }
 
-    // 7. Read route instructions ("اقرا التعليمات", "خطوات الطريق", "read instructions", "route steps")
+    // 7. Read route instructions
     if (/(اقرا|قولي|اعرض).*(خطوات|اتجاهات|تعليمات)|(read|get|show|speak).*(instructions|steps|directions)/i.test(norm)) {
       return { tool: 'get_route_instructions', args: { lang } };
     }
 
-    // 8. Multi-stop trip / itinerary ("اعملي رحلة للأجنحة دي", "مسار متعدد", "رحلة لـ A-12 و C-43", "itinerary", "multi-stop")
+    // 8. Finding #49: "Add to itinerary" MUST run before generic multi-stop itinerary branch so it appends rather than overwrites
+    if (/(ضيف|اضف).*(زيارت|قائم|رحلت)|\badd\b.*\bto\s+(?:my\s+)?(visit|itinerary|trip)\b/i.test(norm)) {
+      const codeM = text.match(/\b([A-Za-z]{1,4}\s*[-_]?\s*\d{1,4})\b/);
+      return { tool: 'add_to_itinerary', args: { entityId: codeM ? normalizeEntityCode(codeM[1]) : undefined, lang } };
+    }
+
+    // 9. Multi-stop trip / itinerary (carries wantsAccessible per Finding #10)
     const allCodes = [...text.matchAll(/\b([A-Za-z]{1,4}\s*[-_]\s*\d{1,4})\b/g)].map(m => normalizeEntityCode(m[1]));
     if (/(رحله|زياره مجمعه|عده محطات|الاجنحه دي|المحطات دي|itinerary|multi[- ]?stop|plan a trip)/i.test(norm) || allCodes.length >= 2) {
       let stopIds = allCodes;
       if (stopIds.length === 0 && this.state.visitList.length > 0) {
         stopIds = [...this.state.visitList];
       } else if (stopIds.length === 0) {
-        // Pick up to 3 featured booths on the current floor so "اعملي رحلة للأجنحة دي" works out-of-the-box!
         stopIds = (this.state.data?.booths || []).slice(0, 3).map(b => b.id);
       }
-      return { tool: 'calculate_multi_stop_route', args: { stopIds, lang } };
+      return {
+        tool: 'calculate_multi_stop_route',
+        args: {
+          stopIds,
+          accessibleOnly: wantsAccessible ? true : undefined,
+          lang,
+        },
+      };
     }
 
-    // 9. Accessibility flag detection ("كرسي متحرك", "للكرسي المتحرك", "ذوي الإعاقة", "بدون درج", "wheelchair", "accessible", "step-free")
-    const wantsAccessible = /((?:ال|لل)?كرسي\s*(?:ال)?متحرك|ذوي\s*(?:ال)?اعاقه|بدون\s*(?:سلم|سلالم|درج)|ميسر|wheelchair|accessible|step[- ]?free)/i.test(norm);
+    // 10. Finding #50: Explicit starting origin ("أنا عند بوابة 2", "start from gate 2", "set origin to gate 3") BEFORE generic facility keywords
+    const originGateMatch = norm.match(/(?:انا عند|انا في|ابدا من|موقعي عند|i am at|i'm at|start from|starting from|set origin(?:\s+to)?)\s+(?:بوابه|مدخل|gate|entrance)?\s*(\d+|[a-z]+-\d+)/i);
+    if (originGateMatch) {
+      const token = originGateMatch[1];
+      const gateId = /^\d+$/.test(token)
+        ? `gate-${token}`
+        : (/^gate-\d+$/i.test(token) ? token.toLowerCase() : normalizeEntityCode(token));
+      const resolvedOrigin = this.state.resolveTarget(gateId);
+      if (resolvedOrigin) {
+        return { tool: 'set_origin', args: { originId: resolvedOrigin.id, lang } };
+      }
+    }
 
-    // 10. Nearest Facility ("وديني أقرب دورة مياه", "عاوز أقرب كافيه", "nearest restroom", "closest cafe")
+    // 11. Finding #50: Explicit Booth / Unit / Clinic Code Navigation ("take me to clinic CL-202", "عاوز أروح جناح A-26") BEFORE generic facility keywords
+    const unitCodeMatch = text.match(/\b([A-Za-z]{1,4}\s*[-_]?\s*\d{1,4})\b/);
+    if (unitCodeMatch) {
+      const candidateCode = normalizeEntityCode(unitCodeMatch[1]);
+      const resolved = this.state.resolveTarget(candidateCode);
+      if (resolved) {
+        return {
+          tool: 'calculate_route',
+          args: {
+            toId: resolved.id,
+            accessibleOnly: wantsAccessible ? true : undefined,
+            lang,
+          },
+        };
+      }
+    }
+
+    // 12. Nearest Facility ("وديني أقرب دورة مياه", "عاوز أقرب كافيه", "nearest restroom", "closest cafe")
     for (const entry of FACILITY_INTENT_KEYWORDS) {
       if (entry.patterns.some(p => norm.includes(normalizeArabic(p)))) {
-        // Check if asking specifically for nearest or general facility type
         if (/(اقرب|وديني|ودني|عاوز|عايز|ابي|ابغي|فين|وين|nearest|closest|find|where|take me|navigate)/i.test(norm) || norm.length <= 24) {
           return {
             tool: 'get_nearest_facility',
@@ -460,28 +587,10 @@ export class SpatialAssistant {
       }
     }
 
-    // 11. Set starting origin ("أنا عند بوابة 2", "ابدأ من بوابة 3", "set origin to gate 2", "i am at")
-    const originGateMatch = norm.match(/(?:انا عند|انا في|ابدا من|موقعي عند|i am at|start from|set origin)\s+(?:بوابه|مدخل|gate|entrance)?\s*(\d+|[a-z]+-\d+)/i);
-    if (originGateMatch) {
-      const token = originGateMatch[1];
-      const gateId = /^\d+$/.test(token) ? `gate-${token}` : normalizeEntityCode(token);
-      if (this.state.resolveTarget(gateId)) {
-        return { tool: 'set_origin', args: { originId: gateId, lang } };
-      }
-    }
-
-    // 12. Add to itinerary ("ضيف لقائمة زيارتي", "add to itinerary", "add to visit")
-    if (/(ضيف|اضف).*(زيارت|قائم)|add to (visit|itinerary)/i.test(norm)) {
-      const codeM = text.match(/\b([A-Za-z]{1,4}\s*[-_]?\s*\d{1,4})\b/);
-      return { tool: 'add_to_itinerary', args: { entityId: codeM ? normalizeEntityCode(codeM[1]) : undefined, lang } };
-    }
-
     // 13. Pure wheelchair / accessible route toggle or reroute ("عاوز مسار مناسب للكرسي المتحرك")
     if (wantsAccessible) {
-      const codeM = text.match(/\b([A-Za-z]{1,4}\s*[-_]?\s*\d{1,4})\b/);
-      let targetId = codeM ? normalizeEntityCode(codeM[1]) : (this.state.routeToId || this.state.selected?.id);
+      let targetId = this.state.routeToId || this.state.selected?.id;
       if (!targetId) {
-        // Pick an upper-floor or primary destination so accessible elevator/ramp routing is immediately demonstrated!
         const f2Dest = (this.state.data?.booths || []).find(b => b.floorId === 'F2')
           || (this.state.data?.venue?.zones || []).find(z => z.floorId === 'F2')
           || this.state.data?.booths?.[0];
@@ -493,20 +602,7 @@ export class SpatialAssistant {
       };
     }
 
-    // 14. Explicit Booth / Unit Code Navigation ("عاوز أروح جناح A-26", "جناح A12", "booth C-43")
-    const unitCodeMatch = text.match(/\b([A-Za-z]{1,4}\s*[-_]?\s*\d{1,4})\b/);
-    if (unitCodeMatch) {
-      const candidateCode = normalizeEntityCode(unitCodeMatch[1]);
-      const resolved = this.state.resolveTarget(candidateCode);
-      if (resolved) {
-        return {
-          tool: 'calculate_route',
-          args: { toId: resolved.id, lang },
-        };
-      }
-    }
-
-    // 15. Named Exhibitor / Store / Clinic / POI Lookup ("فين دار جورس؟", "وين جورس", "عاوز أروح دار الشروق", "where is Jors?")
+    // 14. Named Exhibitor / Store / Clinic / POI Lookup with Conversational Disambiguation
     const cleanedQuery = norm
       .replace(/^(وديني|ودني|عاوز اروح|عايز اروح|ابي اروح|ابغي اروح|اريد الذهاب الي|وجهني الي|فين|وين|اين|ابحث عن|دور علي|where is|take me to|navigate to|go to|find|search for)\s+/i, '')
       .replace(/[؟?!.,]/g, '')
@@ -514,8 +610,36 @@ export class SpatialAssistant {
 
     if (cleanedQuery) {
       const instant = this.searchEngine.searchInstant(cleanedQuery);
-      const bestEntity = instant.exactBooth
-        || instant.publishers[0]
+      if (instant.exactBooth) {
+        return { tool: 'select_entity', args: { entityId: instant.exactBooth.id, query: cleanedQuery, lang } };
+      }
+
+      // Conversational disambiguation ONLY when no unique exact title match exists and 2+ entities match a single-token/identical name
+      const qNormClean = normalizeArabic(cleanedQuery);
+      const exactTitleMatches = instant.publishers.filter(b =>
+        normalizeArabic(b.nameAr || b.publisherAr) === qNormClean ||
+        normalizeArabic(b.nameEn || b.publisherEn) === qNormClean
+      );
+      if (exactTitleMatches.length === 1) {
+        return { tool: 'select_entity', args: { entityId: exactTitleMatches[0].id, query: cleanedQuery, lang } };
+      }
+      const isSingleGenericWord = !qNormClean.includes(' ') && qNormClean.length <= 10;
+      const closeUnits = exactTitleMatches.length >= 2
+        ? exactTitleMatches
+        : (isSingleGenericWord
+            ? instant.publishers.filter(b =>
+                normalizeArabic(b.nameAr || b.publisherAr).includes(qNormClean) ||
+                normalizeArabic(b.nameEn || b.publisherEn).includes(qNormClean)
+              )
+            : []);
+      if (closeUnits.length >= 2) {
+        return {
+          tool: 'clarify_ambiguous',
+          args: { candidates: closeUnits.slice(0, 3).map(b => b.id), query: cleanedQuery, lang },
+        };
+      }
+
+      const bestEntity = instant.publishers[0]
         || instant.facilities[0]
         || (instant.zones && instant.zones[0]);
       if (bestEntity) {
@@ -530,7 +654,7 @@ export class SpatialAssistant {
     return { tool: 'search_entities', args: { query: text, lang } };
   }
 
-  formatReply(intent, result, lang = 'ar') {
+  formatReply(intent, result, lang = 'ar', customServerReply = '') {
     if (!result.ok) {
       if (result.error === 'NO_ACCESSIBLE_PATH') {
         return lang === 'ar'
@@ -547,6 +671,17 @@ export class SpatialAssistant {
         : 'Could not find a matching destination in the active venue dataset. Try a unit code or facility name.';
     }
 
+    if (intent.tool === 'clarify_ambiguous' && Array.isArray(result.choices)) {
+      const list = result.choices.map(c => `${c.option}) ${c.name} (${c.floorId})`).join(' · ');
+      return lang === 'ar'
+        ? `وجدت عدة وجهات متقاربة: ${list}. أرسل رقم الخيار المطلوب (1 أو 2) لتوجيهك فورًا.`
+        : `Found multiple matching destinations: ${list}. Reply with 1 or 2 to start routing.`;
+    }
+
+    if (customServerReply && intent.tool !== 'calculate_route' && intent.tool !== 'get_nearest_facility') {
+      return sanitizeMetadataForPrompt(customServerReply);
+    }
+
     switch (intent.tool) {
       case 'get_nearest_facility':
         return lang === 'ar'
@@ -558,8 +693,8 @@ export class SpatialAssistant {
           : `Calculated ${result.accessibleOnly ? 'accessible ♿ ' : ''}route from “${result.from}” to “${result.to}” (${result.distance} m · ~${result.minutes} min).`;
       case 'calculate_multi_stop_route':
         return lang === 'ar'
-          ? `تم تنظيم رحلة مرتبة تشمل ${result.stops.length} محطات (${result.stops.join(' ← ')}) بطول إجمالي ${result.distance} م (~${result.minutes} د).`
-          : `Created an optimized ${result.stops.length}-stop itinerary (${result.stops.join(' → ')}), total ${result.distance} m (~${result.minutes} min).`;
+          ? `تم تنظيم رحلة مرتبة${result.accessibleOnly ? ' ميسّرة ♿' : ''} تشمل ${result.stops.length} محطات (${result.stops.join(' ← ')}) بطول إجمالي ${result.distance} م (~${result.minutes} د).`
+          : `Created an optimized ${result.accessibleOnly ? 'accessible ♿ ' : ''}${result.stops.length}-stop itinerary (${result.stops.join(' → ')}), total ${result.distance} m (~${result.minutes} min).`;
       case 'select_entity':
         return lang === 'ar'
           ? `وجدت «${result.name}» في الطابق ${result.floorId}. تم تحديد الموقع وحساب المسار إليه.`
@@ -617,8 +752,8 @@ export class SpatialAssistant {
   }
 
   /**
-   * Processes a natural-language query end-to-end (tries optional server-side LLM proxy if configured,
-   * otherwise runs the deterministic local intent engine immediately).
+   * Processes a natural-language query end-to-end (tries optional server-side LLM proxy with a strict
+   * AbortController deadline covering fetch + body read, falling back immediately to deterministic local resolver).
    */
   async processUserMessage(rawText) {
     const cleanText = String(rawText || '').trim().slice(0, 320);
@@ -629,17 +764,26 @@ export class SpatialAssistant {
 
     let intent = null;
     let usedProvider = 'local-deterministic';
+    let serverReply = '';
 
-    if (this.serverEndpoint) {
+    if (this.serverEndpoint && !this.pendingClarification) {
+      this.cancelPendingRequest();
+      const ctrl = new AbortController();
+      this._activeAbort = ctrl;
+      // Finding #51: Enforce total deadline covering both fetch headers and response body parsing
+      const deadlineTimer = setTimeout(() => ctrl.abort(), this.requestTimeoutMs);
       try {
         const resp = await fetch(this.serverEndpoint, {
           method: 'POST',
+          signal: ctrl.signal,
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
+            query: cleanText,
             message: cleanText,
             venueId: this.state.venueId,
             activeFloor: this.state.activeFloor,
             lang,
+            venueContext: this._buildSafeVenueContext(),
           }),
         });
         if (resp.ok) {
@@ -647,10 +791,14 @@ export class SpatialAssistant {
           if (payload?.provider === 'server-llm' && payload?.tool && ALLOWED_TOOL_SET.has(payload.tool)) {
             intent = { tool: payload.tool, args: { ...(payload.args || {}), lang } };
             usedProvider = 'server-llm';
+            serverReply = typeof payload.reply === 'string' ? payload.reply : '';
           }
         }
       } catch {
-        // Gracefully fall back to local deterministic spatial command engine
+        // Gracefully fall back to local deterministic spatial command engine on timeout, abort, or offline
+      } finally {
+        clearTimeout(deadlineTimer);
+        if (this._activeAbort === ctrl) this._activeAbort = null;
       }
     }
 
@@ -661,7 +809,28 @@ export class SpatialAssistant {
 
     this.providerMode = usedProvider;
     const result = this.executeTool(intent.tool, intent.args);
-    const replyText = this.formatReply(intent, result, lang);
+    // If server-llm selected an entity that failed validation, fall back once to local deterministic resolver
+    if (!result.ok && usedProvider === 'server-llm' && result.error === 'ENTITY_NOT_FOUND') {
+      intent = this.resolveLocalIntent(cleanText);
+      usedProvider = 'local-deterministic';
+      this.providerMode = usedProvider;
+      const retryRes = this.executeTool(intent.tool, intent.args);
+      const retryReply = this.formatReply(intent, retryRes, lang);
+      const retryEntry = {
+        role: 'assistant',
+        text: retryReply,
+        tool: intent.tool,
+        args: intent.args,
+        result: retryRes,
+        providerMode: usedProvider,
+        ts: Date.now(),
+      };
+      this.history.push(retryEntry);
+      if (this.history.length > 40) this.history = this.history.slice(-40);
+      return retryEntry;
+    }
+
+    const replyText = this.formatReply(intent, result, lang, serverReply);
 
     const entry = {
       role: 'assistant',

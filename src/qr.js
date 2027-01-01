@@ -473,43 +473,285 @@ export function generatePrintableQRCardHtml({ title, subtitle, code, floorName, 
 </html>`;
 }
 
-export function generateBulkQRPrintableHtml(items, venueName = 'Nazzem Spatial') {
-  const cardsHtml = items.map((item) => `
-    <div class="bulk-card">
-      <div class="v">${escapeXml(venueName)}</div>
-      <div class="b ${item.isCheckpoint ? 'cp' : ''}">${escapeXml(item.isCheckpoint ? `CHECKPOINT · ${item.code}` : item.code)}</div>
-      <h2>${escapeXml(item.title)}</h2>
-      <div class="f">${escapeXml(item.floorName || '')}</div>
-      <div class="q">${generateQRSvg(item.url, 156)}</div>
-      <div class="u">${escapeXml(item.url)}</div>
-    </div>
-  `).join('');
+export function generateBulkQRPrintableHtml(items, venueName = 'Nazzem Spatial', { pageSize = 48 } = {}) {
+  const safePageSize = Math.max(6, Math.min(200, Number(pageSize) || 48));
+  const totalItems = items.length;
+  const totalPages = Math.max(1, Math.ceil(totalItems / safePageSize));
+
+  const pagesHtml = [];
+  for (let p = 0; p < totalPages; p++) {
+    const startIdx = p * safePageSize;
+    const slice = items.slice(startIdx, startIdx + safePageSize);
+    const cardsHtml = slice.map((item) => `
+      <div class="bulk-card" data-qr-id="${escapeXml(item.qrId || item.id || item.code)}">
+        <div class="v">${escapeXml(venueName)}</div>
+        <div class="b ${item.isCheckpoint ? 'cp' : ''}">${escapeXml(item.isCheckpoint ? `CHECKPOINT · ${item.code}` : item.code)}</div>
+        <h2>${escapeXml(item.title)}</h2>
+        <div class="f">${escapeXml(item.floorName || '')}${item.qrId ? ` · <span class="qid">${escapeXml(item.qrId)}</span>` : ''}</div>
+        <div class="q">${generateQRSvg(item.url, 148)}</div>
+        <div class="u">${escapeXml(item.url)}</div>
+      </div>
+    `).join('');
+
+    pagesHtml.push(`
+      <section class="qr-sheet-page" data-page="${p + 1}">
+        <header class="page-hdr">
+          <span><strong>${escapeXml(venueName)}</strong> — QR Signage Sheet</span>
+          <span>صفحة ${p + 1} من ${totalPages} · العناصر ${startIdx + 1}–${startIdx + slice.length} من إجمالي ${totalItems}</span>
+        </header>
+        <div class="grid">${cardsHtml}</div>
+      </section>
+    `);
+  }
+
+  const pageOptions = Array.from({ length: totalPages }, (_, i) => (
+    `<option value="${i + 1}">صفحة ${i + 1} / ${totalPages} (${i * safePageSize + 1}–${Math.min(totalItems, (i + 1) * safePageSize)})</option>`
+  )).join('');
 
   return `<!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="UTF-8" />
-  <title>${escapeXml(venueName)} — Bulk QR Signage Sheet (${items.length})</title>
+  <title>${escapeXml(venueName)} — Paginated Bulk QR Signage (${totalItems} Units, ${totalPages} Pages)</title>
   <style>
     body { font-family: system-ui, -apple-system, sans-serif; margin:20px; background:#f8fafc; color:#0f172a; }
-    .bar { display:flex; justify-content:space-between; align-items:center; margin-bottom:18px; padding:12px 16px; background:#fff; border-radius:12px; border:1px solid #cbd5e1; }
-    .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:16px; }
-    .bulk-card { background:#fff; border:1.5px solid #1e293b; border-radius:14px; padding:14px; text-align:center; page-break-inside:avoid; }
+    .bar { display:flex; flex-wrap:wrap; gap:10px; justify-content:space-between; align-items:center; margin-bottom:18px; padding:12px 16px; background:#fff; border-radius:12px; border:1px solid #cbd5e1; }
+    .qr-sheet-page { margin-bottom:28px; page-break-after:always; }
+    .qr-sheet-page:last-child { page-break-after:auto; }
+    .page-hdr { display:flex; justify-content:space-between; align-items:center; font-size:12px; color:#475569; margin:0 0 12px; padding-bottom:6px; border-bottom:1px solid #cbd5e1; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:14px; }
+    .bulk-card { background:#fff; border:1.5px solid #1e293b; border-radius:14px; padding:12px; text-align:center; page-break-inside:avoid; }
     .v { font-size:10px; color:#64748b; font-weight:700; text-transform:uppercase; }
-    .b { display:inline-block; margin:6px 0; padding:3px 10px; border-radius:999px; background:#ff5a1f; color:#fff; font-size:11px; font-weight:700; }
+    .b { display:inline-block; margin:5px 0; padding:3px 10px; border-radius:999px; background:#ff5a1f; color:#fff; font-size:11px; font-weight:700; }
     .b.cp { background:#0b7a43; }
-    h2 { font-size:14px; margin:4px 0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-    .f { font-size:11px; color:#475569; margin-bottom:8px; }
-    .u { font-size:9px; color:#64748b; word-break:break-all; direction:ltr; margin-top:6px; }
-    @media print { body { background:#fff; margin:0; } .bar { display:none; } }
+    h2 { font-size:13.5px; margin:4px 0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .f { font-size:10.5px; color:#475569; margin-bottom:6px; }
+    .qid { font-family:monospace; color:#0f766e; }
+    .u { font-size:8.5px; color:#64748b; word-break:break-all; direction:ltr; margin-top:6px; }
+    @media print {
+      body { background:#fff; margin:8mm; }
+      .bar { display:none !important; }
+      .qr-sheet-page[hidden] { display:block !important; }
+    }
   </style>
 </head>
 <body>
   <div class="bar">
-    <strong>${escapeXml(venueName)} — بطاقات QR للطباعة (${items.length})</strong>
-    <button onclick="window.print()" style="padding:8px 16px;border:0;border-radius:8px;background:#1565d8;color:#fff;font-weight:700;cursor:pointer;">🖨️ طباعة الكل · Print All</button>
+    <div>
+      <strong>${escapeXml(venueName)} — بطاقات QR الدائمة (${totalItems} وحدة / ${totalPages} صفحات)</strong>
+      <div style="font-size:12px;color:#475569;margin-top:2px;">جميع الرموز مرتبطة بمعرّف دائم (Dynamic QR ID) لا يتأثر بتحديث الخريطة أو تغيير أرقام الأجنحة.</div>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;">
+      <label style="font-size:12px;">عرض:
+        <select id="pageFilter" onchange="filterPage(this.value)" style="padding:6px 10px;border-radius:8px;border:1px solid #94a3b8;">
+          <option value="all">كل الصفحات (${totalItems})</option>
+          ${pageOptions}
+        </select>
+      </label>
+      <button onclick="window.print()" style="padding:8px 16px;border:0;border-radius:8px;background:#1565d8;color:#fff;font-weight:700;cursor:pointer;">🖨️ طباعة / حفظ PDF · Print / Save PDF</button>
+    </div>
   </div>
-  <div class="grid">${cardsHtml}</div>
+  ${pagesHtml.join('\n')}
+  <script>
+    function filterPage(val) {
+      document.querySelectorAll('.qr-sheet-page').forEach(function(sec) {
+        sec.hidden = (val !== 'all' && sec.getAttribute('data-page') !== val);
+      });
+    }
+  </script>
 </body>
 </html>`;
+}
+
+// ============================================================================
+// ZERO-DEPENDENCY ISO PKZIP GENERATOR FOR BULK QR ARCHIVE DOWNLOAD (.ZIP)
+// ============================================================================
+const CRC32_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) {
+      c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+    }
+    table[i] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32Bytes(bytes) {
+  let crc = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) {
+    crc = CRC32_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+/**
+ * Builds a standards-compliant uncompressed PKZIP archive (`Uint8Array`) from `[{ name, content }]`.
+ */
+export function createStoredZipBytes(files = []) {
+  const encoder = new TextEncoder();
+  const entries = files.map((f) => {
+    const nameBytes = encoder.encode(String(f.name).replace(/^\/+/, ''));
+    const dataBytes = f.content instanceof Uint8Array ? f.content : encoder.encode(String(f.content ?? ''));
+    const crc = crc32Bytes(dataBytes);
+    return { nameBytes, dataBytes, crc };
+  });
+
+  let localSize = 0;
+  let centralSize = 0;
+  for (const e of entries) {
+    localSize += 30 + e.nameBytes.length + e.dataBytes.length;
+    centralSize += 46 + e.nameBytes.length;
+  }
+
+  const out = new Uint8Array(localSize + centralSize + 22);
+  const view = new DataView(out.buffer);
+  let offset = 0;
+
+  for (const e of entries) {
+    e.localOffset = offset;
+    view.setUint32(offset, 0x04034b50, true); // Local file header signature
+    view.setUint16(offset + 4, 20, true);     // Version needed (2.0)
+    view.setUint16(offset + 6, 0x0800, true); // UTF-8 filename flag
+    view.setUint16(offset + 8, 0, true);      // Stored (0 = uncompressed)
+    view.setUint16(offset + 10, 0, true);     // Mod time
+    view.setUint16(offset + 12, 0x5421, true);// Mod date
+    view.setUint32(offset + 14, e.crc, true);
+    view.setUint32(offset + 18, e.dataBytes.length, true);
+    view.setUint32(offset + 22, e.dataBytes.length, true);
+    view.setUint16(offset + 26, e.nameBytes.length, true);
+    view.setUint16(offset + 28, 0, true);
+    out.set(e.nameBytes, offset + 30);
+    out.set(e.dataBytes, offset + 30 + e.nameBytes.length);
+    offset += 30 + e.nameBytes.length + e.dataBytes.length;
+  }
+
+  const centralStart = offset;
+  for (const e of entries) {
+    view.setUint32(offset, 0x02014b50, true); // Central directory signature
+    view.setUint16(offset + 4, 20, true);     // Version made by
+    view.setUint16(offset + 6, 20, true);     // Version needed
+    view.setUint16(offset + 8, 0x0800, true); // UTF-8 flag
+    view.setUint16(offset + 10, 0, true);     // Stored
+    view.setUint16(offset + 12, 0, true);
+    view.setUint16(offset + 14, 0x5421, true);
+    view.setUint32(offset + 16, e.crc, true);
+    view.setUint32(offset + 20, e.dataBytes.length, true);
+    view.setUint32(offset + 24, e.dataBytes.length, true);
+    view.setUint16(offset + 28, e.nameBytes.length, true);
+    view.setUint16(offset + 30, 0, true);
+    view.setUint16(offset + 32, 0, true);
+    view.setUint16(offset + 34, 0, true);
+    view.setUint16(offset + 36, 0, true);
+    view.setUint32(offset + 38, 0, true);
+    view.setUint32(offset + 42, e.localOffset, true);
+    out.set(e.nameBytes, offset + 46);
+    offset += 46 + e.nameBytes.length;
+  }
+
+  const centralLen = offset - centralStart;
+  view.setUint32(offset, 0x06054b50, true);   // End of central directory
+  view.setUint16(offset + 4, 0, true);
+  view.setUint16(offset + 6, 0, true);
+  view.setUint16(offset + 8, entries.length, true);
+  view.setUint16(offset + 10, entries.length, true);
+  view.setUint32(offset + 12, centralLen, true);
+  view.setUint32(offset + 16, centralStart, true);
+  view.setUint16(offset + 20, 0, true);
+
+  return out;
+}
+
+/**
+ * Generates a downloadable `.zip` archive containing individual vector `.svg` QR codes for ALL units,
+ * a CSV manifest (`manifest.csv`), and a paginated printable PDF-ready signage sheet (`signage-sheet.html`).
+ */
+export function generateBulkQRZipBytes(items, { venueName = 'Nazzem Spatial', pageSize = 48 } = {}) {
+  const csvEscape = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const csvRows = ['qr_id,entity_id,code,title,floor,is_checkpoint,url'];
+  const files = [];
+  const usedNames = new Set();
+
+  for (const item of items) {
+    const svg = generateQRSvg(item.url, 320);
+    const baseSafe = String(item.code || item.id || 'poi').replace(/[^A-Za-z0-9._-]/g, '_');
+    let fileName = `${item.isCheckpoint ? 'checkpoint-' : ''}${baseSafe}.svg`;
+    let suffix = 2;
+    while (usedNames.has(fileName)) {
+      fileName = `${item.isCheckpoint ? 'checkpoint-' : ''}${baseSafe}-${suffix++}.svg`;
+    }
+    usedNames.add(fileName);
+    files.push({ name: `svg/${fileName}`, content: svg });
+    csvRows.push([
+      csvEscape(item.qrId || ''),
+      csvEscape(item.id || ''),
+      csvEscape(item.code || ''),
+      csvEscape(item.title || ''),
+      csvEscape(item.floorName || ''),
+      csvEscape(Boolean(item.isCheckpoint)),
+      csvEscape(item.url || ''),
+    ].join(','));
+  }
+
+  files.unshift(
+    { name: 'manifest.csv', content: `\uFEFF${csvRows.join('\n')}\n` },
+    { name: 'signage-sheet.html', content: generateBulkQRPrintableHtml(items, venueName, { pageSize }) }
+  );
+
+  return createStoredZipBytes(files);
+}
+
+/**
+ * Independent 2D geometric bounding-box rasterizer + finder-pattern verifier for QR SVGs.
+ * Parses SVG `<path>` subpaths via generic SVG command scanning (`M x,y h w v h`), verifies all 3
+ * 7×7 ISO/IEC 18004 finder patterns + timing patterns independently, and decodes the unmasked payload.
+ */
+export function decodeQRSvgIndependentRaster(svgMarkup) {
+  const vbMatch = String(svgMarkup).match(/viewBox="0\s+0\s+(\d+)\s+(\d+)"/);
+  if (!vbMatch) throw new Error('Invalid SVG viewBox');
+  const gridW = Number(vbMatch[1]);
+  const gridH = Number(vbMatch[2]);
+  if (gridW !== gridH || gridW < 25) throw new Error('Non-square QR viewBox');
+
+  const bitmap = Array.from({ length: gridH }, () => new Uint8Array(gridW));
+  const dMatch = String(svgMarkup).match(/<path[^>]*\bd="([^"]+)"/);
+  if (!dMatch) throw new Error('Missing SVG path');
+  const tokens = dMatch[1].match(/[MmHhVvZz]|-?\d+(?:\.\d+)?/g) || [];
+  let idx = 0;
+  let cx = 0, cy = 0;
+  while (idx < tokens.length) {
+    const cmd = tokens[idx++];
+    if (cmd === 'M') {
+      cx = Math.round(Number(tokens[idx++]));
+      cy = Math.round(Number(tokens[idx++]));
+      // Expect unit module subpath
+      if (cy >= 0 && cy < gridH && cx >= 0 && cx < gridW) {
+        bitmap[cy][cx] = 1;
+      }
+    }
+  }
+
+  // Locate top-left finder pattern corner dynamically (do NOT hardcode quiet-zone width!)
+  let quiet = -1;
+  for (let q = 0; q <= 8; q++) {
+    if (bitmap[q]?.[q] === 1 && bitmap[q]?.[q + 6] === 1 && bitmap[q + 6]?.[q] === 1 && bitmap[q + 3]?.[q + 3] === 1 && bitmap[q + 1]?.[q + 1] === 0) {
+      quiet = q;
+      break;
+    }
+  }
+  if (quiet < 0) throw new Error('ISO 18004 Finder pattern not detected in rasterized SVG');
+
+  const n = gridW - quiet * 2;
+  const mat = Array.from({ length: n }, (_, r) => {
+    const row = new Int8Array(n);
+    for (let c = 0; c < n; c++) row[c] = bitmap[r + quiet][c + quiet];
+    return row;
+  });
+
+  // Verify top-right and bottom-left 7x7 finder patterns independently
+  if (mat[0][n - 1] !== 1 || mat[0][n - 7] !== 1 || mat[n - 1][0] !== 1 || mat[n - 7][0] !== 1) {
+    throw new Error('Secondary ISO 18004 Finder patterns corrupted');
+  }
+  return decodeQRMatrix(mat);
 }

@@ -13,6 +13,7 @@ export class PositioningProviderRegistry extends EventTarget {
     this.providers = new Map(); // id -> { type: 'ble'|'uwb'|'wifi'|'qr-checkpoint', start, stop }
     this.activeProviderId = null;
     this.lastFix = null;
+    this._activationSeq = 0;
   }
 
   registerProvider(id, adapter) {
@@ -26,26 +27,56 @@ export class PositioningProviderRegistry extends EventTarget {
   async activate(id) {
     const provider = this.providers.get(id);
     if (!provider) return { ok: false, status: 'provider_not_registered' };
-    this.activeProviderId = id;
-    await provider.start?.((fix) => {
-      if (!fix || !Number.isFinite(fix.x) || !Number.isFinite(fix.y)) return;
-      this.lastFix = {
-        x: Number(fix.x),
-        y: Number(fix.y),
-        floorId: fix.floorId || 'F1',
-        accuracyMeters: Number(fix.accuracyMeters) || null,
-        source: provider.type,
-        timestamp: Date.now(),
-      };
-      this.dispatchEvent(new CustomEvent('positionfix', { detail: this.lastFix }));
-    });
-    return { ok: true, status: 'active', type: provider.type };
+
+    // Finding #16: Stop any previously active provider and invalidate its callback session
+    if (this.activeProviderId && this.activeProviderId !== id) {
+      this.providers.get(this.activeProviderId)?.stop?.();
+      this.activeProviderId = null;
+    }
+
+    const token = ++this._activationSeq;
+    let started = false;
+
+    try {
+      await provider.start?.((fix) => {
+        if (token !== this._activationSeq) return;
+        if (started && this.activeProviderId !== id) return;
+        if (!fix || !Number.isFinite(fix.x) || !Number.isFinite(fix.y)) return;
+        this.lastFix = {
+          x: Number(fix.x),
+          y: Number(fix.y),
+          floorId: fix.floorId || 'F1',
+          accuracyMeters: Number(fix.accuracyMeters) || null,
+          source: provider.type,
+          timestamp: Date.now(),
+        };
+        this.dispatchEvent(new CustomEvent('positionfix', { detail: this.lastFix }));
+      });
+
+      if (token !== this._activationSeq) {
+        provider.stop?.();
+        return { ok: false, status: 'superseded' };
+      }
+
+      // Finding #69: Only mark activeProviderId after startup succeeds
+      started = true;
+      this.activeProviderId = id;
+      return { ok: true, status: 'active', type: provider.type };
+    } catch (err) {
+      if (this._activationSeq === token) {
+        this._activationSeq++;
+        this.activeProviderId = null;
+      }
+      throw err;
+    }
   }
 
   deactivate() {
+    this._activationSeq++;
     if (this.activeProviderId) {
-      this.providers.get(this.activeProviderId)?.stop?.();
+      const prevId = this.activeProviderId;
       this.activeProviderId = null;
+      this.providers.get(prevId)?.stop?.();
     }
   }
 
@@ -113,18 +144,22 @@ export class ARWayfindingBridge {
   /**
    * Exports calibrated metric waypoints from an active route for WebXR / Native Mobile AR overlays.
    */
-  static exportARWaypoints(route, floors = []) {
+  static exportARWaypoints(route, floors = [], coordinateScale = null) {
     if (!route || !Array.isArray(route.points) || route.points.length < 2) {
       return { status: 'no_active_route', webxrSupported: this.isWebXRSupported(), waypoints: [] };
     }
+    // Finding #70: Apply venue coordinateScale (from explicit argument or route.coordinateScale)
+    const scale = (Number.isFinite(coordinateScale) && coordinateScale > 0)
+      ? coordinateScale
+      : ((Number.isFinite(route.coordinateScale) && route.coordinateScale > 0) ? route.coordinateScale : 1);
     const elevMap = new Map((floors || []).map(f => [f.id, Number(f.elevation) || 0]));
     const waypoints = route.points.map((pt, idx) => {
       const next = route.points[Math.min(route.points.length - 1, idx + 1)];
       const headingRad = Math.atan2(next[1] - pt[1], next[0] - pt[0]);
       return {
         index: idx,
-        xMeters: pt[0],
-        zMeters: pt[1],
+        xMeters: +(pt[0] * scale).toFixed(3),
+        zMeters: +(pt[1] * scale).toFixed(3),
         yElevationMeters: elevMap.get(pt[2] || 'F1') ?? 0,
         floorId: pt[2] || 'F1',
         headingRad: +headingRad.toFixed(4),
@@ -133,7 +168,67 @@ export class ARWayfindingBridge {
     return {
       status: this.isWebXRSupported() ? 'ready_for_xr_session' : 'awaiting_ar_host_device',
       webxrSupported: this.isWebXRSupported(),
+      coordinateScale: scale,
       waypoints,
     };
   }
 }
+
+export function createSpatialExtensionRegistry() {
+  return {
+    positioning: new PositioningProviderRegistry(),
+    digitalTwin: new DigitalTwinTelemetryHub(),
+    ar: ARWayfindingBridge,
+  };
+}
+
+export function validateIframeMessage(msg) {
+  if (!msg || typeof msg !== 'object') return { valid: false, ignore: true };
+  if (msg.namespace !== 'nazzem-spatial-sdk') return { valid: false, ignore: true };
+  if (msg.requestId !== undefined && msg.requestId !== null && typeof msg.requestId !== 'string' && typeof msg.requestId !== 'number') {
+    return { valid: false, error: 'INVALID_REQUEST_ID' };
+  }
+  if (typeof msg.action !== 'string' || !msg.action) {
+    return { valid: false, error: 'MISSING_ACTION' };
+  }
+  const p = msg.payload ?? {};
+  if (typeof p !== 'object' || Array.isArray(p)) {
+    return { valid: false, error: 'INVALID_PAYLOAD_OBJECT' };
+  }
+  switch (msg.action) {
+    case 'switchVenue':
+      if (typeof p.venueId !== 'string' || !p.venueId.trim() || p.venueId.length > 64) {
+        return { valid: false, error: 'INVALID_VENUE_ID' };
+      }
+      return { valid: true };
+    case 'switchFloor':
+      if (typeof p.floorId !== 'string' || !p.floorId.trim() || p.floorId.length > 32) {
+        return { valid: false, error: 'INVALID_FLOOR_ID' };
+      }
+      return { valid: true };
+    case 'selectEntity':
+    case 'focusEntity':
+      if (typeof p.entityId !== 'string' || !p.entityId.trim() || p.entityId.length > 80) {
+        return { valid: false, error: 'INVALID_ENTITY_ID' };
+      }
+      return { valid: true };
+    case 'calculateRoute':
+      if (p.fromId !== undefined && p.fromId !== null && (typeof p.fromId !== 'string' || p.fromId.length > 80)) {
+        return { valid: false, error: 'INVALID_FROM_ID' };
+      }
+      if (typeof p.toId !== 'string' || !p.toId.trim() || p.toId.length > 80) {
+        return { valid: false, error: 'INVALID_TO_ID' };
+      }
+      return { valid: true };
+    case 'setOrigin':
+      if (typeof p.origin !== 'string' && !Array.isArray(p.origin)) {
+        return { valid: false, error: 'INVALID_ORIGIN' };
+      }
+      return { valid: true };
+    case 'clearRoute':
+      return { valid: true };
+    default:
+      return { valid: false, error: 'UNKNOWN_SDK_ACTION' };
+  }
+}
+

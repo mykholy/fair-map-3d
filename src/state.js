@@ -92,6 +92,18 @@ export class AppState extends EventTarget {
     this.invalidDeepLinkTarget = null;
     this.data = null;
     this._suppressUrlSync = false;
+    if (arguments[0] && typeof arguments[0] === 'object' && arguments[0].venue) {
+      this.setData(arguments[0]);
+    }
+  }
+
+  setData(data) {
+    this.data = data;
+    if (data?.venue?.id) this.venueId = data.venue.id;
+    const floors = data?.venue?.floors || [];
+    if (floors.length > 0 && !floors.some(f => f.id === this.activeFloor)) {
+      this.activeFloor = floors[0].id;
+    }
   }
 
   storageKey(base) {
@@ -122,6 +134,24 @@ export class AppState extends EventTarget {
     this.applyURLParameters(options.search ?? getLocationSearch(), { isPopState: false });
   }
 
+  withUrlSyncSuppressed(fn) {
+    const prev = this._suppressUrlSync;
+    this._suppressUrlSync = true;
+    try {
+      const res = fn();
+      if (res && typeof res.then === 'function') {
+        return res.finally(() => {
+          this._suppressUrlSync = prev;
+        });
+      }
+      this._suppressUrlSync = prev;
+      return res;
+    } catch (err) {
+      this._suppressUrlSync = prev;
+      throw err;
+    }
+  }
+
   applyURLParameters(rawSearch = '', { isPopState = false } = {}) {
     const data = this.data;
     if (!data) return;
@@ -132,42 +162,54 @@ export class AppState extends EventTarget {
       const params = new URLSearchParams(rawSearch);
 
       const venueParam = sanitizeEntityIdParam(params.get('venue'));
-      if (venueParam) this.venueId = venueParam;
+      this.requestedVenueParam = venueParam || null;
+      // Finding #64: Always keep state.venueId aligned with the actually loaded dataset
+      this.venueId = data.venue?.id || venueParam || 'riyadh';
 
       const viewParam = params.get('view');
       if (viewParam === '2d' || viewParam === '3d') this.view = viewParam;
+      else if (isPopState) this.view = '3d';
 
       const langParam = params.get('lang');
       if (langParam === 'en' || langParam === 'ar') this.lang = langParam;
+      else if (isPopState) this.lang = 'ar';
 
       const themeParam = params.get('theme');
       if (['light', 'dark', 'auto'].includes(themeParam)) this.themeMode = themeParam;
+      else if (isPopState) this.themeMode = 'light';
 
+      const defaultFloorId = data.venue.floors?.[0]?.id || 'F1';
       const floorParam = sanitizeEntityIdParam(params.get('floor'));
       if (floorParam && data.venue.floors?.some(f => f.id === floorParam)) {
         this.activeFloor = floorParam;
-      } else if (data.venue.floors?.length && !data.venue.floors.some(f => f.id === this.activeFloor)) {
-        this.activeFloor = data.venue.floors[0].id;
+      } else if (isPopState || (data.venue.floors?.length && !data.venue.floors.some(f => f.id === this.activeFloor))) {
+        this.activeFloor = defaultFloorId;
       }
 
       const qualParam = params.get('quality');
       if (['auto', 'low', 'medium', 'high', 'ultra'].includes(qualParam)) {
         this.qualityMode = qualParam;
+      } else if (isPopState) {
+        this.qualityMode = 'auto';
       }
 
       this.accessibleOnly = params.get('accessible') === '1' || params.get('a11y') === '1';
-      if (params.get('hc') === '1') this.highContrast = true;
-      if (params.get('kiosk') === '1') this.kioskMode = true;
-      if (params.get('debug') === '1') this.debugHud = true;
+      this.highContrast = params.get('hc') === '1' ? true : (isPopState ? false : this.highContrast);
+      this.kioskMode = params.get('kiosk') === '1' ? true : (isPopState ? false : this.kioskMode);
+      this.debugHud = params.get('debug') === '1' ? true : (isPopState ? false : this.debugHud);
 
       if (params.get('studio') === '1') {
         this.studioAuthorized = true;
         this.studioMode = true;
+      } else if (isPopState) {
+        this.studioMode = false;
       }
 
       const speedParam = Number(params.get('speed'));
       if (Number.isFinite(speedParam) && speedParam >= 20 && speedParam <= 160) {
         this.walkingSpeedMpm = speedParam;
+      } else if (isPopState) {
+        this.walkingSpeedMpm = 75;
       }
 
       this._initialCam = null;
@@ -188,6 +230,8 @@ export class AppState extends EventTarget {
       this.query = clampString(params.get('q'), 120);
 
       this.deepLinkSelectId = sanitizeEntityIdParam(
+        params.get('qr') ||
+        params.get('entity') ||
         params.get('booth') ||
         params.get('room') ||
         params.get('facility') ||
@@ -208,6 +252,7 @@ export class AppState extends EventTarget {
         500
       );
       this.hasUrlStops = Boolean(rawStops);
+      let restoredVisit = false;
       if (rawStops) {
         this.visitList = rawStops
           .split(',')
@@ -217,18 +262,30 @@ export class AppState extends EventTarget {
           .filter(id => Boolean(this.resolveTarget(id)));
       } else if (!isPopState) {
         this.visitList = [];
-        this.restoreVisitFromStorage();
+        restoredVisit = this.restoreVisitFromStorage();
+      } else {
+        this.visitList = [];
       }
 
       if (!isPopState) {
         this.restoreFavoritesFromStorage();
       }
 
+      // Finding #63: Only override saved visitStartId / visitRoundTrip when URL explicitly supplies them
       const defaultOrigin = this.getDefaultOriginTarget();
       const defaultOriginId = defaultOrigin?.id || 'gate-1';
-      const start = sanitizeEntityIdParam(params.get('start')) || (params.get('visit') === '1' ? from : '') || defaultOriginId;
-      this.visitStartId = this.resolveTarget(start) ? start : defaultOriginId;
-      this.visitRoundTrip = params.get('round') === '1' || params.get('back') === '1';
+      const explicitStart = sanitizeEntityIdParam(params.get('start')) || (params.get('visit') === '1' ? from : '');
+      if (explicitStart) {
+        this.visitStartId = this.resolveTarget(explicitStart) ? explicitStart : defaultOriginId;
+      } else if (!restoredVisit || !this.resolveTarget(this.visitStartId)) {
+        this.visitStartId = defaultOriginId;
+      }
+
+      if (params.has('round') || params.has('back')) {
+        this.visitRoundTrip = params.get('round') === '1' || params.get('back') === '1';
+      } else if (!restoredVisit) {
+        this.visitRoundTrip = false;
+      }
 
       const cpId = sanitizeEntityIdParam(params.get('checkpoint') || params.get('at'));
       if (cpId && this.resolveTarget(cpId)) {
@@ -275,10 +332,10 @@ export class AppState extends EventTarget {
   }
 
   restoreVisitFromStorage() {
-    if (typeof localStorage === 'undefined') return;
+    if (typeof localStorage === 'undefined') return false;
     try {
       const raw = localStorage.getItem(this.storageKey(VISIT_STORAGE_KEY));
-      if (!raw) return;
+      if (!raw) return false;
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed.list)) {
         this.visitList = parsed.list.filter(id => this.resolveTarget(id));
@@ -286,9 +343,16 @@ export class AppState extends EventTarget {
       if (Array.isArray(parsed.visited)) {
         this.visitedStops = new Set(parsed.visited);
       }
-      if (parsed.startId && this.resolveTarget(parsed.startId)) this.visitStartId = parsed.startId;
-      this.visitRoundTrip = Boolean(parsed.roundTrip);
-    } catch { /* ignore */ }
+      if (parsed.startId && this.resolveTarget(parsed.startId)) {
+        this.visitStartId = parsed.startId;
+      }
+      if (parsed.roundTrip !== undefined) {
+        this.visitRoundTrip = Boolean(parsed.roundTrip);
+      }
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   persistFavoritesToStorage() {
@@ -341,14 +405,31 @@ export class AppState extends EventTarget {
     const clean = clampString(id, 80).replace(/^z:/i, '');
     if (!clean) return null;
     const upper = clean.toUpperCase();
+    const venuePrefix = `QR-${String(this.data.venue?.id || this.venueId || 'riyadh').toUpperCase()}-`;
+    const strippedQrUpper = upper.startsWith(venuePrefix) ? upper.slice(venuePrefix.length) : null;
 
-    const booth = this.data.booths.find(b => b.id === clean || b.id.toUpperCase() === upper || b.code.toUpperCase() === upper);
+    const matchEntity = (item) => (
+      item.qrId === clean ||
+      item.qrId?.toUpperCase() === upper ||
+      item.id === clean ||
+      item.id.toUpperCase() === upper ||
+      (strippedQrUpper && item.id.toUpperCase() === strippedQrUpper) ||
+      item.code?.toUpperCase() === upper
+    );
+
+    const booth = this.data.booths.find(matchEntity);
     if (booth) return { kind: 'booth', id: booth.id, item: booth };
 
-    const fac = this.data.facilities.find(f => f.id === clean || f.id.toUpperCase() === upper || f.code?.toUpperCase() === upper);
+    const fac = this.data.facilities.find(matchEntity);
     if (fac) return { kind: 'facility', id: fac.id, item: fac };
 
-    const gate = (this.data.venue?.gates || []).find(g => g.id === clean || g.id.toUpperCase() === upper);
+    const gate = (this.data.venue?.gates || []).find(g => (
+      g.qrId === clean ||
+      g.qrId?.toUpperCase() === upper ||
+      g.id === clean ||
+      g.id.toUpperCase() === upper ||
+      (strippedQrUpper && g.id.toUpperCase() === strippedQrUpper)
+    ));
     if (gate) {
       return {
         kind: 'facility',
@@ -362,7 +443,7 @@ export class AppState extends EventTarget {
       };
     }
 
-    const zone = (this.data.venue?.zones || []).find(z => z.id === clean || z.id.toUpperCase() === upper || z.code?.toUpperCase() === upper);
+    const zone = (this.data.venue?.zones || []).find(matchEntity);
     if (zone) return { kind: 'zone', id: zone.id, item: zone };
 
     const ptMatch = clean.match(/^pt:(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)(?:,([A-Za-z0-9_-]+))?$/);
@@ -451,11 +532,38 @@ export class AppState extends EventTarget {
     if (metaTheme) metaTheme.content = this.resolvedTheme === 'dark' ? '#0b121b' : '#ffffff';
   }
 
+  /**
+   * Generates a canonical permanent QR link bound to the entity's immutable qrId / id
+   * so printed QR signage survives map revisions, booth renumbering, and metadata edits.
+   */
+  buildPermanentQRUrl(targetOrId, { venueId = null, isCheckpoint = false } = {}) {
+    const baseHref = getBaseHref();
+    const target = typeof targetOrId === 'object' ? targetOrId : this.resolveTarget(targetOrId);
+    const venue = venueId || this.data?.venue?.id || this.venueId || 'riyadh';
+    const params = new URLSearchParams();
+    params.set('venue', venue);
+    if (!target) return `${baseHref}?${params.toString()}`;
+    if (isCheckpoint) {
+      params.set('checkpoint', target.id);
+    } else {
+      const qrToken = target.item?.qrId || `qr-${venue}-${target.id}`;
+      params.set('qr', qrToken);
+    }
+    return `${baseHref}?${params.toString()}`;
+  }
+
   buildShareableURL(overrides = {}) {
+    if (overrides.permanentQr && (overrides.entityTarget || overrides.entityId || this.selected)) {
+      const t = overrides.entityTarget || (overrides.entityId ? this.resolveTarget(overrides.entityId) : this.selected);
+      return this.buildPermanentQRUrl(t, {
+        venueId: overrides.venueId ?? overrides.venue,
+        isCheckpoint: Boolean(overrides.checkpointId || overrides.checkpoint),
+      });
+    }
     const baseHref = getBaseHref();
     const params = new URLSearchParams();
 
-    const venue = overrides.venueId ?? overrides.venue ?? this.venueId;
+    const venue = overrides.venueId ?? overrides.venue ?? this.data?.venue?.id ?? this.venueId;
     if (venue) params.set('venue', venue);
 
     const floor = overrides.floorId ?? overrides.floor ?? this.activeFloor;
@@ -520,7 +628,7 @@ export class AppState extends EventTarget {
     params.delete('a11y');
     if (this.accessibleOnly) params.set('accessible', '1'); else params.delete('accessible');
 
-    for (const k of ['booth', 'room', 'facility', 'entrance', 'exit', 'poi']) params.delete(k);
+    for (const k of ['qr', 'entity', 'booth', 'room', 'facility', 'entrance', 'exit', 'poi']) params.delete(k);
 
     if (this.route && !this.route.isMultiStop && this.routeFromId && this.routeToId) {
       params.set('from', this.routeFromId);

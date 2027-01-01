@@ -150,7 +150,8 @@ export function highlightText(rawText, rawQuery) {
 
 export class DiscoveryEngine {
   constructor(data, options = {}) {
-    this.booksEndpoint = options.booksEndpoint ?? '/api/books';
+    this._explicitBooksEndpoint = options.booksEndpoint !== undefined ? options.booksEndpoint : undefined;
+    this.booksEndpoint = options.booksEndpoint ?? './api/books';
     this.abortController = null;
     this.debounceTimer = null;
     this.staticBooksFallback = false;
@@ -159,7 +160,15 @@ export class DiscoveryEngine {
 
   setData(data) {
     this.data = data;
-    const isExhibitionWithBooks = Array.isArray(data.books) && data.books.length > 0;
+    const venueType = data.venue?.venueType || 'exhibition';
+    const hasLocalBooks = Array.isArray(data.books) && data.books.length > 0;
+    const explicitEndpoint = this._explicitBooksEndpoint !== undefined
+      ? Boolean(this._explicitBooksEndpoint)
+      : Boolean(data.venue?.booksEndpoint);
+    if (this._explicitBooksEndpoint === undefined) {
+      this.booksEndpoint = data.venue?.booksEndpoint || (venueType === 'exhibition' ? './api/books' : null);
+    }
+    const isExhibitionWithBooks = hasLocalBooks || explicitEndpoint || (venueType === 'exhibition' && Boolean(this.booksEndpoint));
     this.hasBookCatalog = Boolean(isExhibitionWithBooks);
 
     const floorNames = new Map((data.venue?.floors || []).map(f => [f.id, `${f.id} ${f.nameAr} ${f.nameEn}`]));
@@ -374,9 +383,14 @@ export class DiscoveryEngine {
     }, 200);
   }
 
+  _getRecentStorageKey() {
+    const vid = this.data?.venue?.id || 'default';
+    return `${RECENT_KEY}:${vid}`;
+  }
+
   getRecentSearches() {
     try {
-      const raw = localStorage.getItem(RECENT_KEY);
+      const raw = localStorage.getItem(this._getRecentStorageKey());
       return raw ? JSON.parse(raw) : [];
     } catch {
       return [];
@@ -389,12 +403,12 @@ export class DiscoveryEngine {
     try {
       const list = this.getRecentSearches().filter(item => item.toLowerCase() !== q.toLowerCase());
       list.unshift(q);
-      localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, 6)));
+      localStorage.setItem(this._getRecentStorageKey(), JSON.stringify(list.slice(0, 6)));
     } catch { /* ignore */ }
   }
 
   clearRecentSearches() {
-    try { localStorage.removeItem(RECENT_KEY); } catch { /* ignore */ }
+    try { localStorage.removeItem(this._getRecentStorageKey()); } catch { /* ignore */ }
   }
 }
 

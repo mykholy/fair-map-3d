@@ -17,13 +17,13 @@
  *   unless an authenticated backend endpoint + admin token are configured).
  */
 import { BOOTH_TEMPLATES, VENUE_TYPES, normalizeVenueDataset, validateVenueDataset } from '../data/VenueSchema.js';
-import { generateBulkQRPrintableHtml } from '../qr.js';
+import { generateBulkQRPrintableHtml, generateBulkQRZipBytes } from '../qr.js';
 
 const STUDIO_STORAGE_PREFIX = 'nazzem_studio_v3_';
 
 function cloneDataset(data) {
   return JSON.parse(JSON.stringify({
-    schemaVersion: data.schemaVersion || '3.0.0',
+    schemaVersion: data.schemaVersion || '3.1.0',
     coordinateScale: data.coordinateScale || 1.0,
     venue: data.venue,
     booths: data.booths,
@@ -34,10 +34,18 @@ function cloneDataset(data) {
 }
 
 export class MapStudio {
-  constructor({ state, getData, applyDataChange, publishEndpoint = null, getAdminToken = null }) {
+  constructor({
+    state,
+    getData,
+    applyDataChange,
+    onIncrementalDragPreview = null,
+    publishEndpoint = null,
+    getAdminToken = null,
+  }) {
     this.state = state;
     this.getData = getData;
     this.applyDataChange = applyDataChange;
+    this.onIncrementalDragPreview = onIncrementalDragPreview;
     this.publishEndpoint = publishEndpoint;
     this.getAdminToken = getAdminToken;
 
@@ -57,6 +65,7 @@ export class MapStudio {
     this.lockedLayers = new Set();
     this.activeGuides = [];
     this._dragSnapshotPushed = false;
+    this._dragState = null;
   }
 
   // -------------------------------------------------------------------------
@@ -78,7 +87,6 @@ export class MapStudio {
       if (other.id === movingId || (other.floorId || 'F1') !== floorId) continue;
       if (Math.hypot(other.x - x, other.y - y) > 40) continue;
 
-      // Left-to-Left or Left-to-Right edge alignment
       if (Math.abs(x - other.x) <= tol) {
         x = other.x;
         guides.push({ x1: x, y1: Math.min(y, other.y) - 3, x2: x, y2: Math.max(y + d, other.y + other.d) + 3 });
@@ -87,7 +95,6 @@ export class MapStudio {
         guides.push({ x1: x, y1: Math.min(y, other.y) - 3, x2: x, y2: Math.max(y + d, other.y + other.d) + 3 });
       }
 
-      // Top-to-Top or Top-to-Bottom edge alignment
       if (Math.abs(y - other.y) <= tol) {
         y = other.y;
         guides.push({ x1: Math.min(x, other.x) - 3, y1: y, x2: Math.max(x + w, other.x + other.w) + 3, y2: y });
@@ -115,6 +122,8 @@ export class MapStudio {
     this.redoStack = [];
     this.multiSelectedIds.clear();
     this.activeGuides = [];
+    this._dragState = null;
+    this._dragSnapshotPushed = false;
   }
 
   emitStudioChanged(action, detail = {}) {
@@ -127,6 +136,13 @@ export class MapStudio {
     );
   }
 
+  _reconcileActiveFloor(dataset) {
+    const validFloors = (dataset?.venue?.floors || []).map(f => f.id);
+    if (validFloors.length > 0 && !validFloors.includes(this.state.activeFloor)) {
+      this.state.setFloor(validFloors[0], false);
+    }
+  }
+
   computeBoothEntrance(b) {
     const open = Array.isArray(b.openSides) && b.openSides.length ? b.openSides : ['south'];
     const primary = open[0];
@@ -136,11 +152,36 @@ export class MapStudio {
     return [+(b.x + b.w / 2).toFixed(2), +(b.y + b.d + 1.5).toFixed(2)];
   }
 
+  _translateBoothGeometryAndEntrances(b, dx, dy, nodes = []) {
+    if ((dx !== 0 || dy !== 0) && Array.isArray(b.polygon)) {
+      b.polygon = b.polygon.map(pt => [+(pt[0] + dx).toFixed(2), +(pt[1] + dy).toFixed(2)]);
+    }
+    if (Array.isArray(b.entrances)) {
+      const floorId = b.floorId || 'F1';
+      const keptAuthored = [];
+      for (const ent of b.entrances) {
+        if (!ent.generated) {
+          const nx = +(ent.x + dx).toFixed(2);
+          const ny = +(ent.y + dy).toFixed(2);
+          keptAuthored.push({
+            ...ent,
+            x: nx,
+            y: ny,
+            navNodeId: nodes.length ? this.findClosestNodeId(nodes, nx, ny, floorId) : '',
+          });
+        }
+      }
+      b.entrances = keptAuthored.length > 0 ? keptAuthored : undefined;
+    }
+  }
+
   undo() {
     if (!this.canUndo()) return false;
     this.redoStack.push(cloneDataset(this.getData()));
     const prev = normalizeVenueDataset(this.undoStack.pop());
     this.syncClosedEdges(prev);
+    // Finding #87: Reconcile activeFloor with restored floors
+    this._reconcileActiveFloor(prev);
     this.applyDataChange(prev);
     this.emitStudioChanged('undo');
     return true;
@@ -151,6 +192,8 @@ export class MapStudio {
     this.undoStack.push(cloneDataset(this.getData()));
     const next = normalizeVenueDataset(this.redoStack.pop());
     this.syncClosedEdges(next);
+    // Finding #87: Reconcile activeFloor with restored floors
+    this._reconcileActiveFloor(next);
     this.applyDataChange(next);
     this.emitStudioChanged('redo');
     return true;
@@ -166,12 +209,13 @@ export class MapStudio {
     const d = Math.max(20, Number(depth) || 64);
 
     const raw = {
-      schemaVersion: '3.0.0',
+      schemaVersion: '3.1.0',
       coordinateScale: 1.0,
       venue: {
         id: `venue-${Date.now().toString(36)}`,
         venueType: validType,
         scaleCalibrated: true,
+        revision: 1,
         northBearingDeg: 0,
         origin: [0, 0],
         defaultOriginId: 'gate-1',
@@ -218,8 +262,11 @@ export class MapStudio {
       books: [],
     };
     const normalized = normalizeVenueDataset(raw);
-    this.state.setFloor('F1');
+    // Finding #40: Keep state.venueId synchronized with replacement venue
+    this.state.venueId = normalized.venue.id;
+    this.state.setFloor('F1', false);
     this.applyDataChange(normalized);
+    this.state.syncURL?.();
     this.emitStudioChanged('create_venue', { venueId: normalized.venue.id });
     return normalized;
   }
@@ -252,7 +299,6 @@ export class MapStudio {
       nameEn: nameEn || `Floor ${floorId}`,
     });
 
-    // Seed walkable corridor spine on the new floor
     const { width, depth } = copy.venue.hall;
     const n1 = `${floorId}-n1`, n2 = `${floorId}-n2`;
     copy.navgraph.nodes.push(
@@ -268,39 +314,75 @@ export class MapStudio {
     return floorId;
   }
 
-  calibrateVenue({ coordinateScale, northBearingDeg, originX, originY, hallWidth, hallDepth, venueType, nameAr, nameEn } = {}) {
+  calibrateVenue({
+    coordinateScale,
+    calibratedWidthMeters,
+    scaleCalibrated,
+    northBearingDeg,
+    originX,
+    originY,
+    hallWidth,
+    hallDepth,
+    venueType,
+    nameAr,
+    nameEn,
+  } = {}) {
     this.pushSnapshot();
     const copy = cloneDataset(this.getData());
+    let appliedCalibration = false;
+
+    if (Number(hallWidth) >= 16) copy.venue.hall.width = Number(hallWidth);
+    if (Number(hallDepth) >= 16) copy.venue.hall.depth = Number(hallDepth);
+
     if (Number(coordinateScale) > 0) {
       copy.coordinateScale = +Number(coordinateScale).toFixed(4);
       copy.venue.scaleCalibrated = true;
+      appliedCalibration = true;
+    } else if (Number(calibratedWidthMeters) > 0 && copy.venue.hall?.width > 0) {
+      copy.coordinateScale = +(Number(calibratedWidthMeters) / copy.venue.hall.width).toFixed(4);
+      copy.venue.scaleCalibrated = true;
+      appliedCalibration = true;
+    } else if (scaleCalibrated !== undefined) {
+      copy.venue.scaleCalibrated = Boolean(scaleCalibrated);
+      appliedCalibration = Boolean(scaleCalibrated);
     }
+
     if (northBearingDeg !== undefined && Number.isFinite(Number(northBearingDeg))) {
       copy.venue.northBearingDeg = Number(northBearingDeg);
     }
     if (originX !== undefined && originY !== undefined) {
       copy.venue.origin = [Number(originX) || 0, Number(originY) || 0];
     }
-    if (Number(hallWidth) >= 16) copy.venue.hall.width = Number(hallWidth);
-    if (Number(hallDepth) >= 16) copy.venue.hall.depth = Number(hallDepth);
     if (venueType && VENUE_TYPES.includes(venueType)) copy.venue.venueType = venueType;
     if (nameAr) copy.venue.nameAr = String(nameAr).trim();
     if (nameEn) copy.venue.nameEn = String(nameEn).trim();
 
+    const prevCalibrated = copy.venue.scaleCalibrated;
     const normalized = normalizeVenueDataset(copy);
-    normalized.venue.scaleCalibrated = true;
+    // Finding #85: Only mark calibrated when a valid calibration value was actually applied
+    if (!appliedCalibration && prevCalibrated === false) {
+      normalized.venue.scaleCalibrated = false;
+    }
     this.applyDataChange(normalized);
     this.emitStudioChanged('calibrate_venue');
     return normalized;
   }
 
-  setFloorBackgroundPlan(floorId, { url, opacity = 0.42, width, height, x = 0, y = 0 } = {}) {
+  setFloorBackgroundPlan(floorId, { url, opacity = 0.42, width, height, depth, x = 0, y = 0 } = {}) {
     this.pushSnapshot();
     const copy = cloneDataset(this.getData());
     const fl = copy.venue.floors.find(f => f.id === floorId);
     if (!fl) return false;
+    const resolvedH = Number(height ?? depth) || copy.venue.hall.depth;
     fl.backgroundPlan = url
-      ? { url, opacity: Number(opacity) ?? 0.42, width: Number(width) || copy.venue.hall.width, height: Number(height) || copy.venue.hall.depth, x: Number(x) || 0, y: Number(y) || 0 }
+      ? {
+          url,
+          opacity: Number.isFinite(Number(opacity)) ? Number(opacity) : 0.42,
+          width: Number(width) || copy.venue.hall.width,
+          height: resolvedH,
+          x: Number(x) || 0,
+          y: Number(y) || 0,
+        }
       : null;
     const normalized = normalizeVenueDataset(copy);
     this.applyDataChange(normalized);
@@ -332,6 +414,8 @@ export class MapStudio {
     this.pushSnapshot();
     const copy = cloneDataset(current);
     const b = copy.booths[idx];
+    const prevX = b.x;
+    const prevY = b.y;
     const geomChanged = (
       (patch.x !== undefined && this.snap(patch.x) !== b.x) ||
       (patch.y !== undefined && this.snap(patch.y) !== b.y) ||
@@ -347,12 +431,26 @@ export class MapStudio {
     if (patch.d !== undefined) b.d = Math.max(1.5, this.snap(patch.d));
     if (patch.rotation !== undefined) b.rotation = Number(patch.rotation) || 0;
     if (Array.isArray(patch.openSides) && patch.openSides.length) b.openSides = patch.openSides;
+    if (Array.isArray(patch.polygon)) b.polygon = patch.polygon;
     if (nextCode) b.code = nextCode;
 
-    const editableStrings = ['publisherAr', 'publisherEn', 'categoryAr', 'categoryEn', 'descriptionAr', 'descriptionEn', 'hoursAr', 'hoursEn', 'website', 'availability', 'color'];
+    if (geomChanged) {
+      const dx = b.x - prevX;
+      const dy = b.y - prevY;
+      if (!Array.isArray(patch.polygon)) {
+        this._translateBoothGeometryAndEntrances(b, dx, dy, copy.navgraph.nodes);
+      }
+    }
+
+    // Finding #35: Keep canonical nameAr/nameEn synchronized with publisherAr/publisherEn edits
+    const editableStrings = ['nameAr', 'nameEn', 'publisherAr', 'publisherEn', 'categoryAr', 'categoryEn', 'descriptionAr', 'descriptionEn', 'hoursAr', 'hoursEn', 'website', 'availability', 'color'];
     for (const field of editableStrings) {
       if (patch[field] !== undefined) b[field] = patch[field];
     }
+    if (patch.publisherAr !== undefined && patch.nameAr === undefined) b.nameAr = patch.publisherAr;
+    if (patch.nameAr !== undefined && patch.publisherAr === undefined) b.publisherAr = patch.nameAr;
+    if (patch.publisherEn !== undefined && patch.nameEn === undefined) b.nameEn = patch.publisherEn;
+    if (patch.nameEn !== undefined && patch.publisherEn === undefined) b.publisherEn = patch.nameEn;
 
     if (patch.section !== undefined) {
       b.section = patch.section;
@@ -395,7 +493,6 @@ export class MapStudio {
     f.entry = [f.x, f.y];
     f.navNodeId = this.findClosestNodeId(copy.navgraph.nodes, f.x, f.y, f.floorId || 'F1');
 
-    // Sync gate coordinates if facility corresponds to a gate
     const gate = copy.venue.gates?.find(g => g.id === facId);
     if (gate) {
       gate.x = f.x;
@@ -410,45 +507,97 @@ export class MapStudio {
     return true;
   }
 
+  /**
+   * Findings #41 & #42: O(1) Incremental Drag Preview!
+   * Updates only the single dragged entity + polygon vertices + alignment guides without cloning
+   * or normalizing the full 5,000-unit dataset or rebuilding the 2D/3D scenes per pointermove.
+   */
   previewDragMove(target, newPos) {
     if (!target || !newPos) return;
     if (this.lockedLayers.has(target.kind === 'booth' ? 'booths' : 'facilities')) return;
+
+    const liveData = this.getData();
     if (!this._dragSnapshotPushed) {
       this.pushSnapshot();
       this._dragSnapshotPushed = true;
+      this._dragState = {
+        targetId: target.id,
+        kind: target.kind,
+        moved: false,
+      };
     }
-    const copy = cloneDataset(this.getData());
-    const floorId = target.item.floorId || 'F1';
+
+    const posX = Array.isArray(newPos) ? Number(newPos[0]) : Number(newPos.x);
+    const posY = Array.isArray(newPos) ? Number(newPos[1]) : Number(newPos.y);
+    if (!Number.isFinite(posX) || !Number.isFinite(posY)) return;
+
+    const floorId = target.item?.floorId || 'F1';
+    let previewPayload = null;
+
     if (target.kind === 'booth') {
-      const b = copy.booths.find(item => item.id === target.id);
+      const b = liveData.booths.find(item => item.id === target.id);
       if (!b) return;
-      const snapped = this.computeEdgeSnapAndGuides(b.id, newPos.x, newPos.y, b.w, b.d, floorId);
+      const snapped = this.computeEdgeSnapAndGuides(b.id, posX, posY, b.w, b.d, floorId);
+      const dx = snapped.x - b.x;
+      const dy = snapped.y - b.y;
       b.x = snapped.x;
       b.y = snapped.y;
+      this._translateBoothGeometryAndEntrances(b, dx, dy, []);
       b.entry = this.computeBoothEntrance(b);
-      b.navNodeId = this.findClosestNodeId(copy.navgraph.nodes, b.entry[0], b.entry[1], floorId);
+      previewPayload = { x: b.x, y: b.y, dx, dy, polygon: b.polygon };
     } else if (target.kind === 'facility') {
-      const f = copy.facilities.find(item => item.id === target.id);
+      const f = liveData.facilities.find(item => item.id === target.id);
       if (!f) return;
-      f.x = this.snap(newPos.x);
-      f.y = this.snap(newPos.y);
+      f.x = this.snap(posX);
+      f.y = this.snap(posY);
       f.entry = [f.x, f.y];
-      f.navNodeId = this.findClosestNodeId(copy.navgraph.nodes, f.x, f.y, floorId);
-      const gate = copy.venue.gates?.find(g => g.id === f.id);
+      const gate = liveData.venue.gates?.find(g => g.id === f.id);
       if (gate) { gate.x = f.x; gate.y = f.y; }
+      this.activeGuides = [];
+      previewPayload = { x: f.x, y: f.y };
     } else if (target.kind === 'zone') {
-      const z = copy.venue.zones?.find(item => item.id === target.id);
+      const z = liveData.venue.zones?.find(item => item.id === target.id);
       if (!z) return;
-      z.x = this.snap(newPos.x);
-      z.y = this.snap(newPos.y);
+      z.x = this.snap(posX);
+      z.y = this.snap(posY);
+      this.activeGuides = [];
+      previewPayload = { x: z.x, y: z.y };
     }
-    const normalized = normalizeVenueDataset(copy);
-    this.applyDataChange(normalized, target.id);
+
+    if (this._dragState) this._dragState.moved = true;
+    if (previewPayload && this.onIncrementalDragPreview) {
+      this.onIncrementalDragPreview(target, previewPayload, this.activeGuides);
+    }
   }
 
   commitDragMove() {
+    const dragInfo = this._dragState;
     this._dragSnapshotPushed = false;
+    this._dragState = null;
     this.activeGuides = [];
+
+    if (dragInfo?.moved) {
+      const copy = cloneDataset(this.getData());
+      if (dragInfo.kind === 'booth') {
+        const b = copy.booths.find(item => item.id === dragInfo.targetId);
+        if (b) {
+          b.entry = this.computeBoothEntrance(b);
+          b.navNodeId = this.findClosestNodeId(copy.navgraph.nodes, b.entry[0], b.entry[1], b.floorId || 'F1');
+          if (Array.isArray(b.entrances)) {
+            for (const ent of b.entrances) {
+              ent.navNodeId = this.findClosestNodeId(copy.navgraph.nodes, ent.x, ent.y, b.floorId || 'F1');
+            }
+          }
+        }
+      } else if (dragInfo.kind === 'facility') {
+        const f = copy.facilities.find(item => item.id === dragInfo.targetId);
+        if (f) {
+          f.navNodeId = this.findClosestNodeId(copy.navgraph.nodes, f.x, f.y, f.floorId || 'F1');
+        }
+      }
+      const normalized = normalizeVenueDataset(copy);
+      this.applyDataChange(normalized, dragInfo.targetId);
+    }
     this.emitStudioChanged('drag_move');
   }
 
@@ -474,10 +623,13 @@ export class MapStudio {
     const y = overrides.y !== undefined ? this.snap(overrides.y) : 44;
     const w = overrides.w !== undefined ? Math.max(1.5, this.snap(overrides.w)) : 3;
     const d = overrides.d !== undefined ? Math.max(1.5, this.snap(overrides.d)) : 3;
-    const entry = [+(x + w / 2).toFixed(2), +(y + d + 1.5).toFixed(2)];
+    const openSides = Array.isArray(overrides.openSides) && overrides.openSides.length ? [...overrides.openSides] : ['south'];
+    const entry = this.computeBoothEntrance({ x, y, w, d, openSides });
     const navNodeId = this.findClosestNodeId(copy.navgraph.nodes, entry[0], entry[1], floorId);
     const vType = copy.venue.venueType || 'exhibition';
     const defaultTpl = vType === 'mall' ? 'retail-store' : (vType === 'hospital' ? 'clinic-room' : (vType === 'office' ? 'office-pod' : 'standard'));
+    const pubAr = overrides.publisherAr || overrides.nameAr || `وحدة جديدة ${code}`;
+    const pubEn = overrides.publisherEn || overrides.nameEn || `New Unit ${code}`;
 
     copy.booths.push({
       id: code,
@@ -488,15 +640,22 @@ export class MapStudio {
       y,
       w,
       d,
+      rotation: Number(overrides.rotation) || 0,
       ...(Array.isArray(overrides.polygon) ? { polygon: overrides.polygon } : {}),
+      ...(Array.isArray(overrides.entrances) && overrides.entrances.length ? { entrances: overrides.entrances } : {}),
+      ...(overrides.color ? { color: overrides.color } : {}),
+      ...(overrides.entityType ? { entityType: overrides.entityType } : {}),
+      ...(overrides.category ? { category: overrides.category } : {}),
       template: overrides.template || defaultTpl,
-      openSides: ['south'],
+      openSides,
       entry,
       navNodeId,
-      publisherAr: overrides.publisherAr || `وحدة جديدة ${code}`,
-      publisherEn: overrides.publisherEn || `New Unit ${code}`,
-      categoryAr: 'وحدات',
-      categoryEn: 'Units',
+      nameAr: pubAr,
+      nameEn: pubEn,
+      publisherAr: pubAr,
+      publisherEn: pubEn,
+      categoryAr: overrides.categoryAr || 'وحدات',
+      categoryEn: overrides.categoryEn || 'Units',
     });
     const normalized = normalizeVenueDataset(copy);
     this.applyDataChange(normalized, code);
@@ -509,7 +668,10 @@ export class MapStudio {
     const current = this.getData();
     this.pushSnapshot();
     const copy = cloneDataset(current);
-    const usedIds = new Set(copy.facilities.map(f => String(f.id).toLowerCase()));
+    const usedIds = new Set([
+      ...copy.facilities.map(f => String(f.id).toLowerCase()),
+      ...(copy.venue.gates || []).map(g => String(g.id).toLowerCase()),
+    ]);
     let idx = copy.facilities.filter(f => f.type === type).length + 1;
     let id = `${type}-custom-${idx}`;
     while (usedIds.has(id.toLowerCase())) {
@@ -521,7 +683,12 @@ export class MapStudio {
     const floorId = this.state.activeFloor || 'F1';
 
     if (type === 'gate') {
-      const gNum = String((copy.venue.gates?.length || 0) + 1);
+      // Finding #39: Allocate an unused gate-{n} ID checking both gates and facilities
+      let gSeq = (copy.venue.gates?.length || 0) + 1;
+      while (usedIds.has(`gate-${gSeq}`)) {
+        gSeq++;
+      }
+      const gNum = String(gSeq);
       id = `gate-${gNum}`;
       copy.venue.gates = copy.venue.gates || [];
       copy.venue.gates.push({
@@ -543,9 +710,9 @@ export class MapStudio {
       id,
       floorId,
       type,
-      code: `${type.slice(0, 3).toUpperCase()}-${idx + 9}`,
-      nameAr: `مرفق جديد (${type})`,
-      nameEn: `New Facility (${type})`,
+      code: type === 'gate' ? `G-${id.replace('gate-', '')}` : `${type.slice(0, 3).toUpperCase()}-${idx + 9}`,
+      nameAr: type === 'gate' ? `مدخل ${id.replace('gate-', '')}` : `مرفق جديد (${type})`,
+      nameEn: type === 'gate' ? `Entrance ${id.replace('gate-', '')}` : `New Facility (${type})`,
       x,
       y,
       entry: [x, y],
@@ -629,15 +796,18 @@ export class MapStudio {
     const a = copy.navgraph.nodes.find(n => n.id === fromId);
     const b = copy.navgraph.nodes.find(n => n.id === toId);
     if (!a || !b) return null;
+    const isCrossFloor = (a.floorId || 'F1') !== (b.floorId || 'F1');
+    const resolvedType = isCrossFloor && type === 'aisle' ? 'elevator' : type;
     const id = `edge-${fromId}-${toId}`;
     copy.navgraph.edges.push({
       id,
       from: fromId,
       to: toId,
       floorId: a.floorId || 'F1',
-      type,
+      type: resolvedType,
+      ...(isCrossFloor ? { transitionType: resolvedType } : {}),
       oneWay: Boolean(oneWay),
-      accessible: type !== 'stairs' && type !== 'escalator',
+      accessible: resolvedType !== 'stairs' && resolvedType !== 'escalator',
       aisleWidth,
     });
     const normalized = normalizeVenueDataset(copy);
@@ -663,12 +833,14 @@ export class MapStudio {
     );
     if (nearFrom) copy.navgraph.edges.push({ id: `e-${nearFrom}-${nFrom}`, from: nearFrom, to: nFrom, floorId: fromFloor, aisleWidth: 3.5 });
     if (nearTo) copy.navgraph.edges.push({ id: `e-${nearTo}-${nTo}`, from: nearTo, to: nTo, floorId: toFloor, aisleWidth: 3.5 });
+    // Finding #37: Set transitionType on cross-floor edges so validator recognizes the floor connection
     copy.navgraph.edges.push({
       id: `vlink-${nFrom}-${nTo}`,
       from: nFrom,
       to: nTo,
       floorId: fromFloor,
       type,
+      transitionType: type,
       accessible: type === 'elevator' || type === 'ramp',
       weight: type === 'elevator' ? 14 : 18,
     });
@@ -700,12 +872,35 @@ export class MapStudio {
     const current = this.getData();
     const booth = current.booths.find(b => b.id === entityId);
     if (booth) {
+      // Finding #89: Preserve polygon, rotation, openSides, and authored entrances translated by snapped delta
+      const nextX = this.snap(booth.x + booth.w + 1.0);
+      const nextY = this.snap(booth.y);
+      const dx = nextX - booth.x;
+      const dy = nextY - booth.y;
+      const translatedPoly = Array.isArray(booth.polygon)
+        ? booth.polygon.map(pt => [+(pt[0] + dx).toFixed(2), +(pt[1] + dy).toFixed(2)])
+        : undefined;
+      const translatedEntrances = Array.isArray(booth.entrances)
+        ? booth.entrances.filter(e => !e.generated).map(e => ({
+            ...e,
+            x: +(e.x + dx).toFixed(2),
+            y: +(e.y + dy).toFixed(2),
+            navNodeId: '',
+          }))
+        : undefined;
       return this.addBooth(booth.section, {
         floorId: booth.floorId,
-        x: booth.x + booth.w + 1.0,
-        y: booth.y,
+        x: nextX,
+        y: nextY,
         w: booth.w,
         d: booth.d,
+        rotation: booth.rotation || 0,
+        polygon: translatedPoly,
+        entrances: translatedEntrances,
+        openSides: booth.openSides,
+        color: booth.color,
+        entityType: booth.entityType,
+        category: booth.category,
         template: booth.template,
         publisherAr: `${booth.publisherAr} (نسخة)`,
         publisherEn: `${booth.publisherEn} (Copy)`,
@@ -723,6 +918,9 @@ export class MapStudio {
     const hasBooth = current.booths.some(b => b.id === entityId);
     const hasFac = current.facilities.some(f => f.id === entityId);
     if (!hasBooth && !hasFac) return false;
+    // Finding #88: Honor matching layer locks before taking a snapshot or deleting
+    if (hasBooth && this.lockedLayers.has('booths')) return false;
+    if (hasFac && this.lockedLayers.has('facilities')) return false;
 
     this.pushSnapshot();
     const copy = cloneDataset(current);
@@ -799,12 +997,35 @@ export class MapStudio {
     if (!this.clipboard || this.clipboard.length === 0) return [];
     const created = [];
     for (const item of this.clipboard) {
+      // Finding #89: Preserve polygon, rotation, openSides, and authored entrances translated by snapped offset
+      const nextX = this.snap(item.x + offsetX);
+      const nextY = this.snap(item.y + offsetY);
+      const dx = nextX - item.x;
+      const dy = nextY - item.y;
+      const translatedPoly = Array.isArray(item.polygon)
+        ? item.polygon.map(pt => [+(pt[0] + dx).toFixed(2), +(pt[1] + dy).toFixed(2)])
+        : undefined;
+      const translatedEntrances = Array.isArray(item.entrances)
+        ? item.entrances.filter(e => !e.generated).map(e => ({
+            ...e,
+            x: +(e.x + dx).toFixed(2),
+            y: +(e.y + dy).toFixed(2),
+            navNodeId: '',
+          }))
+        : undefined;
       const code = this.addBooth(item.section, {
         floorId: this.state.activeFloor || item.floorId,
-        x: item.x + offsetX,
-        y: item.y + offsetY,
+        x: nextX,
+        y: nextY,
         w: item.w,
         d: item.d,
+        rotation: item.rotation || 0,
+        polygon: translatedPoly,
+        entrances: translatedEntrances,
+        openSides: item.openSides,
+        color: item.color,
+        entityType: item.entityType,
+        category: item.category,
         template: item.template,
         publisherAr: item.publisherAr,
         publisherEn: item.publisherEn,
@@ -895,16 +1116,16 @@ export class MapStudio {
   }
 
   // -------------------------------------------------------------------------
-  // VERSIONED DRAFT -> VALIDATE -> PUBLISH -> ROLLBACK WORKFLOW
+  // VERSIONED DRAFT -> VALIDATE -> PUBLISH (OCC) -> ROLLBACK WORKFLOW
   // -------------------------------------------------------------------------
-  getStorageKey() {
-    const vid = this.getData()?.venue?.id || this.state.venueId || 'default';
+  getStorageKey(venueIdOverride = null) {
+    const vid = venueIdOverride || this.getData()?.venue?.id || this.state.venueId || 'default';
     return `${STUDIO_STORAGE_PREFIX}${vid}`;
   }
 
-  getPublishedVersions() {
+  getPublishedVersions(storageKeyOverride = null) {
     try {
-      const raw = localStorage.getItem(this.getStorageKey());
+      const raw = localStorage.getItem(storageKeyOverride || this.getStorageKey());
       const parsed = raw ? JSON.parse(raw) : [];
       return Array.isArray(parsed) ? parsed : [];
     } catch {
@@ -912,15 +1133,25 @@ export class MapStudio {
     }
   }
 
-  async publishVersion({ label = '', requireValid = false } = {}) {
+  async publishVersion({ label = '', requireValid = true, expectedRevision = null } = {}) {
     const report = this.validate();
+    // Phase 5: Reject invalid or uncalibrated maps before publishing
     if (requireValid && !report.valid) {
       return { ok: false, error: 'VALIDATION_FAILED', report };
     }
 
     const snapshot = cloneDataset(this.getData());
+    const targetVenueId = snapshot.venue?.id || this.state.venueId || 'default';
+    // Finding #36: Capture immutable storageKey alongside venue snapshot before awaiting server request
+    const capturedStorageKey = this.getStorageKey(targetVenueId);
+    const baseRevision = expectedRevision !== null && expectedRevision !== undefined
+      ? Number(expectedRevision)
+      : (snapshot.venue?.revision !== undefined ? Number(snapshot.venue.revision) : null);
+
     const versionMeta = {
       versionId: `v${Date.now()}`,
+      venueId: targetVenueId,
+      revision: (Number(snapshot.venue?.revision) || 1),
       label: label || `Version ${new Date().toISOString().slice(0, 19).replace('T', ' ')}`,
       publishedAt: new Date().toISOString(),
       persistenceMode: 'browser-local-draft',
@@ -929,41 +1160,86 @@ export class MapStudio {
       dataset: snapshot,
     };
 
-    // If an authenticated backend endpoint is configured, attempt authorized server persistence
+    let serverPersisted = false;
     const adminToken = this.getAdminToken?.() || null;
     if (this.publishEndpoint && adminToken) {
       try {
+        const headers = {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        };
+        if (baseRevision !== null && Number.isFinite(baseRevision)) {
+          headers['If-Match'] = String(baseRevision);
+        }
         const res = await fetch(this.publishEndpoint, {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${adminToken}`,
-          },
-          body: JSON.stringify({ label: versionMeta.label, dataset: snapshot }),
+          headers,
+          body: JSON.stringify({
+            venueId: targetVenueId,
+            label: versionMeta.label,
+            expectedRevision: baseRevision,
+            dataset: snapshot,
+          }),
         });
-        if (res.ok) {
-          versionMeta.persistenceMode = 'server-persisted';
+        const payload = await res.json().catch(() => ({}));
+        if (res.ok && payload.ok) {
+          serverPersisted = true;
+          versionMeta.persistenceMode = payload.persistenceMode || 'server-persisted';
+          if (payload.version?.versionId) versionMeta.versionId = payload.version.versionId;
+          if (Number.isFinite(payload.revision)) {
+            versionMeta.revision = payload.revision;
+            snapshot.venue.revision = payload.revision;
+            if (this.getData()?.venue?.id === targetVenueId) {
+              this.getData().venue.revision = payload.revision;
+            }
+          }
         } else if (res.status === 401 || res.status === 403) {
           return { ok: false, error: 'UNAUTHORIZED_PUBLISH' };
+        } else if (res.status === 409) {
+          return {
+            ok: false,
+            error: 'REVISION_CONFLICT',
+            currentRevision: payload.currentRevision ?? null,
+          };
+        } else if (res.status === 422) {
+          return {
+            ok: false,
+            error: 'VALIDATION_FAILED',
+            report: payload.report || report,
+          };
         }
       } catch {
-        // Keep honest browser-local-draft persistence mode
+        // Network offline / static host: fall back to browser-local-draft if localStorage succeeds
       }
     }
 
+    let localSaved = false;
     try {
-      const versions = this.getPublishedVersions();
+      const versions = this.getPublishedVersions(capturedStorageKey);
       versions.unshift(versionMeta);
-      localStorage.setItem(this.getStorageKey(), JSON.stringify(versions.slice(0, 8)));
+      localStorage.setItem(capturedStorageKey, JSON.stringify(versions.slice(0, 8)));
+      if (!serverPersisted) {
+        localStorage.setItem('nazzem_studio_last_local_venue', targetVenueId);
+      } else if (localStorage.getItem('nazzem_studio_last_local_venue') === targetVenueId) {
+        localStorage.removeItem('nazzem_studio_last_local_venue');
+      }
+      localSaved = true;
     } catch {
-      // Non-fatal if storage quota exceeded on synthetic 5,000-entity venues
+      localSaved = false;
+    }
+
+    // Finding #38: Never report ok: true when neither server nor localStorage persisted the snapshot!
+    if (!serverPersisted && !localSaved) {
+      return { ok: false, error: 'PERSISTENCE_FAILED' };
     }
 
     this.emitStudioChanged('publish_version', {
+      venueId: targetVenueId,
       versionId: versionMeta.versionId,
+      revision: versionMeta.revision,
       persistenceMode: versionMeta.persistenceMode,
     });
-    return { ok: true, version: versionMeta, report };
+    return { ok: true, version: versionMeta, revision: versionMeta.revision, report };
   }
 
   rollbackVersion(versionId = null) {
@@ -977,47 +1253,133 @@ export class MapStudio {
     this.pushSnapshot();
     const normalized = normalizeVenueDataset(target.dataset);
     this.syncClosedEdges(normalized);
+    this._reconcileActiveFloor(normalized);
     this.applyDataChange(normalized);
     this.emitStudioChanged('rollback_version', { versionId: target.versionId });
     return true;
   }
 
-  restoreLatestPublishedDraftIfAny() {
-    const versions = this.getPublishedVersions();
+  async rollbackServerVersion(versionId = null) {
+    const adminToken = this.getAdminToken?.() || null;
+    const venueId = this.getData()?.venue?.id || this.state.venueId || 'riyadh';
+    if (!adminToken) {
+      return { ok: false, error: 'UNAUTHORIZED_ROLLBACK' };
+    }
+    const res = await fetch(`./api/venues/${encodeURIComponent(venueId)}/rollback`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ versionId }),
+    });
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok || !payload.ok || !payload.dataset) {
+      return { ok: false, error: payload.error || `HTTP_${res.status}` };
+    }
+    this.pushSnapshot();
+    const normalized = normalizeVenueDataset(payload.dataset);
+    this.syncClosedEdges(normalized);
+    this._reconcileActiveFloor(normalized);
+    this.applyDataChange(normalized);
+    this.emitStudioChanged('rollback_server_version', {
+      venueId,
+      versionId: payload.versionId,
+      revision: payload.revision,
+    });
+    return { ok: true, revision: payload.revision, versionId: payload.versionId, dataset: normalized };
+  }
+
+  async fetchServerRevisions() {
+    const adminToken = this.getAdminToken?.() || null;
+    const venueId = this.getData()?.venue?.id || this.state.venueId || 'riyadh';
+    const headers = adminToken ? { Authorization: `Bearer ${adminToken}` } : {};
+    const res = await fetch(`./api/venues/${encodeURIComponent(venueId)}/revisions`, { headers });
+    if (!res.ok) return { ok: false, revisions: [] };
+    return res.json();
+  }
+
+  restoreLatestPublishedDraftIfAny(venueIdOverride = null) {
+    const versions = this.getPublishedVersions(this.getStorageKey(venueIdOverride));
     if (!versions.length || !versions[0]?.dataset) return null;
+    if (versions[0].persistenceMode !== 'browser-local-draft') return null;
     return normalizeVenueDataset(versions[0].dataset);
   }
 
-  exportBulkPrintableQRCards(baseUrl = window.location.origin + window.location.pathname) {
+  /**
+   * Collects ALL navigable QR items for the authored venue (checkpoints, booths/rooms, and facilities)
+   * using permanent dynamic QR identifiers (`?venue=<id>&qr=<qrId>`) with ZERO silent 120-unit truncation!
+   */
+  collectBulkQRItems(baseUrl = (typeof window !== 'undefined' ? window.location.origin + window.location.pathname : 'http://localhost:4173/')) {
     const data = this.getData();
-    const venueId = this.state.venueId || data.venue.id;
+    // Finding #40: Always resolve against the authored dataset's venue.id first
+    const venueId = data.venue?.id || this.state.venueId || 'riyadh';
+    const floorNames = new Map((data.venue.floors || []).map(f => [f.id, `${f.nameAr} / ${f.nameEn}`]));
     const items = [];
+    const gateIds = new Set();
 
     for (const g of (data.venue.gates || [])) {
+      gateIds.add(g.id);
+      const qrId = g.qrId || `qr-${venueId}-${g.id}`;
       items.push({
+        id: g.id,
+        qrId,
         title: `${g.nameAr} / ${g.nameEn}`,
         code: g.shortEn || g.id,
+        floorName: floorNames.get(g.floorId || 'F1') || (g.floorId || 'F1'),
         subtitle: 'QR Checkpoint — أنت هنا / You Are Here',
         isCheckpoint: true,
         url: `${baseUrl}?venue=${encodeURIComponent(venueId)}&checkpoint=${encodeURIComponent(g.id)}`,
       });
     }
-    for (const b of data.booths.slice(0, 120)) {
+
+    // Finding #86: Export ALL units (no silent .slice(0, 120) cap!)
+    for (const b of data.booths) {
+      const qrId = b.qrId || `qr-${venueId}-${b.id}`;
       items.push({
-        title: `${b.publisherAr} / ${b.publisherEn}`,
+        id: b.id,
+        qrId,
+        title: `${b.nameAr || b.publisherAr} / ${b.nameEn || b.publisherEn}`,
         code: b.code,
+        floorName: floorNames.get(b.floorId || 'F1') || (b.floorId || 'F1'),
         subtitle: `${data.venue.nameEn} · ${b.floorId || 'F1'}`,
         isCheckpoint: false,
-        url: `${baseUrl}?venue=${encodeURIComponent(venueId)}&booth=${encodeURIComponent(b.id)}`,
+        url: `${baseUrl}?venue=${encodeURIComponent(venueId)}&qr=${encodeURIComponent(qrId)}`,
       });
     }
-    return generateBulkQRPrintableHtml(items, `${data.venue.nameEn} — QR Directory`);
+
+    for (const f of data.facilities) {
+      if (gateIds.has(f.id)) continue;
+      const qrId = f.qrId || `qr-${venueId}-${f.id}`;
+      items.push({
+        id: f.id,
+        qrId,
+        title: `${f.nameAr} / ${f.nameEn}`,
+        code: f.code || f.id,
+        floorName: floorNames.get(f.floorId || 'F1') || (f.floorId || 'F1'),
+        subtitle: `${data.venue.nameEn} · ${f.floorId || 'F1'}`,
+        isCheckpoint: false,
+        url: `${baseUrl}?venue=${encodeURIComponent(venueId)}&qr=${encodeURIComponent(qrId)}`,
+      });
+    }
+
+    return { venueId, venueName: data.venue.nameEn || venueId, items };
+  }
+
+  exportBulkPrintableQRCards(baseUrl = undefined, { pageSize = 48 } = {}) {
+    const { venueName, items } = this.collectBulkQRItems(baseUrl);
+    return generateBulkQRPrintableHtml(items, `${venueName} — QR Directory`, { pageSize });
+  }
+
+  exportBulkQRZip(baseUrl = undefined, { pageSize = 48 } = {}) {
+    const { venueName, items } = this.collectBulkQRItems(baseUrl);
+    return generateBulkQRZipBytes(items, { venueName: `${venueName} — QR Directory`, pageSize });
   }
 
   exportJSON() {
     const data = this.getData();
     return JSON.stringify({
-      schemaVersion: data.schemaVersion || '3.0.0',
+      schemaVersion: data.schemaVersion || '3.1.0',
       coordinateScale: data.coordinateScale || 1.0,
       venue: data.venue,
       booths: data.booths,
@@ -1031,9 +1393,13 @@ export class MapStudio {
     const parsed = typeof jsonText === 'string' ? JSON.parse(jsonText) : jsonText;
     this.pushSnapshot();
     const normalized = normalizeVenueDataset(parsed);
+    // Finding #40: Keep state.venueId and activeFloor aligned with imported dataset
+    this.state.venueId = normalized.venue.id;
+    this._reconcileActiveFloor(normalized);
     this.syncClosedEdges(normalized);
     this.applyDataChange(normalized);
-    this.emitStudioChanged('import_json', { booths: normalized.booths.length });
+    this.state.syncURL?.();
+    this.emitStudioChanged('import_json', { venueId: normalized.venue.id, booths: normalized.booths.length });
     return this.validate();
   }
 }

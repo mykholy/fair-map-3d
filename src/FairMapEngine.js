@@ -60,6 +60,9 @@ export class FairMapEngine {
 
     this._onPopState = null;
     this._onHostMessage = null;
+    this._onPositionFix = null;
+    this._venueLoadSeq = 0;
+    this._popStateSeq = 0;
     this._initialized = false;
   }
 
@@ -67,24 +70,43 @@ export class FairMapEngine {
     return this.initialize(this.options);
   }
 
+  _buildReadyPayload() {
+    return {
+      venueId: this.state.venueId,
+      venueType: this.data?.venue?.venueType || 'exhibition',
+      floors: (this.data?.venue?.floors || []).length,
+      entities: (this.data?.booths?.length || 0) + (this.data?.facilities?.length || 0),
+      view: this.state.view,
+      webglAvailable: this.webglAvailable,
+      revision: this.data?.venue?.revision || 1,
+    };
+  }
+
   async initialize(options = this.options) {
     if (this._initialized) return this;
     this.options = { ...this.options, ...options };
 
-    const { data, warnings } = await VenueLoader.load(this.options);
+    const reqSeq = ++this._venueLoadSeq;
+    const { data, warnings, fromPublishedServer } = await VenueLoader.load(this.options);
+    if (reqSeq !== this._venueLoadSeq) return this;
     this.data = data;
     this.state.initFromURL(data, [...warnings]);
 
     this.searchEngine = new DiscoveryEngine(data, {
-      booksEndpoint: this.options.booksEndpoint ?? '/api/books',
+      booksEndpoint: this.options.booksEndpoint,
     });
     this.router = new WayfindingEngine(data);
     this.voice = new VoiceController({ lang: this.state.lang });
+    // Finding #11: Keep voice steps synchronized with EVERY route change (assistant, multi-stop, SDK, clearRoute)
+    this.state.addEventListener('routechange', ({ detail }) => {
+      this.voice?.setRouteSteps(detail?.route?.steps || []);
+    });
 
     const callbacks = {
       onSelect: (target, ev) => this.ui?.selectTarget(target, true, ev),
       onMapPointPick: (x, y, ev) => this.ui?.handleMapPointPick(x, y, ev),
       onStudioDrag: (phase, target, pos) => this.ui?.handleStudioDrag(phase, target, pos),
+      onViewportChange: (vp) => this.ui?.updateMiniMapViewport?.(vp),
       onTourUpdate: (tourState) => {
         this.ui?.renderTourBar(tourState);
         if (tourState && !tourState.active && tourState.progressPct >= 99) {
@@ -133,19 +155,24 @@ export class FairMapEngine {
       );
     }
 
+    this._studioSessionToken = null;
     this.studio = new MapStudio({
       state: this.state,
       getData: () => this.data,
       applyDataChange: (nextData, selectId = null) => this.applyLiveVenueUpdate(nextData, selectId),
-      publishEndpoint: this.options.publishEndpoint || '/api/studio/publish',
-      getAdminToken: () => this.options.adminToken || null,
+      onIncrementalDragPreview: (target, newPos, guides) => {
+        this.map2d?.previewEntityDrag?.(target, newPos, guides);
+        this.map3d?.previewEntityDrag?.(target, newPos);
+      },
+      publishEndpoint: this.options.publishEndpoint || './api/studio/publish',
+      getAdminToken: () => this.options.adminToken || this._studioSessionToken || null,
     });
 
     this.assistant = new SpatialAssistant({
       state: this.state,
       searchEngine: this.searchEngine,
       router: this.router,
-      serverEndpoint: this.options.aiEndpoint ?? '/api/ai/guide',
+      serverEndpoint: this.options.aiEndpoint ?? './api/ai/guide',
       actions: {
         selectTarget: (target, focus) => this.ui?.selectTarget(target, focus),
         startRouteTo: (target) => this.ui?.startRouteTo(target),
@@ -178,34 +205,82 @@ export class FairMapEngine {
       onSwitchVenue: (venueId) => this.switchVenue(venueId),
     });
 
-    // Live Hardware Positioning provider hook -> updates origin when real BLE/UWB/Wi-Fi provider emits a fix
-    this.extensions.positioning.addEventListener('positionfix', ({ detail }) => {
+    // Finding #57: Store listener reference so destroy() removes it cleanly
+    this._onPositionFix = ({ detail }) => {
       const target = this.state.createCustomPointTarget(detail.x, detail.y, detail.floorId);
       this.state.setUserLocation(target, detail.source);
-    });
+    };
+    this.extensions.positioning.addEventListener('positionfix', this._onPositionFix);
 
     this.bindBrowserHistoryNavigation();
     this.bindIframeBridge();
+
+    // Restore author's local Studio draft on reload in the same browser profile when not superseded by a server-published map
+    if (!fromPublishedServer && typeof localStorage !== 'undefined') {
+      try {
+        const urlVenue = new URLSearchParams(window.location.search).get('venue')?.trim() || '';
+        const lastLocalVenue = localStorage.getItem('nazzem_studio_last_local_venue') || '';
+        const candidateVenueId = urlVenue || lastLocalVenue || this.data?.venue?.id;
+        if (candidateVenueId && (!urlVenue || urlVenue.toLowerCase() === candidateVenueId.toLowerCase())) {
+          const localDraft = this.studio.restoreLatestPublishedDraftIfAny(candidateVenueId);
+          if (localDraft) {
+            this.applyLiveVenueUpdate(localDraft);
+          }
+        }
+      } catch {
+        // Ignore restricted storage environments
+      }
+    }
+
     this.restoreInitialDeepLinks();
 
     this._initialized = true;
-    const readyPayload = {
-      venueId: this.state.venueId,
-      venueType: data.venue.venueType,
-      entities: data.booths.length + data.facilities.length,
-      view: this.state.view,
-      webglAvailable: this.webglAvailable,
-    };
+    // Finding #58: Unified map.ready payload across initial load & venue switches
+    const readyPayload = this._buildReadyPayload();
     this.state.emit('map.ready', readyPayload);
     this.analytics.track('engine_ready', readyPayload);
     return this;
   }
 
   bindBrowserHistoryNavigation() {
-    this._onPopState = () => {
+    this._onPopState = async () => {
       if (!this.data) return;
-      this.state.applyURLParameters(window.location.search, { isPopState: true });
-      this.restoreInitialDeepLinks({ fromPopState: true });
+      const popSeq = ++this._popStateSeq;
+      const search = window.location.search;
+      const params = new URLSearchParams(search);
+      const requestedVenue = (params.get('venue') || 'riyadh').trim();
+
+      const prevFloor = this.state.activeFloor;
+      const prevView = this.state.view;
+      const prevLang = this.state.lang;
+
+      // Finding #15: Load the history entry's venue dataset first without pushing another history entry
+      if (requestedVenue && requestedVenue !== this.data.venue.id) {
+        const loaded = await this.loadVenue({ venueId: requestedVenue }, { pushHistory: false, skipUrlSync: true });
+        if (!loaded || popSeq !== this._popStateSeq) return;
+      }
+
+      // Findings #60 & #61: Suppress URL writes while applying history parameters, notifying floor/view listeners, and clearing stale routes
+      this.state.withUrlSyncSuppressed(() => {
+        this.state.applyURLParameters(search, { isPopState: true });
+        if (!this.webglAvailable && this.state.view === '3d') {
+          this.state.view = '2d';
+          this.state.applyDOMAttributes();
+        }
+        if (this.state.lang !== prevLang) {
+          this.state.emit('langchange', { lang: this.state.lang });
+        }
+        if (this.state.view !== prevView) {
+          this.state.emit('viewchange', { view: this.state.view, prevView });
+          this.state.emit('view.changed', { view: this.state.view, prevView });
+        }
+        if (this.state.activeFloor !== prevFloor) {
+          this.state.emit('floorchange', { floorId: this.state.activeFloor, prevFloor });
+          this.state.emit('floor.changed', { floorId: this.state.activeFloor, prevFloor });
+        }
+        this.restoreInitialDeepLinks({ fromPopState: true, search });
+      });
+
       this.ui?.renderStaticChrome();
       this.ui?.renderFloorSwitcher();
       this.ui?.renderPanel();
@@ -213,8 +288,58 @@ export class FairMapEngine {
     window.addEventListener('popstate', this._onPopState);
   }
 
+  static validateIframeMessage(msg) {
+    if (!msg || typeof msg !== 'object' || Array.isArray(msg)) return { valid: false };
+    if (msg.namespace !== 'nazzem-spatial-sdk') return { valid: false, ignore: true };
+    if (msg.requestId !== undefined && msg.requestId !== null && typeof msg.requestId !== 'string' && typeof msg.requestId !== 'number') {
+      return { valid: false, error: 'INVALID_REQUEST_ID' };
+    }
+    if (typeof msg.action !== 'string' || !msg.action) {
+      return { valid: false, error: 'MISSING_ACTION' };
+    }
+    const p = msg.payload ?? {};
+    if (typeof p !== 'object' || Array.isArray(p)) {
+      return { valid: false, error: 'INVALID_PAYLOAD_OBJECT' };
+    }
+    switch (msg.action) {
+      case 'switchVenue':
+        if (typeof p.venueId !== 'string' || !p.venueId.trim() || p.venueId.length > 64) {
+          return { valid: false, error: 'INVALID_VENUE_ID' };
+        }
+        return { valid: true };
+      case 'switchFloor':
+        if (typeof p.floorId !== 'string' || !p.floorId.trim() || p.floorId.length > 32) {
+          return { valid: false, error: 'INVALID_FLOOR_ID' };
+        }
+        return { valid: true };
+      case 'selectEntity':
+      case 'focusEntity':
+        if (typeof p.entityId !== 'string' || !p.entityId.trim() || p.entityId.length > 80) {
+          return { valid: false, error: 'INVALID_ENTITY_ID' };
+        }
+        return { valid: true };
+      case 'calculateRoute':
+        if (p.fromId !== undefined && p.fromId !== null && (typeof p.fromId !== 'string' || p.fromId.length > 80)) {
+          return { valid: false, error: 'INVALID_FROM_ID' };
+        }
+        if (typeof p.toId !== 'string' || !p.toId.trim() || p.toId.length > 80) {
+          return { valid: false, error: 'INVALID_TO_ID' };
+        }
+        return { valid: true };
+      case 'setOrigin':
+        if (typeof p.origin !== 'string' && !Array.isArray(p.origin)) {
+          return { valid: false, error: 'INVALID_ORIGIN' };
+        }
+        return { valid: true };
+      case 'clearRoute':
+        return { valid: true };
+      default:
+        return { valid: false, error: 'UNKNOWN_SDK_ACTION' };
+    }
+  }
+
   /**
-   * Secure Origin-Checked postMessage Bridge for Nazzem / Laravel Iframe Integration.
+   * Secure Origin-Checked & Schema-Validated postMessage Bridge for Nazzem / Laravel Iframe Integration.
    */
   bindIframeBridge() {
     const allowedOrigins = Array.isArray(this.options.allowedParentOrigins)
@@ -227,30 +352,47 @@ export class FairMapEngine {
       if (!msg || typeof msg !== 'object' || msg.namespace !== 'nazzem-spatial-sdk') return;
 
       const reply = (payload) => {
+        const targetOrigin = (event.origin && event.origin !== 'null') ? event.origin : (allowedOrigins.has('*') ? '*' : window.location.origin);
         event.source?.postMessage?.({
           namespace: 'nazzem-spatial-sdk',
-          requestId: msg.requestId || null,
+          requestId: (typeof msg.requestId === 'string' || typeof msg.requestId === 'number') ? msg.requestId : null,
           ...payload,
-        }, event.origin === 'null' ? '*' : event.origin);
+        }, targetOrigin);
       };
+
+      const check = FairMapEngine.validateIframeMessage(msg);
+      if (!check.valid) {
+        if (!check.ignore) reply({ ok: false, error: check.error || 'INVALID_MESSAGE_SCHEMA' });
+        return;
+      }
 
       try {
         switch (msg.action) {
           case 'switchVenue':
-            await this.switchVenue(msg.payload?.venueId);
-            reply({ ok: true });
+            await this.switchVenue(msg.payload.venueId);
+            reply({ ok: true, venueId: this.state.venueId });
             break;
           case 'switchFloor':
-            this.switchFloor(msg.payload?.floorId);
-            reply({ ok: true });
+            this.switchFloor(msg.payload.floorId);
+            reply({ ok: true, floorId: this.state.activeFloor });
             break;
           case 'selectEntity': {
-            const res = this.selectEntity(msg.payload?.entityId, msg.payload?.focus !== false);
+            const res = this.selectEntity(msg.payload.entityId, msg.payload.focus !== false);
             reply({ ok: Boolean(res), entityId: res?.id || null });
             break;
           }
+          case 'focusEntity': {
+            const res = this.focusEntity(msg.payload.entityId, Number(msg.payload.distance) || 28);
+            reply({ ok: Boolean(res), entityId: res?.id || null });
+            break;
+          }
+          case 'setOrigin': {
+            const res = this.setOrigin(msg.payload.origin, msg.payload.floorId || this.state.activeFloor);
+            reply({ ok: Boolean(res), originId: res?.id || null });
+            break;
+          }
           case 'calculateRoute': {
-            const r = this.calculateRoute(msg.payload?.fromId, msg.payload?.toId, msg.payload?.options);
+            const r = this.calculateRoute(msg.payload.fromId, msg.payload.toId, msg.payload.options || {});
             reply({ ok: Boolean(r), distance: r?.distance || null, minutes: r?.minutes || null });
             break;
           }
@@ -268,7 +410,24 @@ export class FairMapEngine {
     window.addEventListener('message', this._onHostMessage);
   }
 
-  restoreInitialDeepLinks({ fromPopState = false } = {}) {
+  restoreInitialDeepLinks({ fromPopState = false, search = null } = {}) {
+    const activeSearch = search ?? window.location.search;
+
+    // Finding #61: Clear previous route, selection, search input, and route panel state during popstate restoration
+    if (fromPopState) {
+      this.state.withUrlSyncSuppressed(() => {
+        this.state.lastRouteError = null;
+        this.state.routeErrorReason = null;
+        this.state.setRoute(null);
+        this.state.setSelected(null, false);
+        this.state.panelMode = (this.state.studioMode && this.state.studioAuthorized) ? 'studio' : 'home';
+      });
+      if (!this.state.query && this.ui?.els?.q) {
+        this.ui.els.q.value = '';
+        if (this.ui.els.clearSearchBtn) this.ui.els.clearSearchBtn.hidden = true;
+      }
+    }
+
     // 1. Apply optional camera viewport anchor (`?cam=x,y,span`)
     if (this.state._initialCam) {
       this.map2d.applyViewportState(this.state._initialCam, false);
@@ -280,7 +439,7 @@ export class FairMapEngine {
       const fromT = this.state.resolveTarget(this.state.routeFromId);
       const toT = this.state.resolveTarget(this.state.routeToId);
       if (fromT && toT) {
-        if (toT.item?.floorId) this.state.setFloor(toT.item.floorId);
+        if (toT.item?.floorId) this.state.setFloor(toT.item.floorId, false);
         this.state.setUserLocation(fromT, 'manual');
         this.state.setSelected(toT, false);
         this.state.panelMode = 'route';
@@ -290,12 +449,12 @@ export class FairMapEngine {
       // Graceful handling of deleted/invalid route endpoint in shared URL
       this.state.lastRouteError = 'UNREACHABLE_DESTINATION';
       this.state.panelMode = 'route';
-      this.state.setRoute(null);
+      this.state.setRoute(null, null, null, { errorReason: 'UNREACHABLE_DESTINATION', pushHistory: false });
       return;
     }
 
     // 3. Multi-stop itinerary deep link (`?stops=A-26,C-43` or `?visit=...`)
-    const params = new URLSearchParams(window.location.search);
+    const params = new URLSearchParams(activeSearch);
     if ((params.has('visit') || params.has('stops')) && this.state.visitList.length > 0) {
       const startT = this.state.resolveTarget(this.state.visitStartId) || this.state.getDefaultOriginTarget();
       const stopsT = this.state.visitList.map(id => this.state.resolveTarget(id)).filter(Boolean);
@@ -303,7 +462,7 @@ export class FairMapEngine {
         const multiRoute = this.router.computeMultiStopRoute(startT, stopsT, this.state.visitRoundTrip, this.state.lang, this.ui.routeOptions());
         if (multiRoute) {
           this.state.panelMode = 'route';
-          this.state.setRoute(multiRoute);
+          this.state.setRoute(multiRoute, startT.id, null, { pushHistory: false });
           return;
         }
       }
@@ -312,7 +471,7 @@ export class FairMapEngine {
       return;
     }
 
-    // 4. Direct semantic entity deep link (`?booth=`, `?room=`, `?facility=`, `?entrance=`, `?exit=`, `?poi=`)
+    // 4. Direct semantic entity or permanent dynamic QR deep link (`?qr=`, `?entity=`, `?booth=`, `?room=`, `?facility=`, `?entrance=`, `?exit=`, `?poi=`)
     if (this.state._initialEntityParam) {
       const target = this.state.resolveTarget(this.state._initialEntityParam);
       if (target) {
@@ -329,7 +488,7 @@ export class FairMapEngine {
     if (this.state.checkpointId) {
       const cp = this.state.resolveTarget(this.state.checkpointId);
       if (cp) {
-        if (cp.item?.floorId) this.state.setFloor(cp.item.floorId);
+        if (cp.item?.floorId) this.state.setFloor(cp.item.floorId, false);
         const [x, y] = this.state.getTargetCoords(cp);
         this.map2d.flyTo(x, y, 34);
         this.map3d?.flyTo(x, y, 28);
@@ -344,12 +503,32 @@ export class FairMapEngine {
       this.ui.els.q.value = this.state.query;
       this.ui.els.clearSearchBtn.hidden = false;
       this.ui.runSearch(this.state.query, true);
+    } else if (fromPopState && !this.state._initialCam) {
+      this.map2d.fitAll(false);
+      this.map3d?.fitAll(false);
     }
   }
 
   applyLiveVenueUpdate(nextData, selectId = null) {
+    const prevVenueId = this.data?.venue?.id;
+    const nextVenueId = nextData?.venue?.id;
+    const venueChanged = Boolean(nextVenueId && prevVenueId && nextVenueId !== prevVenueId);
+
     this.data = nextData;
     this.state.data = nextData;
+    if (nextVenueId) this.state.venueId = nextVenueId;
+
+    // Finding #14: Reset venue-scoped favorites/visitList/visitedStops when venue changes and restore new venue's saved collections
+    if (venueChanged) {
+      this.state.favorites = new Set();
+      this.state.visitList = [];
+      this.state.visitedStops = new Set();
+      this.state.visitStartId = nextData.venue?.defaultOriginId || 'gate-1';
+      this.state.visitRoundTrip = false;
+      this.state.restoreVisitFromStorage();
+      this.state.restoreFavoritesFromStorage();
+    }
+
     this.state.closedEdges = new Set(
       (nextData.navgraph?.edges || []).filter(e => e.closed).map(e => e.id)
     );
@@ -402,26 +581,50 @@ export class FairMapEngine {
   // =========================================================================
   // PHASE 13 PUBLIC SDK INTERFACE (v3 + 100% v2 Backwards-Compatible Aliases)
   // =========================================================================
-  async loadVenue(venuePayloadOrOptions) {
+  async loadVenue(venuePayloadOrOptions, { pushHistory = true, skipUrlSync = false } = {}) {
+    const reqSeq = ++this._venueLoadSeq;
     const opts = typeof venuePayloadOrOptions === 'string'
       ? { venueId: venuePayloadOrOptions }
       : ((venuePayloadOrOptions?.venue || venuePayloadOrOptions?.booths)
           ? { venueData: venuePayloadOrOptions }
           : venuePayloadOrOptions);
-    const { data } = await VenueLoader.load(opts);
-    if (opts?.venueId) this.state.venueId = opts.venueId;
-    else if (data?.venue?.id) this.state.venueId = data.venue.id;
 
-    this.state.setRoute(null);
-    this.state.setSelected(null, false);
-    this.state.activeFloor = data.venue.floors?.[0]?.id || 'F1';
-    this.state.userLocation = null;
-    this.studio?.resetHistory();
-    this.applyLiveVenueUpdate(data);
+    const { data } = await VenueLoader.load(opts);
+
+    // Finding #62: Discard superseded concurrent venue loads without mutating state or emitting map.ready
+    if (reqSeq !== this._venueLoadSeq) {
+      return null;
+    }
+
+    const nextVenueId = data?.venue?.id || opts?.venueId || this.state.venueId;
+
+    // Findings #14 & #59: Suppress intermediate URL writes during venue transition, then sync URL once
+    this.state.withUrlSyncSuppressed(() => {
+      const prevVenueId = this.data?.venue?.id || this.state.venueId;
+      this.state.venueId = nextVenueId;
+      if (nextVenueId !== prevVenueId) {
+        this.state.favorites = new Set();
+        this.state.visitList = [];
+        this.state.visitedStops = new Set();
+      }
+      this.state.panelMode = (this.state.studioMode && this.state.studioAuthorized) ? 'studio' : 'home';
+      this.state.lastRouteError = null;
+      this.state.routeErrorReason = null;
+      this.state.setRoute(null);
+      this.state.setSelected(null, false);
+      this.state.activeFloor = data.venue.floors?.[0]?.id || 'F1';
+      this.state.userLocation = null;
+      this.studio?.resetHistory();
+      this.applyLiveVenueUpdate(data);
+    });
+
     this.map2d.fitAll(false);
     this.map3d?.fitAll(false);
-    this.state.syncURL({ push: true });
-    this.state.emit('map.ready', { venueId: this.state.venueId, venueType: data.venue.venueType });
+    if (!skipUrlSync) {
+      this.state.syncURL({ push: pushHistory });
+    }
+    const readyPayload = this._buildReadyPayload();
+    this.state.emit('map.ready', readyPayload);
     return data;
   }
 
@@ -460,16 +663,26 @@ export class FairMapEngine {
   calculateRoute(fromId, toId, options = {}) {
     if (options.accessibleOnly !== undefined) this.state.accessibleOnly = Boolean(options.accessibleOnly);
     if (options.walkingSpeedMpm !== undefined) this.state.walkingSpeedMpm = Number(options.walkingSpeedMpm) || 75;
+    // Finding #13: Normalize and forward caller's closedEdges array/Set to route computation
+    const customClosedEdges = options.closedEdges !== undefined
+      ? (options.closedEdges instanceof Set ? options.closedEdges : new Set(Array.isArray(options.closedEdges) ? options.closedEdges : []))
+      : undefined;
+
     const fromT = fromId ? this.state.resolveTarget(fromId) : (this.state.userLocation || this.state.getDefaultOriginTarget());
     const toT = this.state.resolveTarget(toId);
     if (!fromT || !toT) {
       this.state.emit('route.failed', { fromId, toId, reason: 'ENDPOINT_NOT_FOUND' });
       return null;
     }
-    this.state.setUserLocation(fromT, 'manual');
-    this.state.setSelected(toT, false);
+    this.state.withUrlSyncSuppressed(() => {
+      this.state.setUserLocation(fromT, 'manual');
+      this.state.setSelected(toT, false);
+    });
     this.state.panelMode = 'route';
-    return this.ui.computeAndSetSingleRoute(fromT, toT, { pushHistory: true });
+    return this.ui.computeAndSetSingleRoute(fromT, toT, {
+      pushHistory: options.pushHistory !== false,
+      closedEdges: customClosedEdges,
+    });
   }
 
   // v2 alias
@@ -529,6 +742,7 @@ export class FairMapEngine {
       ? await generateQRPngDataUrl(url, size)
       : generateQRSvg(url, size);
     this.state.emit('qr.generated', { url, format });
+    this.analytics.track('qr_generated', { url, format });
     return { url, format, data: output };
   }
 
@@ -572,7 +786,12 @@ export class FairMapEngine {
       window.removeEventListener('message', this._onHostMessage);
       this._onHostMessage = null;
     }
+    if (this._onPositionFix) {
+      this.extensions.positioning.removeEventListener('positionfix', this._onPositionFix);
+      this._onPositionFix = null;
+    }
     this.extensions.positioning.deactivate();
+    this.router?.terminateWorker?.();
     this.voice?.destroy?.();
     this.searchEngine?.abort?.();
     this.ui?.destroy?.();
