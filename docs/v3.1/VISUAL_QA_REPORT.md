@@ -6,7 +6,7 @@ Nazzem Spatial Engine v3.1 was audited visually and interactively against the in
 
 - **Map-First Spatial Hierarchy:** Liquid-glass floating contextual panel (`aside#panel`), right-aligned logical-property action toolbar (`.controls`), bottom-end QR mobile handoff card (`.qr`), and new **Interactive Mini-Map Radar (`#miniMapWrap`)** maintain `>78%` unobstructed map canvas area on desktop (`1440×900`) and full thumb-reachable bottom-sheet ergonomics on mobile (`390×844`, `412×915`).
 - **Crisp Bilingual RTL / LTR Mirroring:** Every surface uses CSS logical properties (`inset-inline-start`, `inset-inline-end`, `text-align: start`) and `IBM Plex Sans Arabic` + geometric Latin typography, mirroring cleanly between `dir="rtl"` (`lang="ar"`) and `dir="ltr"` (`lang="en"`).
-- **White-Label Theme Customization:** `UIController.applyVenueBranding()` dynamically maps per-venue `venue.branding` tokens (`primaryColor`, `accentColor`, `entranceColor`) onto CSS custom properties (`--route`, `--accent`, `--go`) across light, dark, and high-contrast themes.
+- **White-Label Theme Customization:** `UIController.applyVenueBranding()` dynamically maps per-venue `venue.branding` tokens (`primaryColor`, `destinationColor`, `entranceColor`) onto CSS custom properties (`--route`, `--accent`, `--go`) across light, dark, and high-contrast themes.
 
 ---
 

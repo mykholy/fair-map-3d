@@ -295,15 +295,36 @@ test('2. Wayfinding Correctness (#7, #8, #9, #55, #68, #70) & 220+ Arbitrary Pai
             assert.equal(typeof tm.angleDeg, 'number', 'Finding #68: angleDeg present');
             assert.equal(typeof tm.angleRad, 'number', 'Finding #68: angleRad present');
           }
-          // Independent obstacle AABB check on interior corridor segments
+          // Independent obstacle check on interior corridor segments (booths, polygons, architectural walls, restricted areas)
+          const ccw = (ax, ay, bx, by, cx, cy) => (cy - ay) * (bx - ax) > (by - ay) * (cx - ax);
+          const segsCross = (ax, ay, bx, by, cx, cy, dx, dy) =>
+            (ccw(ax, ay, cx, cy, dx, dy) !== ccw(bx, by, cx, cy, dx, dy)) &&
+            (ccw(ax, ay, bx, by, cx, cy) !== ccw(ax, ay, bx, by, dx, dy));
           for (let p = 1; p < det.route.points.length - 2; p++) {
             const p1 = det.route.points[p];
             const p2 = det.route.points[p + 1];
             if (p1[2] !== p2[2]) continue;
             for (const obs of dataset.booths) {
               if (obs.id === a.id || obs.id === b.id || (obs.floorId || 'F1') !== p1[2]) continue;
-              const hit = segmentIntersectsAABB(p1[0], p1[1], p2[0], p2[1], obs.x + 0.2, obs.y + 0.2, obs.x + obs.w - 0.2, obs.y + obs.d - 0.2);
-              assert.equal(hit, false, `Independent geometry audit: ${vKey} ${a.id}->${b.id} crossed ${obs.id}`);
+              if (Array.isArray(obs.polygon) && obs.polygon.length >= 3) {
+                for (let k = 0; k < obs.polygon.length; k++) {
+                  const v1 = obs.polygon[k];
+                  const v2 = obs.polygon[(k + 1) % obs.polygon.length];
+                  assert.equal(segsCross(p1[0], p1[1], p2[0], p2[1], v1[0], v1[1], v2[0], v2[1]), false, `Polygon edge crossed: ${obs.id}`);
+                }
+              } else {
+                const hit = segmentIntersectsAABB(p1[0], p1[1], p2[0], p2[1], obs.x + 0.2, obs.y + 0.2, obs.x + obs.w - 0.2, obs.y + obs.d - 0.2);
+                assert.equal(hit, false, `Independent geometry audit: ${vKey} ${a.id}->${b.id} crossed ${obs.id}`);
+              }
+            }
+            for (const wall of (dataset.venue.walls || [])) {
+              if ((wall.floorId || 'F1') !== p1[2]) continue;
+              assert.equal(segsCross(p1[0], p1[1], p2[0], p2[1], wall.x1, wall.y1, wall.x2, wall.y2), false, `Wall crossed: ${wall.id}`);
+            }
+            for (const ra of (dataset.venue.restrictedAreas || [])) {
+              if ((ra.floorId || 'F1') !== p1[2]) continue;
+              const hitRa = segmentIntersectsAABB(p1[0], p1[1], p2[0], p2[1], ra.x, ra.y, ra.x + ra.w, ra.y + ra.d);
+              assert.equal(hitRa, false, `Restricted area crossed: ${ra.id}`);
             }
           }
         } else {
@@ -734,9 +755,17 @@ test('6. AI Spatial Guide, Extensions & Server Persistence/OCC/413/429/PDF/LLM I
     });
     assert.equal(rPub2.status, 200);
 
-    const rRollback = await fetch(`http://127.0.0.1:${srvPort}/api/venues/mall/rollback`, {
+    // Missing If-Match / expectedRevision on rollback must return HTTP 409 REVISION_PRECONDITION_REQUIRED (v3.2 P0.3)
+    const rRollbackMissingPrecond = await fetch(`http://127.0.0.1:${srvPort}/api/venues/mall/rollback`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer secret-admin-token-v31' },
+      body: JSON.stringify({}),
+    });
+    assert.equal(rRollbackMissingPrecond.status, 409, 'Unconditional rollback without If-Match must be rejected with 409');
+
+    const rRollback = await fetch(`http://127.0.0.1:${srvPort}/api/venues/mall/rollback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer secret-admin-token-v31', 'If-Match': '3' },
       body: JSON.stringify({}),
     });
     assert.equal(rRollback.status, 200);
@@ -781,7 +810,7 @@ test('6. AI Spatial Guide, Extensions & Server Persistence/OCC/413/429/PDF/LLM I
     assert.equal(r429.status, 429, 'Phase 10: sliding-window rate limiter returns HTTP 429');
     assert.ok(r429.headers.get('retry-after'), 'Retry-After header present on 429');
 
-    // E. Phase 6: Real PDF ingestion via `/api/ingest/pdf` (pdftoppm + pdftotext)
+    // E. Phase 6 & Finding #82: Real PDF ingestion via `/api/ingest/pdf` (pdftoppm + pdftotext -> strict 'pdf-page' format!)
     const minimalVectorPdf = `%PDF-1.4
 1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
 2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj
@@ -817,7 +846,7 @@ startxref
       calibratedWidthMeters: 90,
       venueType: 'exhibition',
     });
-    assert.ok(pdfIngested.format.startsWith('pdf'), `Expected pdf format, got ${pdfIngested.format}`);
+    assert.equal(pdfIngested.format, 'pdf-page', `Finding #82: Expected Poppler-backed 'pdf-page', got ${pdfIngested.format}`);
     assert.ok(pdfIngested.dataset.booths.length >= 2, `Expected >=2 rooms extracted from PDF via pdftoppm, got ${pdfIngested.dataset.booths.length}`);
     assert.equal(pdfIngested.scaleCalibrated, true);
   } finally {

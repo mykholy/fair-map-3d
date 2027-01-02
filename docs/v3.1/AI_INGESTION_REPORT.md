@@ -1,46 +1,46 @@
-# Nazzem Spatial Engine v3.1 — AI Floor-Plan Ingestion & Geometry Pipeline Report
+# Nazzem Spatial Engine v3.2 — AI Floor-Plan Ingestion & Geometry Pipeline Report
 
 ## 1. Supported Formats & Honest Capability Matrix
 
 | Input Format | Pipeline Mode | Calibration Behavior | 3D Output | Status |
 | :--- | :--- | :--- | :--- | :---: |
-| **SVG (`.svg`)** | Deterministic vector parser (`transform` affine matrix + `viewBox` origin normalization) | Caller `calibratedWidthMeters` -> valid `data-scale-meters` fallback -> explicit `scaleCalibrated: false` | Procedural 3D rooms, booths, polygonal footprints, walls & facilities | **Production** |
-| **PDF (`.pdf`)** | Server-assisted Poppler rasterization (`pdftoppm -png`) + embedded vector text-layer extraction (`pdftotext -bbox-layout`) -> CV contour & OCR association (`POST /api/ingest/pdf`) | Caller `calibratedWidthMeters` -> explicit `scaleCalibrated: false` if omitted | Procedural 3D rooms, walls, facilities + embedded raster background plan | **Production** |
-| **PNG / JPEG (`.png`, `.jpg`)** | Aspect-ratio-preserving adaptive grid downsampling + noise median filtering + connected-component room/wall/door/corridor segmentation + pluggable Arabic/English OCR adapter (`ocrProvider`) | Per-axis `(srcW / gridW) * (calibratedWidthMeters / srcW)` (`Findings #25, #28`); `scaleCalibrated: false` when uncalibrated | Rectangular & polygonal (e.g. L-shaped) 3D footprints + surviving `data:image/*` floor background (`Finding #32`) | **Production** |
-| **GeoJSON (`.geojson`)** | Deterministic `Polygon`, `LineString`, and `Point` feature parser | Honors `calibratedWidthMeters` (`Finding #91`) or explicit `coordinateScale` | Procedural 3D rooms, polygonal spaces, walls & POIs | **Production** |
-| **ASCII DXF (`.dxf`)** | Deterministic `LWPOLYLINE`, `LINE`, and `TEXT`/`MTEXT` entity parser | Honors `calibratedWidthMeters` (`Finding #91`) or explicit `coordinateScale` | Procedural 3D rooms, walls & labeled units | **Production** |
-| **Venue JSON (`.json`)** | Full `VenueSchema` v3.1 normalizer & 9-rule topological validator | Preserves `scaleCalibrated` and `coordinateScale` | Complete multi-floor 3D venue | **Production** |
-| **3D glTF Binary (`.glb`)** | Magic-header (`glTF` v2) & byte-ceiling (`<= 15 MB`) validation + `AssetRegistry.parseGLTFBuffer` -> live `Map3DEngine.attachImportedGLB` scene attachment (`Finding #84`) | Uses authored glTF meter units (`1 unit = 1 m`) | Direct Three.js 3D scene attachment on active floor (does **not** auto-extract 2D routing topology from arbitrary 3D meshes) | **3D Asset Attachment** |
-| **Proprietary Binary DWG (`.dwg`)** | Explicit unsupported rejection (`UNSUPPORTED_PROPRIETARY_DWG`) instructing conversion to `.dxf`, `.svg`, or `.pdf` | N/A | N/A (never fabricated) | **Explicitly Blocked** |
+| **SVG (`.svg`)** | Deterministic vector parser (`transform` affine matrix + `viewBox` origin normalization; `<rect>`, `<polygon>`, `<line>`, `<polyline>`, `<circle>`, `<text>`, with full decimal/leading-dot/exponent number tokenization) | Caller `calibratedWidthMeters` -> valid numeric `data-scale-meters` fallback -> explicit `scaleCalibrated: false` | Procedural 3D rooms, booths, polygonal footprints, walls & facilities | **Production** |
+| **PDF (`.pdf`)** | Server-assisted Poppler page rasterization (`pdftoppm -png`) + embedded vector text-layer extraction (`pdftotext -bbox-layout`) via `POST /api/ingest/pdf`, with client-registered `registerPDFPageRenderer` or single-page-scoped uncompressed PDF stream fallback (`options.page`) | Caller `calibratedWidthMeters` -> explicit `scaleCalibrated: false` if omitted | Procedural 3D rooms, walls, facilities + embedded raster background plan | **Production (requires `poppler-utils` on backend for compressed PDFs)** |
+| **PNG / JPEG (`.png`, `.jpg`)** | Aspect-ratio-preserving adaptive grid downsampling (`maxGrid = 140`) + noise filtering + connected-component room/wall/door/corridor segmentation + pluggable Arabic/English OCR adapter (`registerOCRAdapter`) | Per-axis `(srcW / gridW) * (calibratedWidthMeters / srcW)`; `scaleCalibrated: false` when uncalibrated | Rectangular & row-envelope polygonal 3D footprints + surviving `data:image/*` floor background | **Production** |
+| **GeoJSON (`.geojson`)** | Deterministic `Polygon`, `LineString`, and `Point` feature parser | Honors `calibratedWidthMeters` or explicit `coordinateScale` | Procedural 3D rooms, polygonal spaces, walls & POIs | **Production** |
+| **ASCII DXF (`.dxf`)** | Deterministic `LWPOLYLINE` and `LINE` geometry entity parser (does **not** parse `TEXT`/`MTEXT`; assigns generated `CAD Unit` labels for manual naming in Map Studio) | Honors `calibratedWidthMeters` or explicit `coordinateScale` | Procedural 3D rooms, walls & generated-ID units | **Production** |
+| **Venue JSON (`.json`)** | Full `VenueSchema` normalizer & topological validator | Retains supplied `coordinateScale` and `scaleCalibrated` | Complete multi-floor 3D venue | **Production** |
+| **3D glTF Binary (`.glb`)** | Magic-header (`glTF` v2) & byte-ceiling (`<= 15 MB` ingestion check; `10 MiB` default `AssetRegistry.loadGLTF` remote download budget) + `AssetRegistry.parseGLTFBuffer` -> live `Map3DEngine.attachImportedGLB({ id, scene, floorId, x, y })` | Uses authored glTF meter units (`1 unit = 1 m`), aligned to target floor elevation & exploded-view offset | Direct Three.js 3D mesh attachment on active floor (does **not** auto-extract 2D routing topology from arbitrary 3D meshes) | **3D Asset Attachment** |
+| **Proprietary Binary DWG (`.dwg`)** | Explicit unsupported rejection (`UNSUPPORTED_FORMAT_DWG`) instructing conversion to ASCII `.dxf`, `.svg`, or `.pdf` | N/A | N/A (never fabricated) | **Explicitly Blocked** |
 
 ---
 
-## 2. Key v3.1 Pipeline Hardening (`Findings #25–#34, #84, #91, #92`)
+## 2. Key v3.1 / v3.2 Pipeline Hardening
 
-1. **Proportional Raster Aspect Ratio & True Meter Calibration (`Findings #25, #27, #28`):**
-   - Replaced v3.0's fixed `160×120` grid with aspect-preserving `(gridW, gridH)` calculation up to `maxDim = 180` and separate axis conversion factors (`cellMetersX`, `cellMetersY`).
-   - All parser outputs emit geometry directly in calibrated meters with `coordinateScale: 1` (storing raw factor in `venue.sourceUnitsToMeters`) so `WayfindingEngine` never double-multiplies distances.
-2. **Full SVG Transform & `viewBox` Resolution (`Finding #34`):**
-   - Composes 2D affine matrices (`translate`, `scale`, `rotate(deg[, cx, cy])`, `matrix(a,b,c,d,e,f)`) from root `<svg>` through nested `<g>` ancestors down to leaf `<rect>`, `<polygon>`, `<line>`, `<polyline>`, and `<text>` nodes, normalizing by `(-vbMinX, -vbMinY)`.
-3. **Explicit Room/Unit Priority Over Facility Heuristics (`Finding #26`):**
-   - Elements carrying explicit unit/room markers (`data-kind="unit|room|booth|store|office"`) remain selectable units even when their display title contains keywords like `"VIP"` or `"Clinic"`.
-4. **Polygonal Footprint Extraction & Pluggable Arabic/English OCR:**
-   - Non-rectangular connected components (`fillRatio < 0.88`, such as L-shaped or chamfered halls) emit outer-contour `polygon` vertex loops via marching boundary tracing + collinearity simplification.
-   - `FloorPlanIngestionPipeline.registerOCRProvider(fn)` integrates external Arabic/English OCR engines (Tesseract.js, Google Vision, Azure Read, or `pdftotext -bbox-layout` word boxes from `/api/ingest/pdf`) to associate detected text labels and unit codes with nearby room centroids.
-5. **Bounded NavGraph Generation (`Finding #33`) & Multi-Floor Merge Safety (`Findings #29, #30, #31`):**
-   - Candidate corridor graph generation enforces `MAX_GENERATED_NAV_NODES = 900` with adaptive spacing and `O(1)` grid-indexed neighbor lookup.
-   - `mergeFloorIntoVenue(existingVenue, importedDataset, targetFloorId)` purges stale target-floor records across **all** floor-owned layers (`booths`, `facilities`, `gates`, `walls`, `sections`, `walkableAreas`, `zones`, and `floor.backgroundPlan`), namespaces all imported node/edge IDs with `${targetFloorId}-imp-`, rewrites all entity/entrance `navNodeId` references, and reconnects cross-floor elevator/stair portal edges (`Finding #30`).
+1. **Proportional Raster Aspect Ratio & Meter Conversion (`Findings #25, #26`):**
+   - Both browser canvas and headless raw-buffer raster paths downsample proportionally up to **`maxGrid = 140`** with per-axis conversion factors (`cellMetersX`, `cellMetersY`).
+   - Converted plan formats (SVG, PDF, PNG/JPEG, GeoJSON, ASCII DXF) emit geometry in calibrated meters (`coordinateScale: 1`) and store the conversion factor in **`venue.sourceCoordinateScale`**, while Structured Venue JSON retains its supplied `coordinateScale`.
+2. **Full SVG Transform, `<polyline>` Wall & Complete Number Tokenization (`Findings #27, #42`):**
+   - Composes 2D affine matrices (`translate`, `scale`, `rotate(deg[, cx, cy])`, `matrix(a,b,c,d,e,f)`) from root `<svg>` through nested `<g>` ancestors down to `<rect>`, `<polygon>`, `<line>`, `<polyline>`, and `<text>` nodes.
+   - `<polygon>` and `<polyline>` `points` attributes tokenize complete signed decimal, leading-decimal (`.5`), and scientific-notation (`1e1`) numbers prior to coordinate pairing.
+3. **Row-Envelope Polygonal Approximation & Pluggable Arabic/English OCR (`Findings #28, #29`):**
+   - Non-rectangular connected raster components (`fillRatio < 0.88`) emit an approximate `polygon` vertex loop constructed by sampling left and right horizontal extents across rows (an envelope approximation rather than full marching-squares boundary tracing; disconnected horizontal spans on the same row are bridged by the row envelope and flagged for visual review in Map Studio).
+   - **`FloorPlanIngestionPipeline.registerOCRAdapter(fn)`** integrates external Arabic/English OCR engines (or `pdftotext -bbox-layout` word boxes from `/api/ingest/pdf`) to associate detected text labels and unit codes with nearby room centroids and facility keywords.
+4. **Wall-Aware Bounded NavGraph (`MAX_GENERATED_NODES = 1600`) & Calibrated Collision-Free Floor Merging (`Findings #30, #31, #44–#47, #87`):**
+   - `buildCandidateNavGraph` enforces **`MAX_GENERATED_NODES = 1600`**, omits candidate edges that cross extracted walls, and prunes sealed disconnected cavities when reachable nodes exist.
+   - `mergeFloorIntoVenue(existingVenue, importedDataset, targetFloorId)` rejects uncalibrated floor merges by default (`UNCALIBRATED_FLOOR_MERGE`), rescales imported geometry and edge distances into the destination venue's `coordinateScale`, replaces target-floor `restrictedAreas` alongside `zones`, allocates collision-free `${targetFloorId}_`-prefixed graph node/edge IDs and `${targetFloorId}-`-prefixed entity IDs, updates `venue.defaultOriginId` when its gate is replaced, and reconnects cross-floor elevator/stair transitions.
 
 ---
 
-## 3. Independent Benchmark Datasets & Honest Accuracy Disclosure
+## 3. Automated Evaluation Fixtures & Honest Accuracy Disclosure
 
-> **Important Honesty Disclosure:** Accuracy percentages below were measured against controlled evaluation datasets in `tests/unit-v3.test.mjs` and `tests/unit-v31-regressions.test.mjs` (including clean vector fixtures, 3.5% salt-and-pepper noisy raster scans, rotated SVG floor plans, irregular L-shaped buildings, and vector PDF floor plans). Real-world architectural CAD/scan extraction quality varies with scan DPI, hand-drawn annotations, overlapping hatches, and missing scale bars; therefore every import opens in **Map Studio** with confidence badges (`verified` vs `needs_review`) requiring human administrator review and validation before publishing.
+> **Important Honesty Disclosure:** Accuracy figures below are measured on deterministic automated fixtures executed via `npm run test:unit` (`tests/unit-v3.test.mjs`, `tests/unit-v31-regressions.test.mjs`, and `tests/unit-v32-regressions.test.mjs`). Synthetic and clean vector fixtures do **not** represent universal real-world extraction accuracy on noisy hand-annotated architectural blueprints or low-DPI scans; therefore every import opens in **Map Studio** with confidence badges (`verified` vs `needs_review`) requiring human administrator review and topological validation before publishing.
 
-| Evaluation Dataset | Format | Ground-Truth Elements | Detected & Matched | Measured Recall / Scale Error |
-| :--- | :---: | :--- | :--- | :--- |
-| Multi-Industry Clean Vector Fixtures (Exhibition, Mall, Hospital) | SVG / GeoJSON / ASCII DXF | 6–8 units + 4 walls + gates | **100% units & walls** | **100% (`< 0.01 m` error)** |
-| Rotated & Nested-Transform SVG Plan (`translate + rotate(15°) + non-zero viewBox`) | SVG | 3 transformed rooms + perimeter walls + labels | **3 / 3 rooms + labels aligned** | **100% (`Finding #34` verified)** |
-| Noisy Raster Floor Plan (`320×160` 2:1 aspect ratio + `3.5%` salt-and-pepper noise, calibrated to `120 m`) | Raster Grid / PNG | `120 m × 60 m` hall + 3 colored rooms | **3 / 3 rooms (`0` noise false-positives)** | **100% room recall; `0.0 m` hall aspect error (`120×60 m`)** |
-| Irregular Concave L-Shaped Wing Plan (`240×180` with `21%` quadrant cutout + Arabic/English OCR boxes) | Raster Grid + OCR Adapter | 1 L-shaped polygon wing + 1 rectangular room + 2 bilingual OCR labels | **Polygon (`>= 6` vertices) + room + 2/2 OCR labels** | **100% structural & OCR association** |
-| Vector Architectural PDF Plan (`pdftoppm` + `pdftotext -bbox-layout`) | PDF (`%PDF-1.4`) | 2 colored rooms + perimeter wall + embedded text label (`A-101`) | **2 / 2 rooms + text box extracted** | **100% (`POST /api/ingest/pdf` verified)** |
+| Evaluation Fixture (Executed by `npm run test:unit`) | Source Test File | Ground-Truth Elements | Measured Output |
+| :--- | :--- | :--- | :--- |
+| Multi-Industry Clean Vector Fixtures (SVG, GeoJSON, ASCII DXF) | `tests/unit-v3.test.mjs` (§6) | Booths/clinics + perimeter walls + gates + XSS payload in SVG | **100% expected units & walls extracted; `<script>` / `onload` stripped** |
+| Nested-Transform & `15°` Rotated 3-Room SVG (`translate + rotate(15)` + `calibratedWidthMeters: 140`) | `tests/unit-v32-regressions.test.mjs` (§2F.1) | 3 rotated rooms (`R-01`..`R-03`) | **3 / 3 polygonal 4-vertex rooms extracted with transformed bounds** |
+| Scientific (`1e1`) & Leading-Decimal (`.5`) SVG Polygons + `<polyline>` Walls | `tests/unit-v32-regressions.test.mjs` (§2C) | 2 `<polygon>` units + 2-segment `<polyline>` wall | **2 / 2 units (`x = 10`, `y = 0.5`) + `>= 2` wall segments** |
+| Noisy `320×160` Raster Plan (`3.5%` deterministic LCG salt-and-pepper noise, `calibratedWidthMeters: 96`) | `tests/unit-v32-regressions.test.mjs` (§2F.2) | 3 colored office rooms under 3.5% pixel noise | **3 / 3 clean rooms extracted (`0` speckle false-positive explosion)** |
+| Irregular `240×180` L-Wing Raster Plan + Bilingual AR/EN `registerOCRAdapter` (`calibratedWidthMeters: 72`) | `tests/unit-v32-regressions.test.mjs` (§2F.3) | 3 wing rooms + 3 bilingual OCR labels (`عيادة القلب Cardiology`, `مصعد Elevator`, `مختبر Lab L-3`) | **`>= 3` entities extracted; `مصعد Elevator` classified as `elevator` facility** |
+| Live Backend Poppler PDF Page Rasterization (`pdftoppm` + `pdftotext -bbox-layout`) & 2-Page Vector Isolation | `tests/unit-v31-regressions.test.mjs` (§6) & `tests/unit-v32-regressions.test.mjs` (§2D) | Colored rooms + text layer (`format === 'pdf-page'`); 2-page PDF (`page: 2`) | **Backend `pdf-page` verified; Page 2 fallback isolates `P2` without Page 1 bleed** |

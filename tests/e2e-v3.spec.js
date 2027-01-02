@@ -34,7 +34,7 @@ test.describe('Nazzem Spatial Engine v3.0 — Full Acceptance & Security Suite',
     const health = await request.get('/api/health');
     expect(health.status()).toBe(200);
     const hJson = await health.json();
-    expect(['3.0.0', '3.1.0']).toContain(hJson.version);
+    expect(['3.0.0', '3.1.0', '3.2.0']).toContain(hJson.version);
     expect(health.headers()['x-content-type-options']).toBe('nosniff');
     expect(health.headers()['content-security-policy']).toContain("default-src 'self'");
 

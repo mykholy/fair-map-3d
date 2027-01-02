@@ -1,0 +1,88 @@
+# Nazzem Spatial Engine v3.2 — Release Candidate Verification Report
+
+**Repository:** [`mykholy/fair-map-3d`](https://github.com/mykholy/fair-map-3d)  
+**Pull Request:** [PR #2](https://github.com/mykholy/fair-map-3d/pull/2) (`feature/nazzem-spatial-engine-v3`)  
+**Reviewed Baseline:** `858d86a1d467fe6540957ebffd44c926bcff8acb`  
+**Release Candidate Version:** `3.2.0`
+
+---
+
+## 1. Executive Release Summary
+
+Nazzem Spatial Engine `v3.2.0` resolves all **89 actionable inline CodeRabbit findings (`19 Major`, `70 Minor`)** and all **3 review-body findings** from review `#pullrequestreview-6583886830` (and overflow batches `6583891575`, `6583896524`, `6583905277`) without rebuilding working features or expanding scope unnecessarily.
+
+Every P0, P1, and P2 requirement has been implemented and verified with automated negative regressions, multi-process concurrency races, clean-room + external C optical QR decoding (`/usr/bin/zbarimg`), live `/usr/sbin/nginx` + `deploy/forge-deploy.sh` automatic failure rollback, `requestAnimationFrame` vs. CPU render microbenchmarks, and cross-browser Playwright E2E testing across **Chromium, Firefox, and WebKit**.
+
+---
+
+## 2. P0 — Release Blockers Resolution & Negative Regression Evidence
+
+### P0.1 — All 89 CodeRabbit Findings Verified & Resolved
+- Full finding-by-finding resolution table: [`docs/v3.2/FINDINGS_RESOLUTION_MATRIX.md`](./FINDINGS_RESOLUTION_MATRIX.md) (`19 / 19 Major`, `70 / 70 Minor`, `3 / 3 Review-Body` resolved).
+
+### P0.2 — Route Endpoint Connector Graph-Restriction Enforcement (`Finding #14`)
+- **Root Cause Fixed:** Off-graph doorway connector candidates in `src/navigation/WayfindingEngine.js` previously checked geometric obstacles only, allowing connectors on small or dense graphs (`A = (10,10) -> B = (20,10)`) to bypass `oneWay`, `closed`, `restricted`, or wheelchair-inaccessible graph edges with `edgesUsedIds: []` and `geometryValid: true`.
+- **Fix:** Enforced authoritative `explicitNodeId` bindings, pre-filter nearest local node selection (`resolveLocalEntranceNode`), and direct edge-restriction checks (`connectorViolatesEdgeRestrictions`), plus `Set` rehydration for `closedEdges` and `penalizedEdges` in `src/navigation/RouteWorker.js` (`Finding #13`).
+- **Exact Negative Regression Proof (`tests/unit-v32-regressions.test.mjs` §1):**
+  - `A = (10,10) -> B = (20,10)` normal: **Pass (`route !== null`, `edgesUsedIds: ['AB']`, `geometryValid: true`)**.
+  - `B -> A` against `oneWay` `A -> B`: **Rejected (`route === null`, `errorReason === 'UNREACHABLE_DESTINATION'`)**.
+  - `A -> B` with edge `AB` closed: **Rejected (`route === null`, `errorReason === 'CLOSED_CORRIDOR'`)**.
+  - `A -> B` with edge `AB` `accessible: false` under `accessibleOnly: true`: **Rejected (`route === null`, `errorReason === 'NO_ACCESSIBLE_PATH'`)**.
+  - `A -> B` through `restrictedAreas` zone: **Rejected (`route === null`)**.
+
+### P0.3 — Genuinely Atomic Single- & Multi-Process Optimistic Concurrency (`Findings #71, #72, #85`)
+- **Fix (`server.mjs`):**
+  - Serializes the full `read -> validate -> If-Match / expectedRevision precondition check -> revision snapshot -> atomic temp-file rename` critical section per venue via `withVenueWriteLock(venueId, fn)` combining in-process queueing (`inProcessVenueLocks`) and exclusive OS lockfiles (`storage/locks/<venueId>.lock` opened with `'wx'`).
+  - Protects **both** `POST /api/studio/publish` (`/api/venues/:id/publish`) and `POST /api/venues/:id/rollback` equally, requiring valid positive-integer preconditions once a published revision exists.
+  - `readVenueStoreStrict` returns `null` **only** on `ENOENT`; corrupted JSON or unreadable store files return HTTP `500 STORAGE_CORRUPTED_OR_UNREADABLE` without overwriting or discarding retained history.
+  - Embeds atomic `auditTrail` entries inside `<venueId>.json` and isolates external `.jsonl` append errors so committed publications return `200 OK` (`auditSynced: false, auditWarning`) instead of a false `500`.
+- **Concurrent Race Proof (`tests/unit-v32-regressions.test.mjs` §3):**
+  - Single-process `Promise.all([publish(If-Match: 2), publish(If-Match: 2)])`: **Exact `1× 200 OK` + `1× 409 REVISION_CONFLICT`**.
+  - Multi-process race across **two separate Node server processes** sharing `NAZZEM_STORAGE_DIR` (`Promise.all([srv1/publish, srv2/publish])` and `Promise.all([srv1/rollback, srv2/rollback])`): **Exact `1× 200 OK` + `1× 409 REVISION_CONFLICT`**.
+
+### P0.4 — Map Validation, Millimeter Spatial Grid Bounding & Floor Merges (`Findings #38, #44–#47, #80, #87`)
+- `validateVenueDataset` (`src/data/VenueSchema.js`) checks **both** architectural walls and booth interiors in `edgesCrossingObstacles`, excludes obstacle-crossing edges from BFS walkability, checks doorway wall blockages in `unreachableDestinations`, and treats both `edgesCrossingObstacles` and `unreachableDestinations` as publication blockers by default.
+- `WayfindingEngine` bounds spatial grid allocation via scale-aware `gridCellSize = Math.max(1e-3, 12 / safeScale, maxVenueSpan / 96)`, `MAX_GRID_CELLS_PER_ITEM = 256` (`oversizedObstaclesByFloor`), and `MAX_GRID_QUERY_CELLS = 256` fallback scans—verified on a `120,000 × 80,000` mm dataset (`coordinateScale: 0.001`) in `tests/unit-v32-regressions.test.mjs` (§2A).
+- `FloorPlanIngestionPipeline.mergeFloorIntoVenue` rejects uncalibrated floor merges (`UNCALIBRATED_FLOOR_MERGE`), rescales imported coordinates/distances by `srcScale / dstScale`, replaces target-floor `restrictedAreas`, allocates collision-free IDs, and updates replaced `defaultOriginId` gates (`tests/unit-v32-regressions.test.mjs` §2E).
+
+### P0.5 — Live Nginx & Forge Atomic Deployment + Automatic Rollback (`Findings #53, #57, #58, #83, #84`)
+- `deploy/forge-deploy.sh` reads `FORGE_SITE_BRANCH`, validates staged public bundles and `health.json` SHA before switching `public_dist`, coordinates supervised backend restarts before polling `BACKEND_HEALTHCHECK_URL`, keeps `storage/` isolated outside `releases/`, and executes **`restore_previous_on_failure`** (restoring `public_dist`, `.release-sha`, and backend SHA while quarantining the failed directory as `*.failed`) whenever post-activation health verification fails.
+- `deploy/nginx-forge.conf` binds `X-Real-IP` and `X-Forwarded-For` to `$remote_addr` (`server.mjs` selects rightmost trusted hop via `TRUSTED_PROXY_HOPS`), deduplicates upstream security headers via `proxy_hide_header`, and serves `/` and `/map/` identically.
+- **Automated Live `/usr/sbin/nginx` Proof:** `tests/unit-v32-nginx-forge.test.mjs` (executed in `npm run test:unit` and GitHub Actions CI).
+
+---
+
+## 3. P1 — Functional Correctness Verification
+
+1. **Browser History Restoration (`P1.6`, `Findings #12, #39, #41, #79`):** Preserves `routeFromId`/`routeToId` across `popstate` cleanup, invalidates stale cross-venue fetches on rapid Back/Forward, compares post-load renderer floors (`mall F2 <-> hospital F2`), and protects explicit `options.venueId` from `lastLocalVenue` override (`tests/e2e-v31.spec.js` Test 5C).
+2. **Bounded Permanent QR Contracts & Dual Independent Decoding (`P1.7`, `Findings #2, #17, #22, #34, #74`):** `allocatePermanentQrId` generates deterministic `<= 64`-char collision-free IDs across repeated normalizations and bulk export. Verified on `55 B`, `96 B`, **`382 B` (18-stop)**, and **`820 B` (Version 20-L)** payloads by **both** a zero-shared-code clean-room pixel decoder and the external C barcode scanner **`/usr/bin/zbarimg`** (`tests/unit-v32-regressions.test.mjs` §4).
+3. **Visible 3D `.glb` Attachment & Floor/Exploded Offsets (`P1.8`, `Findings #20, #75`):** `UIController` passes parsed `glbScene` directly to `map3d.attachImportedGLB({ id, scene, floorId, x, y })` with independent GPU resource lifecycle (`trackResources: false` + `_disposeImportedGLBSpec`). Verified with binary `.glb` mesh upload on Floor `F2` (`y = 5.5 m`, exploded `y = 13.5 m`, `3` rendered mesh vertices surviving `rebuildScene()`) in `tests/e2e-v31.spec.js` (Test 5B).
+4. **Map Studio Revision Isolation, Conflict UX & Offline Snapshots (`P1.9`, `Findings #19, #48, #49, #73`):** `_acknowledgedRevisions` stays isolated from `undoStack`, `rollbackServerVersion` guards mid-flight venue switches and never masks server errors with local drafts, `#studioConflictBanner` / `#stSyncServerHeadBtn` resolves HTTP 409 conflicts in UI (`tests/e2e-v31.spec.js` Test 5A), and `VenueLoader` restores cached `published:<venueId>` snapshots offline (`tests/unit-v32-regressions.test.mjs` §5A).
+5. **OpenAPI YAML Validation (`P1.10`, `Findings #67–#69`):** Quoted YAML colon scalars, added `StudioAdminBearer` to `GET /revisions`, added `requestBody` schemas to all 5 `POST` operations in `docs/v3/openapi-standalone.yaml`, and verified both `openapi-standalone.yaml` and `openapi.yaml` via PyYAML `yaml.safe_load`.
+
+---
+
+## 4. P2 — Visitor Performance & Honest Hardware/Emulation Disclosures
+
+- **UI `RouteWorker` Integration & Cancellation Settlement (`P2.11–12`):** Interactive booth clicks, alternative routes, and multi-stop plans execute off-thread in `RouteWorker.js` (`ui._lastAsyncRouteMeta.fromWorker === true` verified in `tests/e2e-v31.spec.js` Test 1), settling cancelled/terminated requests cleanly with `{ cancelled: true, usedFallback: false }`.
+- **Progressive First-Load Startup (`P2.13`):** Deferred LOD 2/3 idle detail warmup + `#mapLoadingStatus` status pill reduced Default Production `loadMs` from **`11,109 ms` -> `1,293 ms`** while preserving instant 2D fallback (`/?nowebgl=1`).
+- **True `rAF` Pacing vs. Synchronous CPU Microbenchmarks (`P2.14–15`):** `docs/performance/benchmark-v32-results.json` and [`docs/v3.1/PERFORMANCE_REPORT.md`](../v3.1/PERFORMANCE_REPORT.md) report `requestAnimationFrame`-paced orbit intervals (`532.48–1,257.45 ms` on SwiftShader CPU, `0` JS Long Tasks `> 50 ms`) separately from 60-call CPU `renderer.render()` durations (`1.89–4.26 ms` across `100`–`5,000` units, never called FPS), and report Studio incremental drag honestly (`0.09–1.37 ms`, `O(1)` matrix write + `O(N_floor)` snap scan).
+- **Physical Device vs. Browser Emulation Disclosure (`P2.16`):** Mobile responsive layout, touch gestures, and closed-corridor unreachable states were validated under Playwright browser emulation (`Pixel 7` `412×915` and `iPhone 14` `390×844` across Chromium, Firefox, and WebKit, with first-person touch look tested via synthetic `PointerEvent` dispatch). Physical Android/iPhone hardware GPU frame rates and physical camera QR scans were not available inside this remote Linux VM and should be smoke-tested on staging after deploy.
+
+---
+
+## 5. Staging Rollout Instructions (`map-staging.nazzem.arrays.sa`)
+
+See [`docs/v3.1/FORGE_DEPLOYMENT.md`](../v3.1/FORGE_DEPLOYMENT.md) (§3–§4) for full Nginx + Forge setup:
+
+```bash
+cd /home/forge/map-staging.nazzem.arrays.sa
+sudo apt-get update && sudo apt-get install -y poppler-utils
+sudo nginx -t && sudo service nginx reload
+
+FORGE_SITE_BRANCH=feature/nazzem-spatial-engine-v3 \
+PM2_APP_NAME=nazzem-spatial-api \
+HEALTHCHECK_URL=https://map-staging.nazzem.arrays.sa/health.json \
+BACKEND_HEALTHCHECK_URL=http://127.0.0.1:4173/api/health \
+bash deploy/forge-deploy.sh
+```

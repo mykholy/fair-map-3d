@@ -1,47 +1,38 @@
-# Nazzem Spatial Engine v3.1 — Map Studio Persistence, OCC & Audit Report
+# Nazzem Spatial Engine v3.2 — Map Studio Persistence, Atomic OCC & Audit Report
 
 ## 1. Architecture Overview
 
-Phase 5 replaced v3.0's volatile RAM-only metadata stub (`Finding #21`) with a **true, atomic, multi-revision server persistence engine** while strictly separating **author-local browser drafts (`browser-local-draft`)** from **globally published visitor maps (`server-persisted`)**.
+Nazzem Spatial Engine v3.2 provides **serialized, multi-process-safe atomic server persistence** while strictly separating **author-local browser drafts (`browser-local-draft`)** from **globally published visitor maps (`server-persisted`)**.
 
 ```mermaid
 flowchart LR
-    Studio["Map Studio v3.1 (Admin Browser)"] -->|"POST /api/studio/publish (Bearer Token + If-Match)"| Auth["Constant-Time Auth & Rate Limiter"]
-    Auth --> Validator["Server-Side 9-Rule VenueSchema Validator (422 on invalid/uncalibrated)"]
-    Validator --> OCC["Optimistic Concurrency Check (409 on revision mismatch)"]
-    OCC --> AtomicFS["Atomic Write: storage/published/<venueId>.json.tmp -> rename()"]
-    AtomicFS --> Audit["Append JSONL Audit Record: storage/audit/studio-audit.jsonl"]
-    AtomicFS --> Visitor["Unrelated Fresh Browser: GET /api/venues/<venueId>/published"]
+    Studio["Map Studio v3.2 (Admin Browser)"] -->|"POST /api/studio/publish or /rollback (Bearer + If-Match)"| Auth["Constant-Time Auth & Trusted-Hop Rate Limiter"]
+    Auth --> Lock["Per-Venue Mutex (inProcessVenueLocks + OS wx Lockfile)"]
+    Lock --> StoreRead["Strict Store Read (500 on Corrupted JSON; null only on ENOENT)"]
+    StoreRead --> Validator["VenueSchema Validator (422 on overlaps, obstacles, unreachable, uncalibrated)"]
+    Validator --> OCC["Required Revision Precondition Check (409 REVISION_CONFLICT)"]
+    OCC --> AtomicFS["Atomic Write: <venueId>.json (Dataset + Revisions + Embedded auditTrail)"]
+    AtomicFS --> Audit["Best-Effort External Append: studio-audit.jsonl (auditWarning if degraded)"]
 ```
 
 ---
 
 ## 2. Key Engineering Guarantees
 
-### 2.1 Honest Persistence Outcomes (`Finding #38`)
-- `MapStudio.publishVersion()` never returns `ok: true` unless persistence genuinely succeeded:
-  - **Authenticated Server Publish:** Sends `Authorization: Bearer <token>` and `If-Match: <expectedRevision>` to `./api/studio/publish`. Only when the server validates, persists the full dataset to disk, and returns `200 OK` does `versionMeta.persistenceMode` become `'server-persisted'`.
-  - **Unauthenticated / Static-Host Local Draft:** Saves to `localStorage` under immutable venue key `nazzem_studio_v3_<venueId>` (`Finding #36`) with `persistenceMode: 'browser-local-draft'`. If `localStorage.setItem` throws (quota/private mode) and server persistence did not occur, returns `{ ok: false, error: 'PERSISTENCE_FAILED' }`.
-  - **Error Propagation:** Server `401/403` returns `{ ok: false, error: 'UNAUTHORIZED_PUBLISH' }`; `409` returns `{ ok: false, error: 'REVISION_CONFLICT', currentRevision }`; `422` returns `{ ok: false, error: 'VALIDATION_FAILED', report }`.
+### 2.1 Genuine Atomic Optimistic Concurrency Control (`P0.3`, `Findings #71, #72, #85`)
+- **Serialized Per-Venue Critical Section:** Both `handlePublishVenue` (`POST /api/studio/publish` and `POST /api/venues/:id/publish`) and `handleRollbackVenue` (`POST /api/venues/:id/rollback`) execute their entire `read -> validate -> revision check -> history append -> atomic temp-file rename` critical section inside `withVenueWriteLock(venueId, fn)`, which combines an in-process promise queue (`inProcessVenueLocks`) with an exclusive OS lockfile (`storage/locks/<venueId>.lock` opened with `'wx'`).
+- **Mandatory Preconditions:** Once a published revision exists on disk (or baseline `revision: 1` for first rollback), mutating requests **must** supply a valid positive-integer `If-Match` header or `expectedRevision` field matching `currentRevision`. Two concurrent publish or rollback requests carrying the same revision result in **exactly one `200 OK` and one `409 REVISION_CONFLICT`** across both single-process `Promise.all` bursts and separate multi-process Node workers (`tests/unit-v32-regressions.test.mjs` §3).
+- **Corrupted Store Protection (`Finding #85`):** `readVenueStoreStrict` returns `null` **only** when `err.code === 'ENOENT'`. Any corrupted JSON or I/O read failure throws HTTP `500 STORAGE_CORRUPTED_OR_UNREADABLE`, refusing to overwrite or discard retained revision history.
+- **Consistent Commit & Audit Outcome (`Finding #72`):** Every committed revision atomically embeds a bounded `auditTrail` entry inside `storage/published/<venueId>.json` itself before appending to external `storage/audit/studio-audit.jsonl`. If the external `.jsonl` append fails (e.g., read-only audit directory), the server still returns **`200 OK`** with the committed `revision` plus `auditSynced: false, auditWarning: 'AUDIT_LOG_APPEND_FAILED'`, keeping client revision state consistent with committed disk state.
 
-### 2.2 Complete Dataset Storage & Atomic Crash Safety (`Finding #21`)
-- `server.mjs` stores the complete normalized venue dataset (`venue`, `booths`, `facilities`, `navgraph`, `books`, `coordinateScale`, `schemaVersion`) plus bounded revision snapshots (`MAX_STORED_REVISIONS = 20`) inside `storage/published/<venueId>.json` (configurable via `NAZZEM_STORAGE_DIR`).
-- Writes serialize to `<venueId>.<pid>.<ts>.tmp` and atomically swap via POSIX `fs.rename`, preventing half-written JSON corruption across process crashes or restarts.
+### 2.2 Studio Revision Isolation, Rollback Safety & Conflict Resolution UX (`P1.9`, `Findings #19, #48, #49`)
+- **Server Revision Outside Undo History (`Finding #48`):** `MapStudio._acknowledgedRevisions` tracks the latest server-acknowledged revision per `venueId` independently of `data.venue.revision` snapshots in `undoStack`/`redoStack`. Publishing `r2`, editing, clicking Undo, and publishing again sends `If-Match: 2` instead of regressing to `If-Match: 1`.
+- **Venue-Guarded Async Server Rollback (`Findings #19, #49`):** `rollbackServerVersion()` sends `If-Match` and checks whether the active editor venue changed while the HTTP request was in flight (`appliedLocally: false` if the operator switched venues). When an admin token is configured, server rollback errors are surfaced directly in `#toast` and **never** masked by silently falling back to browser-local draft restoration (`#stLocalDraftRestoreBtn` is rendered as a separate explicit button).
+- **409 Conflict Resolution Banner (`#studioConflictBanner`):** When another administrator publishes a newer revision first, Studio displays an actionable conflict alert offering **Reload Server Head (`#stSyncServerHeadBtn` / `syncWithServerHead()`)** (preserving the author's previous draft in `undoStack`) or explicit **Overwrite Server Head (`#stForceOverwriteBtn`)** (`tests/e2e-v31.spec.js` Test 5A).
 
-### 2.3 Separation of Local Drafts vs. Global Published Maps
-- Unrelated visitor browsers have no `localStorage` draft keys and query `GET ./api/venues/<venueId>/published` (`cache: 'no-store'`) inside `VenueLoader.load()`.
-- Local drafts saved without an admin token remain confined to the authoring browser profile (`browser-local-draft`) and never leak to other visitors; once a server-published version exists (`fromPublishedServer === true`), the server's authoritative revision takes precedence.
-
-### 2.4 Optimistic Concurrency Control (OCC), Revision History, Rollback & Audit Logs
-- Every published venue carries a monotonically increasing integer `venue.revision` (starting at `1` for base presets, incrementing to `2, 3, ...` on each publish or rollback).
-- Concurrent edits submitting a stale `expectedRevision` / `If-Match` header receive HTTP `409 Conflict` (`REVISION_CONFLICT`) with `currentRevision` so an admin never silently overwrites another admin's published map.
-- `POST /api/venues/:id/rollback` (wired to `#stRollbackBtn` in Studio UI) restores the target or previous revision as a new authoritative revision and records the rollback in `storage/audit/studio-audit.jsonl` (capturing timestamp, action, venueId, versionId, revision, client IP, and SHA-256 token fingerprint—never raw secrets).
-
-### 2.5 Geometry & Topology Preservation During Authoring (`Findings #4, #35, #37, #39–#42, #85, #87–#89`)
-- **Polygons & Entrances:** Moving, preview-dragging (`O(1)` incremental drag), duplicating, and pasting polygonal rooms translates all `polygon` vertices and authored `entrances` in lockstep and refreshes auto-generated doorway nodes.
-- **Gate Allocation:** `addFacility('gate')` checks all existing gate and facility IDs to prevent `gate-N` collisions after deletions.
-- **Layer Locks & Floor Undo:** `deleteEntity` respects locked layers prior to snapshotting, and `undo()`/`redo()` reconciles `state.activeFloor` when a floor addition is undone.
-- **Pre-Publish Validation:** Both client and server reject uncalibrated maps (`scaleCalibrated === false`), overlapping units, invalid polygons, disconnected graph nodes, duplicate IDs, and graph edges crossing walls/booths (`edgesCrossingObstacles`).
+### 2.3 Geometry Preservation, Incremental Drag & Enforced Publish Blockers (`Findings #33, #38`)
+- **Incremental Live Drag (`Finding #33`):** `MapStudio.previewDragMove` updates the dragged booth's 3D `InstancedMesh` matrix (`O(1)` GPU matrix write) and 2D SVG attributes directly while scanning active-floor booths (`O(N_floor)`) for alignment snap guides, avoiding full `normalizeVenueDataset()` and 2D/3D scene rebuilds during pointer movement without claiming `O(1)` total time for the snap-guide scan.
+- **Enforced Obstacle-Crossing & Unreachable Blockers (`P0.4`, `Finding #38`):** `validateVenueDataset` inspects **both** architectural walls and booth interior footprints in `edgesCrossingObstacles`, excludes obstacle-crossing edges from walkability reachability, checks doorway wall blockages in `unreachableDestinations`, and enforces `edgesCrossingObstacles.length === 0` and `unreachableDestinations.length === 0` in `report.valid` across both client Studio publish and server `POST /api/studio/publish`.
 
 ---
 
@@ -49,8 +40,8 @@ flowchart LR
 
 | Acceptance Scenario | Test Location | Verified Result |
 | :--- | :--- | :---: |
-| Admin enters token in `#stAdminTokenInput`, renames unit to `'Quantum Spatial Lab v3.1'`, clicks `#stPublishBtn` -> **Backend `server.mjs` process killed & restarted** -> **Unrelated fresh browser context (empty `localStorage`)** loads `/?venue=office` | `tests/e2e-v31.spec.js` (Test 2 — Chromium, Firefox, WebKit) | **Pass (`revision: 2`, `'Quantum Spatial Lab v3.1'` loaded automatically)** |
-| Stale admin session submits `expectedRevision: 1` after revision `2` is live | `tests/unit-v31-regressions.test.mjs` (§6) & `tests/e2e-v31.spec.js` (Test 2) | **Pass (`409 REVISION_CONFLICT`)** |
-| Admin publishes revision `3`, then clicks `#stRollbackBtn` -> Fresh visitor browser reloads | `tests/e2e-v31.spec.js` (Test 2) | **Pass (`revision: 4` restores `'Quantum Spatial Lab v3.1'`)** |
-| Uncalibrated or invalid dataset submitted directly to `POST /api/studio/publish` | `tests/unit-v31-regressions.test.mjs` (§6) | **Pass (`422 VALIDATION_FAILED`)** |
-| Local draft publish without server token + `page.reload()` in same author browser (`Finding #1`) | `tests/e2e-v3.spec.js` (Test 4) | **Pass (`browser-local-draft` survives reload)** |
+| Admin publishes via `#stPublishBtn` -> **Backend `server.mjs` killed & restarted** -> **Unrelated fresh browser (empty `localStorage`)** loads `/?venue=office` | `tests/e2e-v31.spec.js` (Test 2 — Chromium, Firefox, WebKit) | **Pass (`revision: 2` loaded automatically)** |
+| Concurrent single-process (`Promise.all`) AND multi-process (2 Node servers sharing `NAZZEM_STORAGE_DIR`) publish & rollback races with identical `If-Match` | `tests/unit-v32-regressions.test.mjs` (§3) | **Pass (exact `1× 200 OK` + `1× 409 REVISION_CONFLICT`)** |
+| Corrupted `storage/published/<venueId>.json` read/publish attempt & read-only `audit/` directory post-commit resilience | `tests/unit-v32-regressions.test.mjs` (§3) | **Pass (`500 STORAGE_CORRUPTED_OR_UNREADABLE` without history loss; `200 OK` + `auditSynced: false`)** |
+| Two concurrent Admin browsers trigger `409 REVISION_CONFLICT` -> Admin B clicks `#stSyncServerHeadBtn` | `tests/e2e-v31.spec.js` (Test 5A — Chromium, Firefox, WebKit) | **Pass (`#studioConflictBanner` displayed & synced cleanly to `r2`)** |
+| Publish -> Edit -> Undo -> Publish preserves acknowledged `If-Match` revision; mid-flight venue switch during rollback does not clobber active venue | `tests/unit-v32-regressions.test.mjs` (§5A) | **Pass (`If-Match: '3'` preserved; `appliedLocally: false`)** |

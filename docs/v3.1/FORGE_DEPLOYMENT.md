@@ -1,19 +1,21 @@
-# Nazzem Spatial Engine v3.1 — Laravel Forge & Nginx Deployment Guide
+# Nazzem Spatial Engine v3.2 — Laravel Forge & Nginx Deployment Guide
 
-## 1. Release Architecture & Atomic Symlink Switching (`Findings #18, #19, #20, #23, #24`)
+## 1. Release Architecture, Coordinated Backend & Automatic Rollback (`P0.5`, `Findings #53, #57, #58, #83, #84`)
 
-`deploy/forge-deploy.sh` implements **zero-downtime atomic release staging** without ever deleting the live `public_dist` directory before integrity checks pass:
+`deploy/forge-deploy.sh` implements **zero-downtime atomic release staging with automatic post-switch rollback** while keeping durable map storage isolated outside `releases/`:
 
 ```text
 /home/forge/map-staging.nazzem.arrays.sa/
 ├── releases/
-│   ├── 20270101T120000Z-7cfdcac/
-│   └── 20270101T123000Z-<v3.1-sha>/   <-- Staged & integrity-verified public assets + RELEASE_MANIFEST.json
-├── public_dist -> releases/20270101T123000Z-<v3.1-sha>   <-- Atomic symlink (`ln -sfn` + `mv -Tf`)
-├── storage/                           <-- Durable published maps & audit logs (survives deploys!)
+│   ├── 20270101120000-858d86a/
+│   └── 20270101173000-<v3.2-sha>/   <-- Validated public bundle + health.json (zero private files)
+├── public_dist -> releases/20270101173000-<v3.2-sha>   <-- Atomic symlink (`ln -sfn` + `mv -Tf`)
+├── .release-sha                     <-- Coordinated active release SHA
+├── storage/                         <-- Durable published maps, OCC lockfiles & audit logs (survives deploys!)
 │   ├── published/<venueId>.json
+│   ├── locks/<venueId>.lock
 │   └── audit/studio-audit.jsonl
-└── server.mjs                         <-- Optional Node 22 Spatial API daemon (`127.0.0.1:4173`)
+└── server.mjs                       <-- Optional Node 22 Spatial API daemon (`127.0.0.1:4173`)
 ```
 
 ---
@@ -26,64 +28,65 @@ Configure environment variables in Forge's Environment / Daemon settings (never 
 | :--- | :--- | :--- | :--- |
 | `NODE_ENV` | `development` | `staging` | `production` |
 | `HOST` / `PORT` | `127.0.0.1` / `4173` | `127.0.0.1` / `4173` | `127.0.0.1` / `4173` |
-| `TRUST_PROXY` | `0` | `1` (behind Forge Nginx) | `1` (behind Forge Nginx) |
+| `TRUST_PROXY` / `TRUSTED_PROXY_HOPS` | `0` / `1` | `1` / `1` (behind Forge Nginx) | `1` / `1` (or `2` behind CDN + Nginx) |
 | `NAZZEM_STORAGE_DIR` | `./storage` | `/home/forge/map-staging.nazzem.arrays.sa/storage` | `/home/forge/<prod-domain>/storage` |
 | `STUDIO_ADMIN_TOKEN` | Local test token | Strong random 32+ byte secret (`openssl rand -hex 32`) | Strong distinct production secret |
 | `NAZZEM_AI_API_KEY` | Optional | Optional server-side OpenAI-compatible key | Optional server-side OpenAI-compatible key |
-| `HEALTHCHECK_URL` | `http://127.0.0.1:4173/api/health` | `http://127.0.0.1:4173/api/health` | `http://127.0.0.1:4173/api/health` |
+| `HEALTHCHECK_URL` *(static release check)* | `http://127.0.0.1:4173/health.json` | `https://map-staging.nazzem.arrays.sa/health.json` | `https://<prod-domain>/health.json` |
+| `BACKEND_HEALTHCHECK_URL` *(optional Node daemon check)* | `http://127.0.0.1:4173/api/health` | `http://127.0.0.1:4173/api/health` *(only when daemon enabled)* | `http://127.0.0.1:4173/api/health` *(only when daemon enabled)* |
+
+> **Health Endpoint Selection (`Finding #57`):**
+> - Always point `HEALTHCHECK_URL` at the static release manifest **`/health.json`** (or `/map/health.json`), which works identically on static-only hosts and during `--rollback` without requiring an active Node daemon.
+> - Only set `BACKEND_HEALTHCHECK_URL=http://127.0.0.1:4173/api/health` when running a supervised Node daemon (`PM2_APP_NAME`, `FORGE_SUPERVISOR_PROG`, or `BACKEND_RESTART_CMD`). `forge-deploy.sh` restarts the supervised backend **before** polling `BACKEND_HEALTHCHECK_URL` (`Finding #83`), and skips `BACKEND_HEALTHCHECK_URL` during static-only `--rollback` unless `SYNC_BACKEND_ON_ROLLBACK=1` is set.
 
 ---
 
 ## 3. Exact Staging Deployment Instructions (Laravel Forge)
 
-1. **Nginx Site Configuration:**
-   - Copy `deploy/nginx-forge.conf` into the Forge Site Nginx Configuration (adjusting `server_name` and `/home/forge/map-staging.nazzem.arrays.sa` if your site path differs).
-   - Notice `root /home/forge/map-staging.nazzem.arrays.sa/public_dist;` points to the atomic `public_dist` symlink.
-   - Both root (`/`) and subpath (`/map/` and `/map?q=...` -> `301 /map/?q=...`) serve all relative ESM, vendor, data, and `/api/*` endpoints cleanly, and if the optional Node daemon is stopped, Nginx automatically intercepts `502/503/504` and returns clean `404 {"status":"static_mode"}` JSON so static-only hosting works out of the box (`Finding #18`).
-   - Test & reload Nginx on Forge: `sudo nginx -t && sudo service nginx reload`.
+1. **System Packages on Forge VM (Optional Backend PDF Ingestion):**
+   ```bash
+   sudo apt-get update && sudo apt-get install -y poppler-utils
+   ```
+   *(Required for server-side compressed PDF rasterization via `POST /api/ingest/pdf`; without `poppler-utils`, a running Node daemon returns `501 PDF_RASTERIZER_UNAVAILABLE`, whereas a static-only host without the Node daemon returns Nginx's `404 {"status":"static_mode"}`.)*
 
-2. **Optional Node 22 Spatial Backend Daemon (for Server Map Persistence, PDF Ingestion & Server LLM Proxy):**
-   - In Forge -> **Daemons** (or PM2), configure:
-     - **Command:** `node server.mjs`
-     - **Directory:** `/home/forge/map-staging.nazzem.arrays.sa`
-     - **Process Name (`PM2_APP_NAME`):** `nazzem-spatial-api` (optional if using PM2)
+2. **Nginx Site Configuration (`deploy/nginx-forge.conf`):**
+   - Copy `deploy/nginx-forge.conf` into the Forge Site Nginx Configuration.
+   - `root /home/forge/map-staging.nazzem.arrays.sa/public_dist;` serves the atomic release symlink.
+   - `location /api/` binds `X-Real-IP` and `X-Forwarded-For` strictly to `$remote_addr` (`Finding #84`, preventing client `X-Forwarded-For` spoofing against API rate limits) and uses `proxy_hide_header` so all 4 security headers (`X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, `Content-Security-Policy`) appear once without duplication across `/`, `/map/`, `/api/*`, and `@api_static_fallback`.
+   - Validate & reload: `sudo nginx -t && sudo service nginx reload`.
 
-3. **Forge Deploy Script:**
+3. **Forge Deploy Script (`Finding #58` — uses `FORGE_SITE_BRANCH`):**
    ```bash
    cd /home/forge/map-staging.nazzem.arrays.sa
-   FORGE_DEPLOY_BRANCH=feature/nazzem-spatial-engine-v3 \
-   HEALTHCHECK_URL=http://127.0.0.1:4173/api/health \
+   FORGE_SITE_BRANCH=feature/nazzem-spatial-engine-v3 \
+   PM2_APP_NAME=nazzem-spatial-api \
+   HEALTHCHECK_URL=https://map-staging.nazzem.arrays.sa/health.json \
+   BACKEND_HEALTHCHECK_URL=http://127.0.0.1:4173/api/health \
    bash deploy/forge-deploy.sh
    ```
-   - `forge-deploy.sh` pulls the branch, stages only allowlisted public files (`index.html`, `styles.css`, `sw.js`, `src/`, `vendor/`, `data/`) into `releases/<timestamp>-<sha>`, stamps the release version into `sw.js` cache key for automatic client cache invalidation, verifies zero `.env`/`server.mjs`/`package.json` leakage, atomically swaps `public_dist`, restarts PM2 if configured, verifies `/api/health` matches the exact deployed `commitSha`, and prunes releases older than the 5 most recent builds.
+   *(For static-only Forge sites without a Node daemon, omit `PM2_APP_NAME` and `BACKEND_HEALTHCHECK_URL`.)*
 
 ---
 
-## 4. Non-Destructive Rollback Procedure (`Finding #24`)
+## 4. Automatic Failure Rollback & Manual Non-Destructive Rollback (`Findings #53, #83`)
 
-Unlike naive `git checkout <old-sha>` commands (which fail on commits prior to `forge-deploy.sh` such as `5308780` or get overwritten on the next `git pull`), v3.1 provides built-in **branch-safe atomic rollback**:
-
-- **Instant Rollback to Previous Staged Release:**
-  ```bash
-  bash deploy/forge-deploy.sh --rollback
-  ```
-- **Rollback to Any Specific Release Folder or Historical Git Commit (including `5308780`):**
-  ```bash
-  bash deploy/forge-deploy.sh --rollback 5308780
-  ```
-  When given a commit SHA not already in `releases/`, `forge-deploy.sh` uses `git archive <sha>` to extract only the public runtime files into `releases/rollback-<timestamp>-<sha>`, validates the bundle, and atomically switches the `public_dist` symlink—leaving the working tree on the current branch untouched.
+1. **Automatic Post-Switch Failure Rollback (`restore_previous_on_failure`):**
+   - Before switching `public_dist`, `forge-deploy.sh` validates `validate_bundle` (verifying `index.html`, `styles.css`, `src/FairMapEngine.js`, `vendor/`, `data/`, matching `health.json` SHA, and zero `package.json`/`server.mjs`/`.env`/`storage` exposure) and records the previously active symlink target and `.release-sha`.
+   - If supervised backend restart, post-switch symlink/SHA verification, `HEALTHCHECK_URL`, or `BACKEND_HEALTHCHECK_URL` fails, `forge-deploy.sh` **automatically restores `public_dist` and `.release-sha` to the previous healthy release**, restarts the backend on the previous SHA, quarantines the failed directory as `*.failed` so future rollbacks skip it, and exits non-zero.
+2. **Manual Instant Rollback (`--rollback`):**
+   ```bash
+   bash deploy/forge-deploy.sh --rollback               # restores previous healthy retained release
+   bash deploy/forge-deploy.sh --rollback 858d86a       # restores specific retained or git-archived commit
+   ```
 
 ---
 
-## 5. Live `/usr/sbin/nginx` Verification Results
+## 5. Automated Live `/usr/sbin/nginx` & Auto-Rollback Verification (`tests/unit-v32-nginx-forge.test.mjs`)
 
-`deploy/nginx-forge.conf` and `deploy/forge-deploy.sh` were executed and verified end-to-end against a real `/usr/sbin/nginx` worker process on Ubuntu 24.04:
-
-- `nginx -t` syntax & directive check: **Pass (`0` warnings/errors)**
-- `GET /`, `GET /sw.js`, `GET /vendor/three.module.min.js`, `GET /map/`: **HTTP `200` with full `Content-Security-Policy` and `X-Content-Type-Options: nosniff` headers (`Finding #20` verified)**
-- `GET /map?q=A-12`: **HTTP `301` -> `/map/?q=A-12` preserving query string (`Finding #19` verified)**
-- `GET /map/src/FairMapEngine.js`: **HTTP `200` `application/javascript` (never HTML SPA fallback)**
-- `GET /.env`, `GET /package.json`, `GET /server.mjs`: **Blocked (`404`)**
-- `GET /api/health` & `GET /map/api/health`: **HTTP `200` proxied to `server.mjs` with matching `commitSha`**
-- Backend daemon stopped (Static-Only Mode): **`GET /api/venues/riyadh/published` returns `404 {"status":"static_mode"}` (`Finding #18` verified)**
-- `bash deploy/forge-deploy.sh --rollback 5308780` followed by `bash deploy/forge-deploy.sh --rollback`: **Both atomic symlink switches verified clean (`Finding #24` verified)**
+Executed automatically on every `npm run test:unit` and GitHub Actions CI run against real `/usr/sbin/nginx`:
+- Release A atomic staging, `health.json` SHA match, zero private file exposure, and `storage/` isolation outside `releases/`: **Pass**
+- Release B simulated post-activation healthcheck failure -> **automatic restoration of `public_dist`, `.release-sha`, and backend restart back to Release A + `*.failed` quarantine**: **Pass**
+- Live `/usr/sbin/nginx -t` & HTTP checks across `/`, `/map` (`301` query-preserving redirect), `/map/`, `/src/*`, `/map/src/*`, `/data/*`, `/map/data/*`, `/api/health`, `/map/api/health` with single canonical security headers: **Pass**
+- Non-public path blocking (`/.env`, `/.git/config`, `/package.json`, `/map/package.json`, `/server.mjs`, `/storage/...`, `/docs/...` -> `404`): **Pass**
+- Spoofed rotating `X-Forwarded-For` headers through live Nginx -> overwritten by `$remote_addr`, enforcing `429 RATE_LIMITED`: **Pass**
+- Upstream Node daemon stopped -> `@api_static_fallback` returns `404 {"status":"static_mode"}` with all 4 security headers: **Pass**

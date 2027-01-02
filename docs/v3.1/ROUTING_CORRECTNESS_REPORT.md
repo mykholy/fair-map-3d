@@ -1,54 +1,44 @@
-# Nazzem Spatial Engine v3.1 — Wayfinding & Routing Correctness Report
+# Nazzem Spatial Engine v3.2 — Wayfinding & Routing Correctness Report
 
 ## 1. Executive Summary
 
-Phase 1 hardened `src/navigation/WayfindingEngine.js`, `src/navigation/RouteWorker.js`, and `src/data/VenueSchema.js` so that **no route calculation can ever succeed with an invalid geometric path, an inaccessible entrance under wheelchair constraints, or a blocked origin/destination doorway connector**. Every route shared across 2D (`Map2DEngine`) and 3D (`RouteRenderer3D`) originates from one authoritative validated graph.
+`src/navigation/WayfindingEngine.js`, `src/navigation/RouteWorker.js`, and `src/data/VenueSchema.js` enforce strict topological and geometric routing guarantees so that **no route calculation can ever succeed with an invalid geometric path, an endpoint connector that bypasses a closed/one-way/restricted/inaccessible edge, an inaccessible entrance under wheelchair constraints, or an obstacle-crossing corridor**. Every route shared across 2D (`Map2DEngine`) and 3D (`RouteRenderer3D`) originates from one authoritative validated graph.
 
 ---
 
 ## 2. Core Wayfinding Invariants Implemented
 
-### 2.1 Strict Wheelchair Entrance Filtering (`Finding #7`)
-- `resolveEntrances(target, floorId, { accessibleOnly })` filters entrance candidates by `e.accessible !== false` whenever `options.accessibleOnly === true` (or `target.item?.accessible === false`).
-- Unlike v3.0—which fell back to `item.entrances` when the filtered list was empty—v3.1 returns an **empty entrance candidate list (`[]`)** when every entrance is non-accessible, causing `computeRoute` to deterministically return `null` with `lastError = 'NO_ACCESSIBLE_PATH'`.
-- `findNearestByType` (`Finding #55`) likewise evaluates full constraint-checked routes (`computeRoute(originTarget, facTarget, lang, options)`) rather than an accessibility-agnostic node lookup, so a closer stairs-only facility never shadows a farther wheelchair-accessible facility.
+### 2.1 Endpoint Connector Graph-Restriction Enforcement (`P0.2`, `Finding #14`)
+- **Authoritative Entrance Node Bindings:** When an entrance or entity explicitly binds `navNodeId`, `resolveEntrances` uses that authoritative graph node directly rather than substituting off-graph neighbor nodes that could bypass corridor edges.
+- **Pre-Filter Nearest Local Node (`resolveLocalEntranceNode`):** When no explicit `navNodeId` is authored, the engine resolves the single closest reachable graph node on that floor *before* applying `accessibleOnly` node filtering—never skipping over an inaccessible local node to attach directly to a distant node across a restricted edge.
+- **Direct Edge Restriction Audit (`connectorViolatesEdgeRestrictions`):** Before accepting any doorway-to-node connector, the router verifies that the connector does not run parallel to or shortcut across a `closed`, `oneWay` (reverse-direction), `accessible === false` (when `accessibleOnly: true`), narrow-corridor, or `restrictedArea`-intersecting graph edge.
+  - Verified against the exact negative reproduction fixture (`A = (10,10) -> B = (20,10)`):
+    - `A -> B` normal: **Succeeds** (`edgesUsedIds: ['AB']`, `geometryValid: true`).
+    - `B -> A` against `oneWay` `A -> B`: **Rejected (`null`, `UNREACHABLE_DESTINATION`)**.
+    - `A -> B` with edge `AB` closed: **Rejected (`null`, `CLOSED_CORRIDOR`)**.
+    - `A -> B` with edge `AB` `accessible: false` under `accessibleOnly: true`: **Rejected (`null`, `NO_ACCESSIBLE_PATH`)**.
 
-### 2.2 Safe Origin & Destination Connector Verification (`Finding #8`)
-- `buildSafeConnector(ax, ay, bx, by, floorId, skipEntityId)` returns `{ points, ok }`:
-  - Coincident endpoints (`hypot(bx - ax, by - ay) < 0.05m`): `{ points: [], ok: true }`.
-  - Orthogonal L-jog (`(ax,by)` or `(bx,ay)`) or direct doorway connector free of walls/booths/restricted zones: `{ points: [...], ok: true }`.
-  - All candidate connector shapes blocked by walls, booths, or restricted zones: `{ points: [], ok: false }`.
-- When a doorway candidate fails connector validation (`!startConn.ok || !endConn.ok`), `computeRoute` rejects that candidate and evaluates remaining entrance candidates; if all candidates are blocked, it returns `null` (`UNREACHABLE_DESTINATION`) rather than emitting a broken arrival segment.
+### 2.2 Strict Wheelchair Entrance Filtering & Safe Doorway Connectors
+- `resolveEntrances(target, floorId, { accessibleOnly })` returns `[]` when every entrance has `accessible: false` under `accessibleOnly: true`, returning `null` (`NO_ACCESSIBLE_PATH`).
+- `getExactEntrancePoint` and `buildSafeConnector` scale doorway clearance margins (`0.4 / safeScale`) and maximum connector spans (`28 / safeScale`) by `coordinateScale`, supporting meter (`1.0`), centimeter (`0.01`), and millimeter (`0.001`) CAD coordinate systems identically (`tests/unit-v32-regressions.test.mjs` §2A).
 
-### 2.3 Spatial-Hash Obstacle Grid & Graph Edge Wall Exclusion (`Finding #9`)
-- Constructed a `12 m × 12 m` uniform spatial obstacle hash (`_obstacleGrid` per floor) indexing:
-  1. Booth/room bounding boxes and arbitrary convex/concave `polygon` footprints (point-in-polygon + segment-edge intersection).
-  2. Architectural wall segments (`venue.walls`) inflated by wall half-thickness + corridor clearance.
-  3. Restricted zones (`venue.restrictedAreas` and zones with `restricted: true`).
-- During A* neighbor expansion, `_isGraphEdgeClear(edge, uNode, vNode)` checks and caches whether segment `(uNode -> vNode)` intersects any wall, restricted zone, or non-endpoint booth obstacle, pruning invalid graph edges before path reconstruction.
-- Before returning any route, `validateRoutePoints(smoothedPoints, floorId, excludeIds)` performs an independent dense segment-sweep verification. Any path with `geometryValid === false` is rejected (`return null`, `lastError = 'INVALID_ROUTE_GEOMETRY'`).
+### 2.3 Scale-Bounded Spatial Obstacle Grid (`P0.4`, `Finding #80`)
+- Computes a scale-aware floor cell size `gridCellSize = Math.max(1e-3, 12 / safeScale, maxVenueSpan / 96)` and caps per-obstacle bucket insertion at **`MAX_GRID_CELLS_PER_ITEM = 256`** (routing oversized spans into `oversizedObstaclesByFloor`) and query traversal at **`MAX_GRID_QUERY_CELLS = 256`** (falling back to a full floor obstacle scan rather than dropping collision checks).
+- A `120,000 × 80,000` millimeter venue (`coordinateScale: 0.001`) allocates `<= 64` grid buckets (`0 ms` initialization overhead) instead of millions of cells.
 
-### 2.4 Dynamic Entrance Repair on Studio Geometry Edits (`Finding #4`)
-- `VenueSchema.js` tags synthesized entrances with `generated: true`. Whenever a unit's `(x, y, w, d, rotation, polygon, openSides, entry, navNodeId)` changes in `MapStudio`, stale generated entrances are automatically recomputed against the updated doorway face and nearest walkable floor node, while explicitly authored custom multi-door entrances (`generated: false`) are translated by `(dx, dy)` and preserved.
-
-### 2.5 Multi-Stop Accessibility & Synchronized Alternatives (`Findings #10, #11, #12, #13`)
-- `SpatialAssistant` propagates wheelchair intent into `calculate_multi_stop_route` (`accessibleOnly: Boolean(args.accessibleOnly || this.state.accessibleOnly)`), ensuring multi-stop itineraries strictly use elevators and ramps across floors.
-- `FairMapEngine.calculateRoute(from, to, options)` normalizes and forwards caller `options.closedEdges` arrays/Sets into `UIController.computeAndSetSingleRoute`.
-- `UIController` recomputes `this.alternativeRoutes` on every `routechange` event (keyed by endpoints + constraint signature), and `FairMapEngine` synchronizes `VoiceController` step arrays on every `routechange`.
-
-### 2.6 Off-Thread Web Worker Routing (`src/navigation/RouteWorker.js`)
-- `WayfindingEngine.computeRouteAsync(...)` dispatches large-graph route queries to a dedicated ES Module `Worker` (`RouteWorker.js`) synced with dataset revisions, keeping the main UI thread responsive on 2,000–5,000 unit venues while falling back seamlessly to synchronous execution in workerless environments.
+### 2.4 Off-Thread `RouteWorker` UI Integration, `Set` Rehydration & Cancellation Settlement (`P2.11–12`, `Findings #13, #15`)
+- `RouteWorker.js` rehydrates serialized `closedEdges` and `penalizedEdges` arrays back into `Set` instances across `COMPUTE_ROUTE`, `COMPUTE_ALTERNATIVES`, and `COMPUTE_MULTI_STOP` (`Finding #13`).
+- `UIController` delegates interactive single-destination, alternative-route, and multi-stop calculations to `computeRouteAsync`, `computeAlternativeRoutesAsync`, and `computeMultiStopRouteAsync` with monotonic `_uiRouteReqSeq` + `AbortController` cancellation so obsolete worker results never overwrite newer selections.
+- `WayfindingEngine.terminateWorker()` and `AbortSignal` cancellations settle pending worker promises immediately with `{ cancelled: true, route: null, errorReason: 'CANCELLED', fromWorker: false, usedFallback: false }` without triggering synchronous main-thread fallback (`Finding #15`).
 
 ---
 
-## 3. Independent Verification Evidence
+## 3. Independent Verification Evidence (`Finding #63`)
 
-| Verification Suite | Scope | Result |
+| Verification Suite | Exact Checked Scope | Result |
 | :--- | :--- | :---: |
-| Exhaustive Default-Origin Matrix (`tests/unit-v3.test.mjs` §2) | Default entrance -> **every** reachable entity across all 4 venues (Riyadh Exhibition, Shopping Mall, Medical City, Tech HQ) | **100% Pass (`0` obstacle intersections)** |
-| Arbitrary Pair Matrix (`tests/unit-v31-regressions.test.mjs` §2) | **220+ arbitrary booth-to-booth, facility-to-booth, gate-to-room, and cross-floor pairs** across all 4 venues verified by an independent geometric segment-vs-wall/polygon validator | **100% Pass (`0` invalid routes)** |
-| Wheelchair Accessible Multi-Floor Routing | Hospital `gate-1 -> CL-202 (F2)` & Mall `gate-1 -> F2 stores` with `accessibleOnly: true` | **100% Elevator/Ramp only (`0` stairs/escalators)** |
-| All-Inaccessible Entrances (`Finding #7`) | Unit whose entrances all have `accessible: false` queried with `accessibleOnly: true` | **Returns `null` (`NO_ACCESSIBLE_PATH`)** |
-| Blocked Connector Rejection (`Finding #8`) | Unit enclosed by perimeter wall blocking L-jog & direct connectors to aisle node | **Returns `null` (never fabricates path)** |
-| Wall-Crossing Graph Edge Rejection (`Finding #9`) | Synthetic graph edge passing straight through an architectural partition wall | **Pruned by A*; takes valid corridor detour or returns `null`** |
-| Closed Corridor & One-Way Enforcement | All incident edges added to `closedEdges` in desktop & mobile E2E (`tests/e2e-v31.spec.js` Test 4) | **Returns `null` + renders `.unreachable-box` alert** |
+| Endpoint Connector Negative Regressions (`tests/unit-v32-regressions.test.mjs` §1) | Exact `A=(10,10) -> B=(20,10)` graph testing normal `A->B`, reverse one-way `B->A`, closed `AB`, restricted `AB`, wheelchair-inaccessible `AB`, and `RouteWorker` `Set` rehydration | **100% Pass (all invalid routes return `null`)** |
+| Exhaustive Default-Origin Matrix (`tests/unit-v3.test.mjs` §2) | Default entrance -> **every** reachable entity across all 4 bundled venues (Riyadh Exhibition, Shopping Mall, Medical City, Tech HQ) | **100% Pass (`0` obstacle intersections)** |
+| 220+ Arbitrary Pair Clean-Room Geometric Audit (`tests/unit-v31-regressions.test.mjs` §2, `Finding #63`) | **220+ arbitrary booth-to-booth, facility-to-booth, gate-to-room, and cross-floor pairs** verified by a **standalone clean-room geometric validator** (zero shared helper imports from `WayfindingEngine`) testing every route segment against **architectural wall thickness boxes, concave/convex polygon booth footprints, inset rectangular booths, and restricted areas** | **100% Pass (`0` wall, polygon, booth, or restricted crossings)** |
+| Millimeter CAD Dataset Routing (`tests/unit-v32-regressions.test.mjs` §2A) | `120,000 × 80,000` mm dataset (`coordinateScale: 0.001`) verifying bounded spatial grid bucket count and calibrated metric distance (`distance` in meters) | **100% Pass** |
+| Closed Corridor & Unreachable Honesty (`tests/e2e-v31.spec.js` Test 4) | All incident edges closed in mobile browser E2E (`Chromium`, `Firefox`, `WebKit`) | **Returns `null` + renders `.unreachable-box` alert** |

@@ -1,4 +1,4 @@
-name: Nazzem Spatial Engine v3.1 CI
+name: Nazzem Spatial Engine v3.2 CI
 
 on:
   push:
@@ -8,7 +8,7 @@ on:
 
 jobs:
   verify:
-    name: Unit, Security, 93-Finding Regressions & Cross-Browser Playwright E2E
+    name: Unit, Security, v3.2 RC Negative Regressions & Cross-Browser Playwright E2E
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -24,7 +24,10 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run Unit, Property, QR, AI Firewall, Studio Persistence & 93-Finding Regression Suites
+      - name: Install Poppler PDF rasterizer, ZBar independent optical QR scanner, Nginx & PyYAML
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils zbar-tools nginx python3-yaml
+
+      - name: Run Unit, Property, QR, AI Firewall, Studio Persistence & Regression Suites
         run: npm run test:unit
 
       - name: Install Playwright Browsers (Chromium, Firefox, WebKit)

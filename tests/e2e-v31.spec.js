@@ -120,6 +120,9 @@ test.describe('Nazzem Spatial Engine v3.1 — Cross-Browser Production Hardening
     await boothRect.click({ force: true });
     await expect(page.locator('.selected-card')).toContainText(firstStoreId);
     await expect(page.locator('.route-card')).toBeVisible();
+    await expect.poll(() =>
+      page.evaluate(() => Boolean(window.nazzemSpatialEngine.ui._lastAsyncRouteMeta?.fromWorker))
+    ).toBe(true);
 
     // Cancel any active fitPoints ViewBox animation so our drag measurement starts from rest
     const vpBeforeDrag = await page.evaluate(() => {
@@ -219,20 +222,30 @@ test.describe('Nazzem Spatial Engine v3.1 — Cross-Browser Production Hardening
       expect(Math.abs(camAfter3d.az - camBefore3d.az)).toBeGreaterThan(0.03);
       expect(Math.abs(camAfter3d.polar - camBefore3d.polar)).toBeGreaterThan(0.02);
 
-      // Toggle 3D Exploded Multi-Floor Cutaway
+      // Toggle 3D Exploded Multi-Floor Cutaway (Finding #21: verify BOTH architecture AND booth F2 groups offset!)
       await page.click('#explodeBtn');
       await expect(page.locator('#explodeBtn')).toHaveAttribute('aria-pressed', 'true');
       const explodedInfo = await page.evaluate(() => {
         const m3d = window.nazzemSpatialEngine.map3d;
+        m3d.booths?.ensureDetailBuilt?.(2);
+        const f2Groups = m3d.booths?.floorDetailGroups?.get?.('F2') || [];
+        const boothDetailF2Y = f2Groups.length > 0 ? Math.min(...f2Groups.map(g => g.position.y)) : 0;
         const archF2Y = m3d.arch?.f2Group?.position?.y ?? 0;
-        const boothF2Y = m3d.booths?.floorGroups?.get?.('F2')?.position?.y ?? 0;
         return {
           exploded: Boolean(m3d.explodedView),
-          maxOffsetY: Math.max(archF2Y, boothF2Y),
+          archF2Y,
+          boothDetailF2Y,
+          boothF2GroupCount: f2Groups.length,
+          highlighterExploded: Boolean(m3d.highlighter?.exploded),
+          labelsExploded: Boolean(m3d.labels?.exploded),
         };
       });
       expect(explodedInfo.exploded).toBe(true);
-      expect(explodedInfo.maxOffsetY).toBeGreaterThanOrEqual(7.5);
+      expect(explodedInfo.archF2Y).toBeGreaterThanOrEqual(7.5);
+      expect(explodedInfo.boothF2GroupCount).toBeGreaterThan(0);
+      expect(explodedInfo.boothDetailF2Y).toBeGreaterThanOrEqual(7.5);
+      expect(explodedInfo.highlighterExploded).toBe(true);
+      expect(explodedInfo.labelsExploded).toBe(true);
 
       // Switch 3D -> 2D and verify viewport center & selection remain synchronized
       const vp3dBeforeSwitch = await page.evaluate(() => {
@@ -459,13 +472,13 @@ test.describe('Nazzem Spatial Engine v3.1 — Cross-Browser Production Hardening
       await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
 
       // Closed-corridor / unreachable destination must show explicit `.unreachable-box` and NEVER fabricate a route!
-      const unreachableCheck = await page.evaluate(() => {
+      const unreachableCheck = await page.evaluate(async () => {
         const eng = window.nazzemSpatialEngine;
         for (const e of eng.data.navgraph.edges) {
           eng.state.closedEdges.add(e.id);
         }
         const target = eng.state.resolveTarget('C-25') || eng.state.resolveTarget(eng.data.booths[5].id);
-        eng.ui.startRouteTo(target);
+        await eng.ui.startRouteTo(target);
         return {
           route: eng.state.route,
           error: eng.state.lastRouteError,
@@ -503,6 +516,290 @@ test.describe('Nazzem Spatial Engine v3.1 — Cross-Browser Production Hardening
 
       await page.screenshot({ path: join(V31_SHOTS_DIR, `v31-04-mobile-${prof.label}.png`) });
       await ctx.close();
+    }
+  });
+
+  test('5. v3.2 Release Candidate Gates: Binary GLB 3D Attachment & Floor Elevation, Rapid 3-Venue Popstate Route Restoration, Studio 409 Conflict UX & Gesture rAF Pacing', async ({ browser }) => {
+    test.setTimeout(120000);
+    const storageDir = await mkdtemp(join(tmpdir(), 'nazzem-e2e-v32-'));
+    const adminToken = 'nazzem-v32-rc-secret';
+    const port = await getFreePort();
+    const srv = await spawnBackendServer({ port, storageDir, adminToken });
+
+    // Build a valid binary glTF 2.0 (.glb) single-triangle mesh buffer (3 float32 vertices = 36 bytes)
+    function createMinimalTriangleGlbBuffer() {
+      const positions = new Float32Array([
+        0.0, 0.0, 0.0,
+        2.0, 0.0, 0.0,
+        0.0, 2.5, 0.0,
+      ]);
+      const binBytes = Buffer.from(positions.buffer);
+      const gltfJson = JSON.stringify({
+        asset: { version: '2.0', generator: 'nazzem-v32-e2e' },
+        scene: 0,
+        scenes: [{ nodes: [0] }],
+        nodes: [{ name: 'KioskPrism', mesh: 0 }],
+        meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+        buffers: [{ byteLength: binBytes.length }],
+        bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: binBytes.length, target: 34962 }],
+        accessors: [{
+          bufferView: 0,
+          byteOffset: 0,
+          componentType: 5126,
+          count: 3,
+          type: 'VEC3',
+          min: [0.0, 0.0, 0.0],
+          max: [2.0, 2.5, 0.0],
+        }],
+      });
+      let jsonBuf = Buffer.from(gltfJson, 'utf8');
+      const jsonPad = (4 - (jsonBuf.length % 4)) % 4;
+      if (jsonPad > 0) {
+        jsonBuf = Buffer.concat([jsonBuf, Buffer.alloc(jsonPad, 0x20)]);
+      }
+      const totalLen = 12 + 8 + jsonBuf.length + 8 + binBytes.length;
+      const out = Buffer.alloc(totalLen);
+      out.writeUInt32LE(0x46546C67, 0); // 'glTF'
+      out.writeUInt32LE(2, 4);          // version 2
+      out.writeUInt32LE(totalLen, 8);
+      out.writeUInt32LE(jsonBuf.length, 12);
+      out.writeUInt32LE(0x4E4F534A, 16); // 'JSON'
+      jsonBuf.copy(out, 20);
+      const binChunkOffset = 20 + jsonBuf.length;
+      out.writeUInt32LE(binBytes.length, binChunkOffset);
+      out.writeUInt32LE(0x004E4942, binChunkOffset + 4); // 'BIN\0'
+      binBytes.copy(out, binChunkOffset + 8);
+      return out;
+    }
+
+    try {
+      // A. Studio 409 Conflict Resolution Banner & Sync Recovery UX (P1.9)
+      const adminA = await browser.newContext({ viewport: { width: 1366, height: 860 } });
+      const adminB = await browser.newContext({ viewport: { width: 1366, height: 860 } });
+      const pageA = await adminA.newPage();
+      const pageB = await adminB.newPage();
+      await setupOfflineSafeFonts(pageA);
+      await setupOfflineSafeFonts(pageB);
+
+      await Promise.all([
+        pageA.goto(`${srv.baseUrl}/?venue=office&studio=1&lang=en&view=2d`),
+        pageB.goto(`${srv.baseUrl}/?venue=office&studio=1&lang=en&view=2d`),
+      ]);
+      await Promise.all([
+        pageA.waitForFunction(() => Boolean(window.nazzemSpatialEngine?.studio)),
+        pageB.waitForFunction(() => Boolean(window.nazzemSpatialEngine?.studio)),
+      ]);
+
+      // Admin A publishes rev 2
+      await pageA.evaluate(() => {
+        const u = window.nazzemSpatialEngine.data.booths[0];
+        window.nazzemSpatialEngine.studio.updateBooth(u.id, { nameEn: 'Admin A Head r2', publisherEn: 'Admin A Head r2' });
+        window.nazzemSpatialEngine.ui.renderStudioView();
+      });
+      await pageA.fill('#stAdminTokenInput', adminToken);
+      await pageA.click('#stPublishBtn');
+      await expect(pageA.locator('#toast')).toContainText('server-persisted', { timeout: 10000 });
+
+      // Admin B (still at rev 1) tries to publish -> must display #studioConflictBanner + #stSyncServerHeadBtn!
+      await pageB.evaluate(() => {
+        const u = window.nazzemSpatialEngine.data.booths[0];
+        window.nazzemSpatialEngine.studio.updateBooth(u.id, { nameEn: 'Admin B Stale Draft', publisherEn: 'Admin B Stale Draft' });
+        window.nazzemSpatialEngine.ui.renderStudioView();
+      });
+      await pageB.fill('#stAdminTokenInput', adminToken);
+      await pageB.click('#stPublishBtn');
+      await expect(pageB.locator('#studioConflictBanner')).toBeVisible();
+      await expect(pageB.locator('#stSyncServerHeadBtn')).toBeVisible();
+
+      // Admin B clicks Reload Server Head -> adopts r2 and clears conflict banner!
+      await pageB.click('#stSyncServerHeadBtn');
+      await expect(pageB.locator('#toast')).toContainText('Synced with server head (r2)', { timeout: 10000 });
+      await expect(pageB.locator('#studioConflictBanner')).toHaveCount(0);
+      expect(await pageB.evaluate(() => window.nazzemSpatialEngine.data.booths[0].nameEn)).toBe('Admin A Head r2');
+      await adminA.close();
+
+      // B. Binary .glb Upload via Importer UI -> Visible 3D Mesh Geometry, F2 Elevation, Exploded Offset & Same-Venue Rebuild Retention (P1.8, #20, #75)
+      await pageB.goto(`${srv.baseUrl}/?venue=mall&studio=1&lang=en`);
+      await pageB.waitForFunction(() => Boolean(window.nazzemSpatialEngine?.studio));
+      const hasWebGL = await pageB.evaluate(() => Boolean(window.nazzemSpatialEngine.webglAvailable && window.nazzemSpatialEngine.map3d));
+
+      if (hasWebGL) {
+        // Switch active floor to F2 BEFORE uploading GLB so it attaches at F2 elevation (5.5m)!
+        await pageB.evaluate(() => window.nazzemSpatialEngine.switchFloor('F2'));
+        await pageB.click('#stOpenImporterBtn');
+        await expect(pageB.locator('#importerDialog')).toBeVisible();
+        await pageB.setInputFiles('#impFileInput', {
+          name: 'kiosk-fixture.glb',
+          mimeType: 'model/gltf-binary',
+          buffer: createMinimalTriangleGlbBuffer(),
+        });
+        await expect(pageB.locator('#toast')).toContainText('Attached 3D GLB Asset: kiosk-fixture.glb', { timeout: 10000 });
+
+        const glbInspect = await pageB.evaluate(() => {
+          const m3d = window.nazzemSpatialEngine.map3d;
+          const wrapper = m3d.importedGroup?.children?.[0];
+          let meshCount = 0;
+          let vertexCount = 0;
+          wrapper?.traverse?.((obj) => {
+            if (obj.isMesh && obj.geometry?.attributes?.position) {
+              meshCount++;
+              vertexCount += obj.geometry.attributes.position.count;
+            }
+          });
+          const f2ElevationY = wrapper?.position?.y ?? null;
+          m3d.setExplodedView(true);
+          const explodedY = wrapper?.position?.y ?? null;
+          // Same-venue rebuildScene() MUST retain the attached GLB without disposing its geometry (#75)
+          m3d.rebuildScene();
+          const retainedWrapper = m3d.importedGroup?.children?.[0];
+          let retainedVertices = 0;
+          retainedWrapper?.traverse?.((obj) => {
+            if (obj.isMesh && obj.geometry?.attributes?.position) {
+              retainedVertices += obj.geometry.attributes.position.count;
+            }
+          });
+          m3d.setExplodedView(false);
+          return {
+            importedCount: m3d.importedGroup?.children?.length || 0,
+            visible: Boolean(wrapper?.visible),
+            meshCount,
+            vertexCount,
+            f2ElevationY,
+            explodedY,
+            retainedAfterRebuild: m3d.importedGroup?.children?.length === 1 && retainedVertices === 3,
+          };
+        });
+        expect(glbInspect.importedCount).toBe(1);
+        expect(glbInspect.visible).toBe(true);
+        expect(glbInspect.meshCount).toBeGreaterThanOrEqual(1);
+        expect(glbInspect.vertexCount).toBe(3);
+        expect(glbInspect.f2ElevationY).toBeCloseTo(5.5, 1);
+        expect(glbInspect.explodedY).toBeCloseTo(13.5, 1);
+        expect(glbInspect.retainedAfterRebuild).toBe(true);
+      }
+      await adminB.close();
+
+      // C. Rapid 3-Venue Browser History (popstate) with Route Endpoints, Floor & Selection Restoration (P1.6, #12, #41, #79)
+      const navCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      const navPage = await navCtx.newPage();
+      await setupOfflineSafeFonts(navPage);
+
+      // Stop 1: Riyadh with active route gate-1 -> A-26
+      await navPage.goto(`${srv.baseUrl}/?venue=riyadh&from=gate-1&to=A-26&view=2d`);
+      await navPage.waitForFunction(() => window.nazzemSpatialEngine?.state?.routeToId === 'A-26' && Boolean(window.nazzemSpatialEngine?.state?.route));
+
+      // Stop 2: Switch to Mall, switch to F2, compute route to an F2 store
+      await navPage.selectOption('#venueSelect', 'mall');
+      await navPage.waitForFunction(() => window.nazzemSpatialEngine.data.venue.id === 'mall');
+      const mallF2Id = await navPage.evaluate(() => {
+        const eng = window.nazzemSpatialEngine;
+        const f2Unit = eng.data.booths.find(b => b.floorId === 'F2') || eng.data.booths[0];
+        const gateId = eng.data.venue.defaultOriginId || eng.data.venue.gates[0].id;
+        eng.calculateRoute(gateId, f2Unit.id);
+        return f2Unit.id;
+      });
+      expect(await navPage.evaluate(() => window.nazzemSpatialEngine.state.routeToId)).toBe(mallF2Id);
+      expect(await navPage.evaluate(() => window.nazzemSpatialEngine.state.activeFloor)).toBe('F2');
+
+      // Stop 3: Switch to Hospital, compute route to an F2 clinic (auto-switches floor & pushes 1 history entry)
+      await navPage.selectOption('#venueSelect', 'hospital');
+      await navPage.waitForFunction(() => window.nazzemSpatialEngine.data.venue.id === 'hospital');
+      const hospF2Id = await navPage.evaluate(() => {
+        const eng = window.nazzemSpatialEngine;
+        const f2Unit = eng.data.booths.find(b => b.floorId === 'F2') || eng.data.booths[0];
+        const gateId = eng.data.venue.defaultOriginId || eng.data.venue.gates[0].id;
+        eng.calculateRoute(gateId, f2Unit.id);
+        return f2Unit.id;
+      });
+      expect(await navPage.evaluate(() => window.nazzemSpatialEngine.state.routeToId)).toBe(hospF2Id);
+      expect(await navPage.evaluate(() => window.nazzemSpatialEngine.state.activeFloor)).toBe('F2');
+
+      // History stack: [1: riyadh+A-26, 2: mall(clean), 3: mall+F2+mallF2Id, 4: hospital(clean), 5: hospital+F2+hospF2Id]
+      await navPage.goBack(); // -> 4: hospital(clean)
+      await navPage.goBack(); // -> 3: mall+F2+mallF2Id
+      await navPage.waitForFunction((expectedTo) =>
+        window.nazzemSpatialEngine.data.venue.id === 'mall' &&
+        window.nazzemSpatialEngine.state.activeFloor === 'F2' &&
+        window.nazzemSpatialEngine.state.routeToId === expectedTo &&
+        Boolean(window.nazzemSpatialEngine.state.route),
+      mallF2Id, { timeout: 10000 });
+
+      // Rapid Back across venue boundary to Entry 1: Riyadh gate-1 -> A-26
+      await navPage.goBack(); // -> 2: mall(clean)
+      await navPage.goBack(); // -> 1: riyadh+A-26
+      await navPage.waitForFunction(() =>
+        window.nazzemSpatialEngine.data.venue.id === 'riyadh' &&
+        window.nazzemSpatialEngine.state.routeFromId === 'gate-1' &&
+        window.nazzemSpatialEngine.state.routeToId === 'A-26' &&
+        Boolean(window.nazzemSpatialEngine.state.route),
+      null, { timeout: 10000 });
+
+      // Rapid Forward across 2 venue loads (kick off mall load via forward(), then immediately jump +3 to hospital+F2+hospF2Id)
+      await navPage.evaluate(() => {
+        window.history.forward(); // -> 2: mall(clean) starts async loadVenue('mall')
+        setTimeout(() => window.history.go(3), 5); // -> 5: hospital+F2+hospF2Id supersedes in-flight mall load
+      });
+      await navPage.waitForFunction((expectedTo) =>
+        window.nazzemSpatialEngine.data.venue.id === 'hospital' &&
+        window.nazzemSpatialEngine.state.activeFloor === 'F2' &&
+        window.nazzemSpatialEngine.state.routeToId === expectedTo &&
+        Boolean(window.nazzemSpatialEngine.state.route),
+      hospF2Id, { timeout: 10000 });
+
+      // Jump back to Entry 1 (Riyadh 2D) for gesture measurement
+      await navPage.evaluate(() => window.history.go(-4));
+      await navPage.waitForFunction(() =>
+        window.nazzemSpatialEngine.data.venue.id === 'riyadh' &&
+        window.nazzemSpatialEngine.state.routeToId === 'A-26',
+      null, { timeout: 10000 });
+
+      // D. Real Mouse Pan Gesture rAF Pacing & Input-to-Render Measurement (P2.14)
+      await navPage.evaluate(() => {
+        window.__gestureMetrics = { rafIntervals: [], longTasks: 0, firstInputTs: null, firstRenderAfterInputMs: null };
+        if (typeof PerformanceObserver !== 'undefined') {
+          try {
+            const po = new PerformanceObserver((l) => { window.__gestureMetrics.longTasks += l.getEntries().length; });
+            po.observe({ type: 'longtask', buffered: false });
+            window.__gesturePo = po;
+          } catch { /* ignore */ }
+        }
+        document.getElementById('map2d')?.addEventListener('pointermove', () => {
+          if (window.__gestureMetrics.firstInputTs === null) {
+            window.__gestureMetrics.firstInputTs = performance.now();
+            requestAnimationFrame(() => {
+              window.__gestureMetrics.firstRenderAfterInputMs = +(performance.now() - window.__gestureMetrics.firstInputTs).toFixed(2);
+            });
+          }
+        }, { passive: true });
+        let prev = null;
+        const loop = (ts) => {
+          if (!window.__gestureSampling) return;
+          if (prev !== null) window.__gestureMetrics.rafIntervals.push(+(ts - prev).toFixed(2));
+          prev = ts;
+          requestAnimationFrame(loop);
+        };
+        window.__gestureSampling = true;
+        requestAnimationFrame(loop);
+      });
+
+      await navPage.mouse.move(620, 420);
+      await navPage.mouse.down({ button: 'left' });
+      await navPage.mouse.move(760, 490, { steps: 14 });
+      await navPage.mouse.up({ button: 'left' });
+      await navPage.waitForTimeout(80);
+
+      const gestureStats = await navPage.evaluate(() => {
+        window.__gestureSampling = false;
+        window.__gesturePo?.disconnect?.();
+        return window.__gestureMetrics;
+      });
+      expect(gestureStats.rafIntervals.length).toBeGreaterThan(0);
+      expect(gestureStats.firstRenderAfterInputMs).not.toBeNull();
+
+      await navCtx.close();
+    } finally {
+      await stopBackendServer(srv.child);
+      await rm(storageDir, { recursive: true, force: true });
     }
   });
 });

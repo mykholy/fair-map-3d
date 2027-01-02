@@ -187,13 +187,14 @@ try {
     const closeupLod3 = await page.evaluate(() => {
       const eng = window.nazzemSpatialEngine;
       const b0 = eng.data.booths[0];
+      eng.map3d.booths?.ensureDetailBuilt?.(3);
       eng.map3d.cameraCtrl.cancelTransition();
       eng.map3d.cameraCtrl.controls.target.set(b0.x + b0.w / 2, 1.0, b0.y + b0.d / 2);
       eng.map3d.camera.position.set(b0.x + b0.w / 2, 11, b0.y + b0.d / 2 + 12);
       eng.map3d.cameraCtrl.controls.update();
       eng.state.forcedLod = 3;
       eng.map3d.applyLODState(true);
-      eng.map3d._updateFurnitureChunkCulling?.();
+      eng.map3d.booths?.updateNearCameraChunks?.(eng.map3d.cameraCtrl.controls.target, 3, 58);
       eng.map3d.renderer.render(eng.map3d.scene, eng.map3d.camera);
       const calls = eng.map3d.renderer.info.render.calls;
       const tris = eng.map3d.renderer.info.render.triangles;
@@ -215,8 +216,66 @@ try {
     await page.waitForTimeout(600);
     const rafEnd = await page.evaluate(() => window.__glAudit.rafCount);
 
-    // 4. True 60-Frame 360° Continuous Orbit Benchmark (Finding #82)
-    const orbit60Frames = await page.evaluate(() => {
+    // 4a. True requestAnimationFrame-Paced 360° Continuous Orbit Cadence (20 rAF frames — Finding #50, P2.14-15)
+    const rafOrbit60Frames = await page.evaluate(async () => {
+      const eng = window.nazzemSpatialEngine;
+      const TARGET_RAF_FRAMES = 20;
+      let longTasksOver50ms = 0;
+      let obs = null;
+      if (typeof PerformanceObserver !== 'undefined') {
+        try {
+          obs = new PerformanceObserver((list) => {
+            for (const entry of list.getEntries()) {
+              if (entry.duration > 50) longTasksOver50ms++;
+            }
+          });
+          obs.observe({ type: 'longtask', buffered: false });
+        } catch {
+          obs = null;
+        }
+      }
+
+      const intervals = [];
+      let framesOver50ms = 0;
+      await new Promise((resolve) => {
+        let count = 0;
+        let prevTs = null;
+        const step = (ts) => {
+          if (prevTs !== null) {
+            const dt = ts - prevTs;
+            intervals.push(dt);
+            if (dt > 50) framesOver50ms++;
+          }
+          prevTs = ts;
+          if (count >= TARGET_RAF_FRAMES) {
+            resolve();
+            return;
+          }
+          count++;
+          eng.map3d.cameraCtrl.applyOrbitTiltDelta((2 * Math.PI) / TARGET_RAF_FRAMES, 0);
+          eng.map3d.requestRender();
+          requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+      });
+      if (obs) obs.disconnect();
+
+      intervals.sort((a, b) => a - b);
+      const avg = intervals.reduce((a, b) => a + b, 0) / Math.max(1, intervals.length);
+      const p95 = intervals[Math.min(intervals.length - 1, Math.floor(intervals.length * 0.95))] || 0;
+      const max = intervals[intervals.length - 1] || 0;
+      return {
+        frames: intervals.length,
+        avgFrameIntervalMs: +avg.toFixed(2),
+        p95FrameIntervalMs: +p95.toFixed(2),
+        maxFrameIntervalMs: +max.toFixed(2),
+        framesOver50ms,
+        longTasksOver50ms,
+      };
+    });
+
+    // 4a-micro. Synchronous CPU renderer.render() Call-Duration Microbenchmark (explicitly NOT FPS — Finding #50, P2.15)
+    const syncRenderCallMicrobench = await page.evaluate(() => {
       const eng = window.nazzemSpatialEngine;
       const target = eng.map3d.cameraCtrl.controls.target.clone();
       const dx = eng.map3d.camera.position.x - target.x;
@@ -224,7 +283,6 @@ try {
       const radius = Math.max(25, Math.hypot(dx, dz));
       const camY = eng.map3d.camera.position.y;
       const samples = [];
-      let framesOver50ms = 0;
 
       for (let i = 0; i < 60; i++) {
         const theta = (2 * Math.PI * i) / 60;
@@ -235,22 +293,19 @@ try {
           target.z + Math.sin(theta) * radius
         );
         eng.map3d.camera.lookAt(target);
-        eng.map3d._updateFurnitureChunkCulling?.();
+        eng.map3d.booths?.updateNearCameraChunks?.(target, eng.map3d.lodManager.currentLevel, 58);
         eng.map3d.renderer.render(eng.map3d.scene, eng.map3d.camera);
-        const dt = performance.now() - s;
-        if (dt > 50) framesOver50ms++;
-        samples.push(dt);
+        samples.push(performance.now() - s);
       }
       samples.sort((a, b) => a - b);
       const avg = samples.reduce((a, b) => a + b, 0) / samples.length;
       const p95 = samples[Math.min(samples.length - 1, Math.floor(samples.length * 0.95))];
       const max = samples[samples.length - 1];
       return {
-        frames: 60,
-        avgRenderMs: +avg.toFixed(2),
-        p95RenderMs: +p95.toFixed(2),
-        maxRenderMs: +max.toFixed(2),
-        framesOver50ms,
+        calls: 60,
+        avgSyncRenderCallMs: +avg.toFixed(2),
+        p95SyncRenderCallMs: +p95.toFixed(2),
+        maxSyncRenderCallMs: +max.toFixed(2),
       };
     });
 
@@ -264,14 +319,13 @@ try {
       return +(performance.now() - tInput).toFixed(2);
     });
 
-    // 4c. Map Studio O(1) Incremental Drag Latency (10 drag steps without full scene rebuild — Finding #42)
+    // 4c. Map Studio Incremental Drag Latency (O(1) instanced matrix transform + O(N_floor) snap-guide scan; zero scene rebuild — P2.15)
     const studioDragPerf = await page.evaluate(() => {
       const eng = window.nazzemSpatialEngine;
       const unit = eng.data.booths[0];
       const target = { kind: 'booth', id: unit.id, item: unit };
       const origX = unit.x;
       const origY = unit.y;
-      // Warm up cached element handle on step 0, then measure 10 incremental pointermove steps
       eng.studio.previewDragMove(target, { x: origX + 0.5, y: origY });
       const samples = [];
       for (let step = 1; step <= 10; step++) {
@@ -279,17 +333,21 @@ try {
         eng.studio.previewDragMove(target, { x: origX + step * 0.5, y: origY });
         samples.push(performance.now() - s);
       }
-      // Restore exact original position incrementally and reset drag snapshot cleanly
       eng.studio.previewDragMove(target, { x: origX, y: origY });
       eng.studio._dragState = null;
       eng.studio._dragSnapshotPushed = false;
       eng.studio.activeGuides = [];
       eng.studio.undoStack.pop();
       const avg = samples.reduce((a, b) => a + b, 0) / samples.length;
-      return { steps: 10, avgDragStepMs: +avg.toFixed(3), maxDragStepMs: +Math.max(...samples).toFixed(3) };
+      return {
+        steps: 10,
+        avgDragStepMs: +avg.toFixed(3),
+        maxDragStepMs: +Math.max(...samples).toFixed(3),
+        complexity: 'O(1) instanced matrix update + O(N_floor) snap scan (0 full scene rebuilds)',
+      };
     });
 
-    // 4d. Synchronous Spatial-Hash A* vs Off-Thread Web Worker Route Latency
+    // 4d. Synchronous Spatial-Hash A* vs Verified Off-Thread Web Worker Route Latency (Finding #51)
     const routePerf = await page.evaluate(async () => {
       const eng = window.nazzemSpatialEngine;
       const targetId = eng.data.booths[eng.data.booths.length - 1].id;
@@ -301,17 +359,23 @@ try {
       const syncRouteMs = +(performance.now() - tSync).toFixed(2);
 
       // Warm up ES module worker handshake once, then measure steady-state off-thread route latency
-      await eng.router.computeRouteAsync(fromT, eng.state.resolveTarget(eng.data.booths[0].id), 'ar');
+      const warmRes = await eng.router.computeRouteAsync(fromT, eng.state.resolveTarget(eng.data.booths[0].id), 'ar');
       const tWorker = performance.now();
       const rWorkerRes = await eng.router.computeRouteAsync(fromT, toT, 'ar');
-      const workerRouteMs = +(performance.now() - tWorker).toFixed(2);
-      const rWorker = rWorkerRes?.route || rWorkerRes;
+      const elapsedMs = +(performance.now() - tWorker).toFixed(2);
+      const fromWorker = Boolean(rWorkerRes?.fromWorker);
+      const usedFallback = Boolean(rWorkerRes?.usedFallback);
+      const rWorker = rWorkerRes?.route || null;
 
       return {
         syncRouteMs,
-        workerRouteMs,
+        workerRouteMs: fromWorker ? elapsedMs : null,
+        fallbackRouteMs: usedFallback ? elapsedMs : null,
+        fromWorker,
+        usedFallback,
+        warmFromWorker: Boolean(warmRes?.fromWorker),
         distance: rSync?.distance || 0,
-        workerMatchesSync: rSync?.distance === rWorker?.distance,
+        workerMatchesSync: Boolean(fromWorker && rSync?.distance === rWorker?.distance),
         geometryValid: Boolean(rSync?.geometryValid && rWorker?.geometryValid),
       };
     });
@@ -355,7 +419,7 @@ try {
       };
     });
 
-    // On default production venue, verify 6-venue reload disposal FIRST, then WebGL context loss/restoration!
+    // On default production venue, verify 6-venue reload disposal FIRST, then WebGL context loss/restoration (Finding #52)!
     if (!scale.query) {
       venueSwitchDisposal = await page.evaluate(async () => {
         const eng = window.nazzemSpatialEngine;
@@ -384,24 +448,45 @@ try {
 
       contextLossRecovery = await page.evaluate(async () => {
         const eng = window.nazzemSpatialEngine;
+        const canvas = eng.map3d.canvas;
         const gl = eng.map3d.renderer.getContext();
         const ext = gl.getExtension('WEBGL_lose_context');
         if (!ext) return { supported: false };
+
+        const lostEvent = new Promise((resolve) => {
+          canvas.addEventListener('webglcontextlost', () => resolve(true), { once: true });
+          setTimeout(() => resolve(false), 1500);
+        });
         ext.loseContext();
-        await new Promise(r => setTimeout(r, 120));
-        const lostHandled = Boolean(eng.map3d._contextLost);
+        const sawLostEvent = await lostEvent;
+        await new Promise(r => setTimeout(r, 80));
+        const lostHandled = Boolean(sawLostEvent && eng.map3d.scheduler.isContextLost === true);
+
+        const restoredEvent = new Promise((resolve) => {
+          canvas.addEventListener('webglcontextrestored', () => resolve(true), { once: true });
+          setTimeout(() => resolve(false), 1500);
+        });
         ext.restoreContext();
-        await new Promise(r => setTimeout(r, 180));
+        const sawRestoredEvent = await restoredEvent;
+        await new Promise(r => setTimeout(r, 80));
+        await new Promise(r => requestAnimationFrame(r));
         eng.map3d.renderer.render(eng.map3d.scene, eng.map3d.camera);
         return {
           supported: true,
+          sawLostEvent,
           lostHandled,
-          restoredCleanly: !eng.map3d._contextLost && eng.map3d.renderer.info.render.calls > 0,
+          sawRestoredEvent,
+          schedulerIsContextLostAfterRestore: Boolean(eng.map3d.scheduler.isContextLost),
+          restoredCleanly: Boolean(
+            sawRestoredEvent &&
+            eng.map3d.scheduler.isContextLost === false &&
+            eng.map3d.renderer.info.render.calls > 0
+          ),
         };
       });
     }
 
-    console.error(`[benchmark] Completed ${scale.label} (load=${loadMs}ms, orbitAvg=${orbit60Frames.avgRenderMs}ms, syncRoute=${routePerf.syncRouteMs}ms, workerRoute=${routePerf.workerRouteMs}ms, drag=${studioDragPerf.avgDragStepMs}ms)`);
+    console.error(`[benchmark] Completed ${scale.label} (load=${loadMs}ms, rafIntervalAvg=${rafOrbit60Frames.avgFrameIntervalMs}ms, syncCallAvg=${syncRenderCallMicrobench.avgSyncRenderCallMs}ms, syncRoute=${routePerf.syncRouteMs}ms, workerRoute=${routePerf.workerRouteMs}ms [fromWorker=${routePerf.fromWorker}], drag=${studioDragPerf.avgDragStepMs}ms)`);
 
     results.push({
       scale: scale.label,
@@ -410,7 +495,8 @@ try {
       inputToRenderMs: inputLatency,
       overview,
       closeupLod3,
-      orbit60Frames,
+      rafOrbit60Frames,
+      syncRenderCallMicrobench,
       studioDragPerf,
       routePerf,
       churn10Cycles: churn,
@@ -422,13 +508,14 @@ try {
   const outDir = join(ROOT, 'docs', 'performance');
   mkdirSync(outDir, { recursive: true });
   const payload = {
-    version: '3.1.0',
+    version: '3.2.0',
     timestamp: new Date().toISOString(),
     environment: envInfo,
     contextLossRecovery,
     venueSwitchDisposal,
     benchmarks: results,
   };
+  writeFileSync(join(outDir, 'benchmark-v32-results.json'), JSON.stringify(payload, null, 2));
   writeFileSync(join(outDir, 'benchmark-v31-results.json'), JSON.stringify(payload, null, 2));
   writeFileSync(join(outDir, 'benchmark-results.json'), JSON.stringify(payload, null, 2));
   console.log(JSON.stringify(payload, null, 2));

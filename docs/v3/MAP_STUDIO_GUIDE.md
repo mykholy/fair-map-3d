@@ -31,14 +31,14 @@ Before publishing, Map Studio runs 9 deterministic checks:
 4. **Missing Entrances** (`missingEntrances`) — Units lacking valid doorway coordinates.
 5. **Duplicate IDs** (`duplicateIds`) — Colliding IDs across booths, facilities, gates, and zones.
 6. **Disconnected Navigation Graph** (`disconnectedNodes`) — BFS reachability from primary entrance node.
-7. **Unreachable Destinations** (`unreachableDestinations`, aliased as `unreachableEntities`) — Entities whose `navNodeId` cannot be reached from `defaultOriginId` (reported as an advisory warning without flipping `valid` to `false` when the core walkable graph is connected, so intentionally restricted/staff rooms remain publishable).
-8. **Invalid Floor Connections & Obstacle-Crossing Edges** (`invalidFloorConnections`, `edgesCrossingObstacles`) — Both checks block `valid` when non-empty (`edgesCrossingObstacles` verifies every walkable edge against booth footprints and architectural walls).
+7. **Unreachable Destinations** (`unreachableDestinations`) — Booth/room IDs that lack a reachable doorway node from `defaultOriginId` after excluding closed and obstacle-crossing edges (blocks `valid` by default unless `options.allowUnreachableDestinations === true`).
+8. **Invalid Floor Connections & Obstacle-Crossing Edges** (`invalidFloorConnections`, `edgesCrossingObstacles`) — Both checks block `valid` when non-empty (`edgesCrossingObstacles` inspects every same-floor walkable edge against both architectural walls and non-endpoint booth interior footprints unless `options.allowObstacleEdges === true`).
 9. **Missing Scale Calibration** (`missingScaleCalibration`) — Flags uncalibrated imports or explicit `venue.scaleCalibrated === false` (`valid` requires `missingScaleCalibration === false`).
 
 ---
 
-## 4. Draft → Publish → Rollback & Bulk QR Export
+## 4. Draft → Publish → Conflict Recovery → Rollback & Bulk QR Export
 
-- **Publish Version (`publishVersion`):** Saves a timestamped immutable version snapshot (`up to 8 versions` per venue locally, or `server-persisted` when authenticated backend responds `200 OK`).
-- **1-Click Rollback (`rollbackVersion`):** Reverts immediately to the previous published snapshot.
-- **Bulk Printable QR Export (`exportBulkPrintableQRCards`):** Downloads a print-ready HTML directory containing `"You Are Here"` checkpoint QR plaques for all gates + destination QR cards for venue units.
+- **Publish Version (`publishVersion`):** Saves a local browser draft (`browser-local-draft`) when no admin token is supplied, or commits an atomic revision (`server-persisted`) via `POST /api/studio/publish` using `Authorization: Bearer <token>` and `If-Match: <revision>` optimistic concurrency control.
+- **409 Conflict Recovery & Rollback (`syncWithServerHead`, `rollbackServerVersion`):** Displays an explicit conflict resolution banner (`#studioConflictBanner`) on HTTP `409 REVISION_CONFLICT` and supports authenticated server revision rollback (`POST /api/venues/:id/rollback` with `If-Match`) distinct from local draft restoration (`rollbackVersion`).
+- **Full-Venue Bulk Printable & PKZIP QR Export (`exportBulkPrintableQRCards`, `exportBulkQRZip`):** Exports paginated HTML print sheets (`48` cards/page) or a downloadable `.zip` archive (`svg/<code>.svg`, `manifest.csv`, `signage-sheet.html`) covering all venue checkpoints, units, and facilities with bounded `<= 64`-char permanent `qrId` tokens.
