@@ -14,6 +14,9 @@ export class PositioningProviderRegistry extends EventTarget {
     this.activeProviderId = null;
     this.lastFix = null;
     this._activationSeq = 0;
+    this._activeToken = 0;
+    this._pendingSession = null; // { id, token, provider, stopped, startPromise }
+    this._providerOwnerToken = new Map(); // id -> token currently owning provider runtime
   }
 
   registerProvider(id, adapter) {
@@ -24,23 +27,55 @@ export class PositioningProviderRegistry extends EventTarget {
     return true;
   }
 
+  _stopProviderIfOwned(id, provider, token) {
+    if (this._providerOwnerToken.get(id) === token) {
+      this._providerOwnerToken.delete(id);
+      try {
+        provider?.stop?.();
+      } catch {
+        // Ignore adapter teardown errors
+      }
+    }
+  }
+
   async activate(id) {
     const provider = this.providers.get(id);
     if (!provider) return { ok: false, status: 'provider_not_registered' };
 
-    // Finding #16: Stop any previously active provider and invalidate its callback session
-    if (this.activeProviderId && this.activeProviderId !== id) {
-      this.providers.get(this.activeProviderId)?.stop?.();
+    const token = ++this._activationSeq;
+
+    // Stop any currently active provider session (different or same adapter) before starting a new session
+    if (this.activeProviderId) {
+      const prevId = this.activeProviderId;
+      const prevToken = this._activeToken;
       this.activeProviderId = null;
+      this._activeToken = 0;
+      this._stopProviderIfOwned(prevId, this.providers.get(prevId), prevToken);
     }
 
-    const token = ++this._activationSeq;
+    // Stop any in-flight pending session immediately and wait for same-adapter startup to settle before restarting it
+    if (this._pendingSession) {
+      const prevPending = this._pendingSession;
+      this._pendingSession = null;
+      prevPending.stopped = true;
+      this._stopProviderIfOwned(prevPending.id, prevPending.provider, prevPending.token);
+      if (prevPending.id === id && prevPending.startPromise) {
+        await prevPending.startPromise.catch(() => {});
+        if (token !== this._activationSeq) {
+          return { ok: false, status: 'superseded' };
+        }
+      }
+    }
+
+    const session = { id, token, provider, stopped: false, startPromise: null };
+    this._pendingSession = session;
+    this._providerOwnerToken.set(id, token);
     let started = false;
 
     try {
-      await provider.start?.((fix) => {
-        if (token !== this._activationSeq) return;
-        if (started && this.activeProviderId !== id) return;
+      const startTask = Promise.resolve(provider.start?.((fix) => {
+        if (session.stopped || token !== this._activationSeq) return;
+        if (started && (this.activeProviderId !== id || this._activeToken !== token)) return;
         if (!fix || !Number.isFinite(fix.x) || !Number.isFinite(fix.y)) return;
         this.lastFix = {
           x: Number(fix.x),
@@ -51,21 +86,36 @@ export class PositioningProviderRegistry extends EventTarget {
           timestamp: Date.now(),
         };
         this.dispatchEvent(new CustomEvent('positionfix', { detail: this.lastFix }));
-      });
+      }));
+      session.startPromise = startTask;
+      await startTask;
 
-      if (token !== this._activationSeq) {
-        provider.stop?.();
+      if (this._pendingSession === session) {
+        this._pendingSession = null;
+      }
+
+      if (session.stopped || token !== this._activationSeq) {
+        this._stopProviderIfOwned(id, provider, token);
         return { ok: false, status: 'superseded' };
       }
 
-      // Finding #69: Only mark activeProviderId after startup succeeds
       started = true;
       this.activeProviderId = id;
+      this._activeToken = token;
       return { ok: true, status: 'active', type: provider.type };
     } catch (err) {
+      if (this._pendingSession === session) {
+        this._pendingSession = null;
+      }
+      session.stopped = true;
+      // Release any partially allocated adapter resources without disturbing a newer activation
+      this._stopProviderIfOwned(id, provider, token);
       if (this._activationSeq === token) {
         this._activationSeq++;
-        this.activeProviderId = null;
+        if (this.activeProviderId === id && this._activeToken === token) {
+          this.activeProviderId = null;
+          this._activeToken = 0;
+        }
       }
       throw err;
     }
@@ -73,10 +123,18 @@ export class PositioningProviderRegistry extends EventTarget {
 
   deactivate() {
     this._activationSeq++;
+    if (this._pendingSession) {
+      const pending = this._pendingSession;
+      this._pendingSession = null;
+      pending.stopped = true;
+      this._stopProviderIfOwned(pending.id, pending.provider, pending.token);
+    }
     if (this.activeProviderId) {
       const prevId = this.activeProviderId;
+      const prevToken = this._activeToken;
       this.activeProviderId = null;
-      this.providers.get(prevId)?.stop?.();
+      this._activeToken = 0;
+      this._stopProviderIfOwned(prevId, this.providers.get(prevId), prevToken);
     }
   }
 
@@ -183,7 +241,7 @@ export function createSpatialExtensionRegistry() {
 }
 
 export function validateIframeMessage(msg) {
-  if (!msg || typeof msg !== 'object') return { valid: false, ignore: true };
+  if (!msg || typeof msg !== 'object' || Array.isArray(msg)) return { valid: false, ignore: true };
   if (msg.namespace !== 'nazzem-spatial-sdk') return { valid: false, ignore: true };
   if (msg.requestId !== undefined && msg.requestId !== null && typeof msg.requestId !== 'string' && typeof msg.requestId !== 'number') {
     return { valid: false, error: 'INVALID_REQUEST_ID' };
@@ -220,11 +278,23 @@ export function validateIframeMessage(msg) {
         return { valid: false, error: 'INVALID_TO_ID' };
       }
       return { valid: true };
-    case 'setOrigin':
-      if (typeof p.origin !== 'string' && !Array.isArray(p.origin)) {
-        return { valid: false, error: 'INVALID_ORIGIN' };
+    case 'setOrigin': {
+      if (typeof p.origin === 'string') {
+        if (!p.origin.trim() || p.origin.length > 80) {
+          return { valid: false, error: 'INVALID_ORIGIN' };
+        }
+        return { valid: true };
       }
-      return { valid: true };
+      if (Array.isArray(p.origin) && p.origin.length >= 2) {
+        const ox = p.origin[0];
+        const oy = p.origin[1];
+        if (typeof ox !== 'number' || typeof oy !== 'number' || !Number.isFinite(ox) || !Number.isFinite(oy)) {
+          return { valid: false, error: 'INVALID_ORIGIN' };
+        }
+        return { valid: true };
+      }
+      return { valid: false, error: 'INVALID_ORIGIN' };
+    }
     case 'clearRoute':
       return { valid: true };
     default:

@@ -83,6 +83,7 @@ export class SpatialAssistant {
 
   cancelPendingRequest() {
     if (this._activeAbort) {
+      this._activeAbort._explicitCancel = true;
       this._activeAbort.abort();
       this._activeAbort = null;
     }
@@ -320,9 +321,10 @@ export class SpatialAssistant {
         }
         const useAccessible = Boolean(args.accessibleOnly ?? this.state.accessibleOnly);
         const origin = args.fromId ? (this.state.resolveTarget(args.fromId) || this.getOriginTarget()) : this.getOriginTarget();
-        let stopIds = Array.isArray(args.stopIds) && args.stopIds.length > 0
+        const rawStopList = Array.isArray(args.stopIds) && args.stopIds.length > 0
           ? args.stopIds
-          : [...this.state.visitList];
+          : (Array.isArray(args.stops) && args.stops.length > 0 ? args.stops : null);
+        let stopIds = rawStopList ? rawStopList : [...this.state.visitList];
         const favArr = [...(this.state.favorites || [])];
         if (stopIds.length === 0 && favArr.length > 0) {
           stopIds = favArr;
@@ -678,7 +680,12 @@ export class SpatialAssistant {
         : `Found multiple matching destinations: ${list}. Reply with 1 or 2 to start routing.`;
     }
 
-    if (customServerReply && intent.tool !== 'calculate_route' && intent.tool !== 'get_nearest_facility') {
+    if (
+      customServerReply &&
+      intent.tool !== 'calculate_route' &&
+      intent.tool !== 'calculate_multi_stop_route' &&
+      intent.tool !== 'get_nearest_facility'
+    ) {
       return sanitizeMetadataForPrompt(customServerReply);
     }
 
@@ -753,7 +760,8 @@ export class SpatialAssistant {
 
   /**
    * Processes a natural-language query end-to-end (tries optional server-side LLM proxy with a strict
-   * AbortController deadline covering fetch + body read, falling back immediately to deterministic local resolver).
+   * AbortController deadline covering fetch + body read, falling back immediately to deterministic local resolver
+   * on timeout/network failure, while skipping execution cleanly on explicit cancellation or supersession).
    */
   async processUserMessage(rawText) {
     const cleanText = String(rawText || '').trim().slice(0, 320);
@@ -770,8 +778,10 @@ export class SpatialAssistant {
       this.cancelPendingRequest();
       const ctrl = new AbortController();
       this._activeAbort = ctrl;
-      // Finding #51: Enforce total deadline covering both fetch headers and response body parsing
-      const deadlineTimer = setTimeout(() => ctrl.abort(), this.requestTimeoutMs);
+      const deadlineTimer = setTimeout(() => {
+        ctrl._timedOut = true;
+        ctrl.abort();
+      }, this.requestTimeoutMs);
       try {
         const resp = await fetch(this.serverEndpoint, {
           method: 'POST',
@@ -786,8 +796,14 @@ export class SpatialAssistant {
             venueContext: this._buildSafeVenueContext(),
           }),
         });
+        if (ctrl._explicitCancel && !ctrl._timedOut) {
+          return { cancelled: true, ok: false, tool: null, reply: null };
+        }
         if (resp.ok) {
           const payload = await resp.json();
+          if (ctrl._explicitCancel && !ctrl._timedOut) {
+            return { cancelled: true, ok: false, tool: null, reply: null };
+          }
           if (payload?.provider === 'server-llm' && payload?.tool && ALLOWED_TOOL_SET.has(payload.tool)) {
             intent = { tool: payload.tool, args: { ...(payload.args || {}), lang } };
             usedProvider = 'server-llm';
@@ -795,7 +811,10 @@ export class SpatialAssistant {
           }
         }
       } catch {
-        // Gracefully fall back to local deterministic spatial command engine on timeout, abort, or offline
+        if (ctrl._explicitCancel && !ctrl._timedOut) {
+          return { cancelled: true, ok: false, tool: null, reply: null };
+        }
+        // Gracefully fall back to local deterministic spatial command engine on timeout or network failure
       } finally {
         clearTimeout(deadlineTimer);
         if (this._activeAbort === ctrl) this._activeAbort = null;

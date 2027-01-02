@@ -408,23 +408,25 @@ export class AssetRegistry {
     return scene.clone(true);
   }
 
-  async parseGLTFBuffer(arrayBuffer, basePath = './', { maxBytes = MAX_GLB_BYTES, cacheKey = null } = {}) {
+  async parseGLTFBuffer(arrayBuffer, basePath = './', { maxBytes = MAX_GLB_BYTES, cacheKey = null, trackResources = true } = {}) {
     if (!arrayBuffer || arrayBuffer.byteLength > maxBytes) {
       throw new Error(`GLB buffer exceeds ${Math.round(maxBytes / (1024 * 1024))}MB size budget.`);
     }
     const { GLTFLoader } = await import('three/addons/GLTFLoader.js');
     const loader = new GLTFLoader();
     const gltf = await loader.parseAsync(arrayBuffer, basePath);
-    gltf.scene.traverse((obj) => {
-      if (obj.geometry) this.tracker.trackGeometry(obj.geometry);
-      if (obj.material) {
-        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-        mats.forEach(m => {
-          this.tracker.trackMaterial(m);
-          if (m.map) this.tracker.trackTexture(m.map);
-        });
-      }
-    });
+    if (trackResources) {
+      gltf.scene.traverse((obj) => {
+        if (obj.geometry) this.tracker.trackGeometry(obj.geometry);
+        if (obj.material) {
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          mats.forEach(m => {
+            this.tracker.trackMaterial(m);
+            if (m.map) this.tracker.trackTexture(m.map);
+          });
+        }
+      });
+    }
     if (cacheKey) this.gltfCache.set(cacheKey, gltf.scene);
     return gltf.scene;
   }

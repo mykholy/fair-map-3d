@@ -155,10 +155,13 @@ export class DiscoveryEngine {
     this.abortController = null;
     this.debounceTimer = null;
     this.staticBooksFallback = false;
+    this._searchEpoch = 0;
     this.setData(data);
   }
 
   setData(data) {
+    const prevData = this.data;
+    const prevEndpoint = this.booksEndpoint;
     this.data = data;
     const venueType = data.venue?.venueType || 'exhibition';
     const hasLocalBooks = Array.isArray(data.books) && data.books.length > 0;
@@ -167,6 +170,10 @@ export class DiscoveryEngine {
       : Boolean(data.venue?.booksEndpoint);
     if (this._explicitBooksEndpoint === undefined) {
       this.booksEndpoint = data.venue?.booksEndpoint || (venueType === 'exhibition' ? './api/books' : null);
+    }
+    if (prevData !== data || this.booksEndpoint !== prevEndpoint) {
+      this.staticBooksFallback = false;
+      this.abort();
     }
     const isExhibitionWithBooks = hasLocalBooks || explicitEndpoint || (venueType === 'exhibition' && Boolean(this.booksEndpoint));
     this.hasBookCatalog = Boolean(isExhibitionWithBooks);
@@ -323,6 +330,7 @@ export class DiscoveryEngine {
   }
 
   abort() {
+    this._searchEpoch = (this._searchEpoch || 0) + 1;
     if (this.debounceTimer) {
       clearTimeout(this.debounceTimer);
       this.debounceTimer = null;
@@ -335,6 +343,7 @@ export class DiscoveryEngine {
 
   searchBooksAsync(rawQuery, { onStart, onDone, onError }) {
     this.abort();
+    const reqEpoch = this._searchEpoch;
 
     if (!this.hasBookCatalog) {
       onDone?.([]);
@@ -349,6 +358,7 @@ export class DiscoveryEngine {
 
     onStart?.();
     this.debounceTimer = setTimeout(async () => {
+      if (reqEpoch !== this._searchEpoch) return;
       this.abortController = new AbortController();
       try {
         if (!this.booksEndpoint || this.staticBooksFallback) {
@@ -359,6 +369,7 @@ export class DiscoveryEngine {
           signal: this.abortController.signal,
           headers: { Accept: 'application/json' },
         });
+        if (reqEpoch !== this._searchEpoch) return;
         if ((res.status === 404 || res.status === 403) && Array.isArray(this.data.books)) {
           this.staticBooksFallback = true;
           onDone?.(this.searchLocalBooks(trimmed));
@@ -366,6 +377,7 @@ export class DiscoveryEngine {
         }
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const payload = await res.json();
+        if (reqEpoch !== this._searchEpoch) return;
         const apiBooks = payload.books || [];
         if (apiBooks.length === 0 && Array.isArray(this.data.books)) {
           onDone?.(this.searchLocalBooks(trimmed));
@@ -373,7 +385,7 @@ export class DiscoveryEngine {
           onDone?.(apiBooks);
         }
       } catch (err) {
-        if (err.name === 'AbortError') return;
+        if (reqEpoch !== this._searchEpoch || err.name === 'AbortError') return;
         if (typeof navigator !== 'undefined' && navigator.onLine === false && Array.isArray(this.data.books)) {
           onDone?.(this.searchLocalBooks(trimmed));
           return;

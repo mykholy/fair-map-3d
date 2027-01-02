@@ -1,6 +1,7 @@
 /**
  * AppState v3.0 — Versioned Deep-Link Contract, History Navigation & Spatial State Store (Phases 2, 4, 11, 12, 13)
  */
+import { allocatePermanentQrId } from './data/VenueSchema.js';
 
 const VISIT_STORAGE_KEY = 'nazzem_spatial_visit_v3';
 const FAV_STORAGE_KEY = 'nazzem_spatial_favorites_v3';
@@ -536,30 +537,56 @@ export class AppState extends EventTarget {
    * Generates a canonical permanent QR link bound to the entity's immutable qrId / id
    * so printed QR signage survives map revisions, booth renumbering, and metadata edits.
    */
-  buildPermanentQRUrl(targetOrId, { venueId = null, isCheckpoint = false } = {}) {
+  buildPermanentQRUrl(targetOrId, { venueId = null, isCheckpoint = false, qrId = null } = {}) {
     const baseHref = getBaseHref();
-    const target = typeof targetOrId === 'object' ? targetOrId : this.resolveTarget(targetOrId);
+    const target = typeof targetOrId === 'object' ? targetOrId : (targetOrId ? this.resolveTarget(targetOrId) : null);
     const venue = venueId || this.data?.venue?.id || this.venueId || 'riyadh';
     const params = new URLSearchParams();
     params.set('venue', venue);
-    if (!target) return `${baseHref}?${params.toString()}`;
+    const cleanQrOverride = typeof qrId === 'string' && qrId.trim() ? sanitizeEntityIdParam(qrId) : '';
+    if (!target) {
+      if (cleanQrOverride) params.set('qr', cleanQrOverride);
+      return `${baseHref}?${params.toString()}`;
+    }
     if (isCheckpoint) {
       params.set('checkpoint', target.id);
     } else {
-      const qrToken = target.item?.qrId || `qr-${venue}-${target.id}`;
+      const qrToken = cleanQrOverride
+        || target.item?.qrId
+        || allocatePermanentQrId(venue, target.kind || 'entity', target.id);
       params.set('qr', qrToken);
     }
     return `${baseHref}?${params.toString()}`;
   }
 
   buildShareableURL(overrides = {}) {
-    if (overrides.permanentQr && (overrides.entityTarget || overrides.entityId || this.selected)) {
-      const t = overrides.entityTarget || (overrides.entityId ? this.resolveTarget(overrides.entityId) : this.selected);
-      return this.buildPermanentQRUrl(t, {
+    const cpExplicitId = overrides.checkpointId
+      ?? (typeof overrides.checkpoint === 'string' && overrides.checkpoint.trim() ? overrides.checkpoint.trim() : null);
+    const isCpFlag = Boolean(cpExplicitId || overrides.checkpoint === true);
+    const qrOverride = typeof overrides.qrId === 'string' && overrides.qrId.trim()
+      ? sanitizeEntityIdParam(overrides.qrId)
+      : '';
+
+    if (overrides.permanentQr && (cpExplicitId || overrides.entityTarget || overrides.entityId || qrOverride || this.selected)) {
+      let target = null;
+      if (cpExplicitId) {
+        target = this.resolveTarget(cpExplicitId) || { id: sanitizeEntityIdParam(cpExplicitId) };
+      } else if (overrides.entityTarget) {
+        target = overrides.entityTarget;
+      } else if (overrides.entityId) {
+        target = this.resolveTarget(overrides.entityId);
+      } else if (qrOverride) {
+        target = this.resolveTarget(qrOverride);
+      } else {
+        target = this.selected;
+      }
+      return this.buildPermanentQRUrl(target, {
         venueId: overrides.venueId ?? overrides.venue,
-        isCheckpoint: Boolean(overrides.checkpointId || overrides.checkpoint),
+        isCheckpoint: isCpFlag,
+        qrId: qrOverride || null,
       });
     }
+
     const baseHref = getBaseHref();
     const params = new URLSearchParams();
 
@@ -579,13 +606,15 @@ export class AppState extends EventTarget {
     const acc = overrides.accessible ?? this.accessibleOnly;
     if (acc) params.set('accessible', '1');
 
-    const cp = overrides.checkpointId ?? overrides.checkpoint;
+    const cp = cpExplicitId ?? (overrides.checkpoint === true ? this.selected?.id : null);
     const fromId = overrides.fromId ?? overrides.from ?? (this.route && !this.route.isMultiStop ? this.routeFromId : null);
     const toId = overrides.toId ?? overrides.to ?? (this.route && !this.route.isMultiStop ? this.routeToId : null);
     const stops = overrides.stops ?? (this.route?.isMultiStop || this.panelMode === 'visit' ? this.visitList : null);
 
     if (cp) {
       params.set('checkpoint', cp);
+    } else if (qrOverride) {
+      params.set('qr', qrOverride);
     } else if (overrides.entityTarget) {
       const t = overrides.entityTarget;
       const key = t.kind === 'booth'

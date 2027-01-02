@@ -104,6 +104,11 @@ export class UIController {
     this.activeAltRouteIdx = 0;
     this._altRouteContextKey = null;
     this._altClosedEdgesOverride = null;
+    this._uiRouteReqSeq = 0;
+    this._uiRouteAbortCtrl = null;
+    this.routeComputing = false;
+    this._lastAsyncRouteMeta = { fromWorker: false, seq: 0 };
+    this._visitPreviewCache = { key: null, route: null, computing: false };
     this.activeResultIdx = -1;
     this.stepsExpanded = false;
     this.studioValidation = null;
@@ -216,9 +221,28 @@ export class UIController {
     return `${route.from?.id || ''}->${route.to?.id || ''}|a11y:${Boolean(route.accessibleOnly)}|closed:${closedKey}`;
   }
 
+  _cancelPendingUiRoute() {
+    this._uiRouteReqSeq++;
+    if (this._uiRouteAbortCtrl) {
+      this._uiRouteAbortCtrl.abort();
+      this._uiRouteAbortCtrl = null;
+    }
+    this.routeComputing = false;
+  }
+
+  _beginAsyncRouteRequest() {
+    if (this._uiRouteAbortCtrl) {
+      this._uiRouteAbortCtrl.abort();
+    }
+    const seq = ++this._uiRouteReqSeq;
+    this._uiRouteAbortCtrl = new AbortController();
+    return { seq, signal: this._uiRouteAbortCtrl.signal };
+  }
+
   /**
-   * Finding #12: Synchronize `this.alternativeRoutes` whenever `state.route` changes through ANY
-   * entry point (including `SpatialAssistant`, `FairMapEngine.calculateRoute`, multi-stop, or `clearRoute`).
+   * Finding #12 + P2.11: Synchronize `this.alternativeRoutes` whenever `state.route` changes through ANY
+   * entry point (including `SpatialAssistant`, `FairMapEngine.calculateRoute`, multi-stop, or `clearRoute`),
+   * computing secondary alternatives off-main-thread via `RouteWorker`.
    */
   syncAlternativeRoutesWithActiveRoute() {
     const route = this.state.route;
@@ -236,21 +260,34 @@ export class UIController {
       return;
     }
 
-    // Route was installed externally (e.g. SpatialAssistant -> state.setRoute): recompute aligned alternatives
+    // Install primary route immediately without synchronous main-thread recalculation, then hydrate alternatives asynchronously
     this._altClosedEdgesOverride = null;
     const opts = this.routeOptions({ accessibleOnly: Boolean(route.accessibleOnly) });
-    const rawAlts = this.router.computeAlternativeRoutes(route.from, route.to, this.state.lang, {
-      ...opts,
-      maxAlternatives: 2,
-    });
-    const deduped = [route];
-    for (const ar of rawAlts) {
-      const isDup = deduped.some(prev => Math.abs(prev.distance - ar.distance) < 1 && prev.steps.length === ar.steps.length);
-      if (!isDup) deduped.push(ar);
-    }
-    this.alternativeRoutes = deduped;
+    const ctxKey = this._computeRouteContextKey(route, opts.closedEdges);
+    this.alternativeRoutes = [route];
     this.activeAltRouteIdx = 0;
-    this._altRouteContextKey = this._computeRouteContextKey(route, opts.closedEdges);
+    this._altRouteContextKey = ctxKey;
+
+    if (typeof this.router.computeAlternativeRoutesAsync === 'function') {
+      const { seq, signal } = this._beginAsyncRouteRequest();
+      this.router.computeAlternativeRoutesAsync(route.from, route.to, this.state.lang, {
+        ...opts,
+        maxAlternatives: 2,
+      }, { signal }).then((altRes) => {
+        if (altRes?.cancelled || seq !== this._uiRouteReqSeq) return;
+        if (this.state.route !== route || this._computeRouteContextKey(this.state.route) !== ctxKey) return;
+        const deduped = [route];
+        for (const ar of (altRes?.routes || [])) {
+          const isDup = deduped.some(prev => Math.abs(prev.distance - ar.distance) < 1 && prev.steps.length === ar.steps.length);
+          if (!isDup) deduped.push(ar);
+        }
+        this.alternativeRoutes = deduped;
+        this.activeAltRouteIdx = 0;
+        if (deduped.length > 1 && this.state.panelMode === 'route') {
+          this.renderRouteView();
+        }
+      });
+    }
   }
 
   getOriginSourceLabel() {
@@ -267,18 +304,33 @@ export class UIController {
       const startT = this.state.resolveTarget(this.state.visitStartId) || this.state.getDefaultOriginTarget();
       const stopsT = this.state.visitList.map(id => this.state.resolveTarget(id));
       const allValid = Boolean(startT) && stopsT.length > 0 && stopsT.every(Boolean);
-      const nextMulti = allValid
-        ? this.router.computeMultiStopRoute(startT, stopsT, this.state.visitRoundTrip, this.state.lang, this.routeOptions())
-        : null;
       this.alternativeRoutes = [];
       this._altRouteContextKey = null;
-      this.state.setRoute(nextMulti);
+      if (!allValid) {
+        this._cancelPendingUiRoute();
+        this.state.setRoute(null);
+        return;
+      }
+      if (typeof this.router.computeMultiStopRouteAsync === 'function') {
+        const { seq, signal } = this._beginAsyncRouteRequest();
+        this.routeComputing = true;
+        this.router.computeMultiStopRouteAsync(startT, stopsT, this.state.visitRoundTrip, this.state.lang, this.routeOptions(), { signal })
+          .then((res) => {
+            if (res?.cancelled || seq !== this._uiRouteReqSeq) return;
+            this.routeComputing = false;
+            this._lastAsyncRouteMeta = { fromWorker: Boolean(res?.fromWorker), seq };
+            this.state.setRoute(res?.route || null);
+          });
+      } else {
+        this.state.setRoute(this.router.computeMultiStopRoute(startT, stopsT, this.state.visitRoundTrip, this.state.lang, this.routeOptions()));
+      }
     } else {
       const f = this.state.resolveTarget(this.state.routeFromId || route?.from?.id) || this.state.userLocation || this.state.getDefaultOriginTarget();
       const dest = this.state.resolveTarget(this.state.routeToId || route?.to?.id);
       if (f && dest) {
         this.computeAndSetSingleRoute(f, dest, { pushHistory: false });
       } else {
+        this._cancelPendingUiRoute();
         this.state.setRoute(null);
       }
     }
@@ -289,7 +341,18 @@ export class UIController {
     closedEdges = undefined,
     accessibleOnly = undefined,
     walkingSpeedMpm = undefined,
+    syncImmediate = false,
   } = {}) {
+    if (!syncImmediate && typeof this.router.computeRouteAsync === 'function') {
+      return this._computeAndSetSingleRouteAsync(fromTarget, toTarget, {
+        pushHistory,
+        closedEdges,
+        accessibleOnly,
+        walkingSpeedMpm,
+      });
+    }
+
+    this._cancelPendingUiRoute();
     const opts = this.routeOptions({ closedEdges, accessibleOnly, walkingSpeedMpm });
     const detailed = this.router.computeRouteDetailed(fromTarget, toTarget, this.state.lang, opts);
     if (!detailed.route) {
@@ -327,11 +390,77 @@ export class UIController {
     return primary;
   }
 
+  async _computeAndSetSingleRouteAsync(fromTarget, toTarget, {
+    pushHistory = false,
+    closedEdges = undefined,
+    accessibleOnly = undefined,
+    walkingSpeedMpm = undefined,
+  } = {}) {
+    const { seq, signal } = this._beginAsyncRouteRequest();
+    const opts = this.routeOptions({ closedEdges, accessibleOnly, walkingSpeedMpm });
+    const lang = this.state.lang;
+    this.routeComputing = true;
+    this.state.lastRouteError = null;
+    if (!this.state.route && this.state.panelMode === 'route') {
+      this.renderRouteView();
+    }
+
+    const detailed = await this.router.computeRouteAsync(fromTarget, toTarget, lang, opts, { signal });
+    if (detailed?.cancelled || seq !== this._uiRouteReqSeq) {
+      return null;
+    }
+
+    if (!detailed?.route) {
+      this.routeComputing = false;
+      this._lastAsyncRouteMeta = { fromWorker: Boolean(detailed?.fromWorker), seq };
+      this.state.lastRouteError = detailed?.errorReason || 'UNREACHABLE_DESTINATION';
+      this.alternativeRoutes = [];
+      this.activeAltRouteIdx = 0;
+      this._altRouteContextKey = null;
+      this._altClosedEdgesOverride = null;
+      this.state.setRoute(null, fromTarget.id, toTarget.id, { pushHistory });
+      this.state.emit('route.failed', {
+        fromId: fromTarget.id,
+        toId: toTarget.id,
+        reason: this.state.lastRouteError,
+      });
+      return null;
+    }
+
+    const altRes = await this.router.computeAlternativeRoutesAsync(fromTarget, toTarget, lang, {
+      ...opts,
+      maxAlternatives: 2,
+    }, { signal });
+    if (altRes?.cancelled || seq !== this._uiRouteReqSeq) {
+      return null;
+    }
+
+    this.routeComputing = false;
+    this._lastAsyncRouteMeta = { fromWorker: Boolean(detailed.fromWorker), seq };
+    this.state.lastRouteError = null;
+    const rawAlts = altRes?.routes || [];
+    const deduped = [];
+    for (const ar of (rawAlts.length ? rawAlts : [detailed.route])) {
+      const isDup = deduped.some(prev => Math.abs(prev.distance - ar.distance) < 1 && prev.steps.length === ar.steps.length);
+      if (!isDup) deduped.push(ar);
+    }
+    this.alternativeRoutes = deduped;
+    this.activeAltRouteIdx = 0;
+    this._altClosedEdgesOverride = closedEdges !== undefined && closedEdges !== null ? opts.closedEdges : null;
+    const primary = this.alternativeRoutes[0];
+    this._altRouteContextKey = this._computeRouteContextKey(primary, opts.closedEdges);
+    this.voice?.setRouteSteps(primary.steps);
+    this.state.setRoute(primary, fromTarget.id, toTarget.id, { pushHistory });
+    return primary;
+  }
+
   refreshSectionColors() {
     this.secColors = new Map((this.data.venue.sections || []).map(s => [s.id, sanitizeColor(s.color, '#1565d8')]));
   }
 
   setData(newData) {
+    this._cancelPendingUiRoute();
+    this._visitPreviewCache = { key: null, route: null, computing: false };
     this.data = newData;
     this.refreshSectionColors();
     this.applyVenueBranding();
@@ -1023,15 +1152,24 @@ export class UIController {
       boothRects.push(`<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.d}" fill="${c}" fill-opacity="0.55" rx="0.6" />`);
     }
 
+    // Finding #18: Split route polyline into contiguous same-floor segments at floor transitions
     let routePoly = '';
     if (this.state.route?.points?.length > 1) {
-      const pts = this.state.route.points
-        .filter(pt => !pt[2] || pt[2] === activeFloor)
-        .map(pt => `${pt[0].toFixed(1)},${pt[1].toFixed(1)}`)
-        .join(' ');
-      if (pts) {
-        routePoly = `<polyline points="${pts}" fill="none" stroke="var(--route)" stroke-width="${Math.max(1.4, hw * 0.014).toFixed(2)}" stroke-linecap="round" stroke-linejoin="round" />`;
+      const segments = [];
+      let curSeg = [];
+      for (const pt of this.state.route.points) {
+        if (!pt[2] || pt[2] === activeFloor) {
+          curSeg.push(`${pt[0].toFixed(1)},${pt[1].toFixed(1)}`);
+        } else if (curSeg.length > 0) {
+          if (curSeg.length >= 2) segments.push(curSeg);
+          curSeg = [];
+        }
       }
+      if (curSeg.length >= 2) segments.push(curSeg);
+      const sw = Math.max(1.4, hw * 0.014).toFixed(2);
+      routePoly = segments.map(seg =>
+        `<polyline points="${seg.join(' ')}" fill="none" stroke="var(--route)" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" />`
+      ).join('');
     }
 
     let selMarker = '';
@@ -1054,14 +1192,32 @@ export class UIController {
   updateMiniMapViewport(vp) {
     const svg = this.els.miniMapSvg;
     const rectEl = svg?.querySelector('#miniMapViewportRect');
-    if (!rectEl || !vp || !this.data?.venue) return;
+    if (!rectEl || !this.data?.venue) return;
     const hall = this.data.venue.hall || { width: 120, depth: 80 };
     const hw = Math.max(10, Number(hall.width) || 120);
     const hd = Math.max(10, Number(hall.depth) || 80);
+
+    // Finding #81: In 2D mode, intersect the actual Map2DEngine viewBox bounds with [0..hw, 0..hd]
+    if (this.state.view === '2d' && typeof this.map2d?.getCurrentViewBoxBounds === 'function') {
+      const vb = this.map2d.getCurrentViewBoxBounds();
+      const x0 = Math.max(0, Math.min(hw - 4, vb.x));
+      const y0 = Math.max(0, Math.min(hd - 4, vb.y));
+      const x1 = Math.max(x0 + 4, Math.min(hw, vb.x + vb.w));
+      const y1 = Math.max(y0 + 4, Math.min(hd, vb.y + vb.h));
+      rectEl.setAttribute('x', x0.toFixed(1));
+      rectEl.setAttribute('y', y0.toFixed(1));
+      rectEl.setAttribute('width', (x1 - x0).toFixed(1));
+      rectEl.setAttribute('height', (y1 - y0).toFixed(1));
+      return;
+    }
+
+    if (!vp) return;
     const cx = Number.isFinite(vp.cx) ? vp.cx : (Number.isFinite(vp.centerX) ? vp.centerX : hw * 0.5);
     const cy = Number.isFinite(vp.cy) ? vp.cy : (Number.isFinite(vp.centerY) ? vp.centerY : hd * 0.5);
     const spanW = Math.max(8, Math.min(hw, Number(vp.span ?? vp.spanW) || hw));
-    const spanH = Math.max(6, Math.min(hd, spanW * (hd / hw)));
+    const cRect = this.map3d?.canvas?.getBoundingClientRect?.();
+    const aspect = (cRect?.width && cRect?.height) ? (cRect.width / cRect.height) : (hw / hd);
+    const spanH = Math.max(6, Math.min(hd, spanW / Math.max(0.35, aspect)));
     const rx = Math.max(0, Math.min(hw - spanW, cx - spanW * 0.5));
     const ry = Math.max(0, Math.min(hd - spanH, cy - spanH * 0.5));
     rectEl.setAttribute('x', rx.toFixed(1));
@@ -1426,22 +1582,24 @@ export class UIController {
         this.state.setSelected(target, false);
       });
       this.state.panelMode = 'route';
-      const route = this.computeAndSetSingleRoute(fromTarget, target);
-      if (!route && focusCamera) {
-        const [x, y] = this.state.getTargetCoords(target);
-        this.map2d.flyTo(x, y, 38);
-        this.map3d?.flyTo(x, y, 28);
-      }
-      return;
+      return Promise.resolve(this.computeAndSetSingleRoute(fromTarget, target)).then((route) => {
+        if (!route && focusCamera && this.state.selected?.id === target.id) {
+          const [x, y] = this.state.getTargetCoords(target);
+          this.map2d.flyTo(x, y, 38);
+          this.map3d?.flyTo(x, y, 28);
+        }
+        return route;
+      });
     }
 
     this.state.setSelected(target, focusCamera);
     this.state.panelMode = 'detail';
     this.renderPanel();
+    return Promise.resolve(null);
   }
 
   startRouteTo(toTarget) {
-    if (!toTarget) return;
+    if (!toTarget) return Promise.resolve(null);
     if (toTarget.item?.floorId && toTarget.item.floorId !== this.state.activeFloor) {
       this.state.setFloor(toTarget.item.floorId, false);
     }
@@ -1450,12 +1608,15 @@ export class UIController {
       this.state.setSelected(toTarget, false);
     });
     this.state.panelMode = 'route';
-    const route = this.computeAndSetSingleRoute(fromTarget, toTarget, { pushHistory: true });
-    this.analytics?.track('route_created', {
-      from: fromTarget?.id,
-      to: toTarget.id,
-      distance: route?.distance || 0,
-      accessibleOnly: this.state.accessibleOnly,
+    return Promise.resolve(this.computeAndSetSingleRoute(fromTarget, toTarget, { pushHistory: true })).then((route) => {
+      if (!route) return null;
+      this.analytics?.track('route_created', {
+        from: fromTarget?.id,
+        to: toTarget.id,
+        distance: route?.distance || 0,
+        accessibleOnly: this.state.accessibleOnly,
+      });
+      return route;
     });
   }
 
@@ -1974,8 +2135,8 @@ export class UIController {
     };
 
     const defaultOrigin = this.state.getDefaultOriginTarget();
-    const fromId = route?.from?.id || this.state.routeFromId || defaultOrigin?.id || 'gate-1';
-    const toId = route?.to?.id || this.state.routeToId || this.state.selected?.id || '';
+    const fromId = this.state.routeFromId || route?.from?.id || defaultOrigin?.id || 'gate-1';
+    const toId = this.state.routeToId || route?.to?.id || this.state.selected?.id || '';
 
     const ensureTargetOption = (id) => {
       if (!id || seenIds.has(id)) return;
@@ -2046,6 +2207,12 @@ export class UIController {
           <input type="checkbox" id="a11yRouteChk" ${this.state.accessibleOnly ? 'checked' : ''} />
           <span>♿ ${esc(t(lang, 'accessibleRouteLabel'))}</span>
         </label>
+
+        ${this.routeComputing && !route && !this.state.lastRouteError ? `
+          <div class="banner-info" role="status" aria-live="polite">
+            ⏳ ${esc(lang === 'ar' ? 'جارٍ حساب أفضل مسار…' : 'Calculating optimal route…')}
+          </div>
+        ` : ''}
 
         ${!route && this.state.lastRouteError ? `
           <div class="unreachable-box" role="alert">
@@ -2130,9 +2297,7 @@ export class UIController {
       this.state.accessibleOnly = e.target.checked;
       this.state.syncURL();
       if (route?.isMultiStop) {
-        const startT = this.state.resolveTarget(this.state.visitStartId) || this.state.getDefaultOriginTarget();
-        const stopsT = this.state.visitList.map(id => this.state.resolveTarget(id)).filter(Boolean);
-        this.state.setRoute(this.router.computeMultiStopRoute(startT, stopsT, this.state.visitRoundTrip, this.state.lang, this.routeOptions()));
+        this.recomputeActiveRoute();
       } else {
         recompute();
       }
@@ -2181,12 +2346,19 @@ export class UIController {
       const f = this.state.resolveTarget(toId);
       const dest = this.state.resolveTarget(fromId);
       if (f && dest) {
-        this.state.setSelected(dest, false);
+        this.state.withUrlSyncSuppressed(() => {
+          this.state.routeFromId = f.id;
+          this.state.routeToId = dest.id;
+          this.state.setUserLocation(f, 'manual');
+          this.state.setSelected(dest, false);
+        });
+        this.renderRouteView();
         this.computeAndSetSingleRoute(f, dest, { pushHistory: true });
       }
     });
 
     const cancelRoute = () => {
+      this._cancelPendingUiRoute();
       this.voice?.stop();
       this.state.lastRouteError = null;
       this.state.setRoute(null);
@@ -2312,9 +2484,35 @@ export class UIController {
     const lang = this.state.lang;
     const startTarget = this.state.resolveTarget(this.state.visitStartId) || this.state.getDefaultOriginTarget();
     const stopTargets = this.state.visitList.map(id => this.state.resolveTarget(id)).filter(Boolean);
-    const previewRoute = stopTargets.length > 0
-      ? this.router.computeMultiStopRoute(startTarget, stopTargets, this.state.visitRoundTrip, lang, this.routeOptions())
-      : null;
+    const rOpts = this.routeOptions();
+    const closedKey = Array.from(rOpts.closedEdges || []).sort().join(',');
+    const visitKey = `${startTarget?.id || ''}|${stopTargets.map(s => s.id).join(',')}|${Boolean(this.state.visitRoundTrip)}|${Boolean(rOpts.accessibleOnly)}|${rOpts.walkingSpeedMpm}|${closedKey}|${lang}`;
+
+    let previewRoute = null;
+    if (stopTargets.length > 0) {
+      if (this._visitPreviewCache.key === visitKey && !this._visitPreviewCache.computing) {
+        previewRoute = this._visitPreviewCache.route;
+      } else if (typeof this.router.computeMultiStopRouteAsync === 'function') {
+        if (this._visitPreviewCache.key !== visitKey || !this._visitPreviewCache.computing) {
+          this._visitPreviewCache = { key: visitKey, route: null, computing: true };
+          const { seq, signal } = this._beginAsyncRouteRequest();
+          this.router.computeMultiStopRouteAsync(startTarget, stopTargets, this.state.visitRoundTrip, lang, rOpts, { signal })
+            .then((res) => {
+              if (res?.cancelled || seq !== this._uiRouteReqSeq) return;
+              this._lastAsyncRouteMeta = { fromWorker: Boolean(res?.fromWorker), seq };
+              this._visitPreviewCache = { key: visitKey, route: res?.route || null, computing: false };
+              if (this.state.panelMode === 'visit') {
+                this.renderVisitView();
+              }
+            });
+        }
+      } else {
+        previewRoute = this.router.computeMultiStopRoute(startTarget, stopTargets, this.state.visitRoundTrip, lang, rOpts);
+        this._visitPreviewCache = { key: visitKey, route: previewRoute, computing: false };
+      }
+    } else {
+      this._visitPreviewCache = { key: null, route: null, computing: false };
+    }
 
     this.els.panelBody.innerHTML = `
       <div class="route-header">
@@ -2382,10 +2580,21 @@ export class UIController {
       this.state.syncURL();
       this.renderVisitView();
     });
-    this.els.panelBody.querySelector('#showVisitRouteBtn')?.addEventListener('click', () => {
+    this.els.panelBody.querySelector('#showVisitRouteBtn')?.addEventListener('click', async () => {
       if (previewRoute) {
         this.state.panelMode = 'route';
         this.state.setRoute(previewRoute);
+        return;
+      }
+      if (typeof this.router.computeMultiStopRouteAsync === 'function' && stopTargets.length > 0) {
+        const { seq, signal } = this._beginAsyncRouteRequest();
+        const res = await this.router.computeMultiStopRouteAsync(startTarget, stopTargets, this.state.visitRoundTrip, lang, rOpts, { signal });
+        if (res?.cancelled || seq !== this._uiRouteReqSeq) return;
+        this._lastAsyncRouteMeta = { fromWorker: Boolean(res?.fromWorker), seq };
+        if (res?.route) {
+          this.state.panelMode = 'route';
+          this.state.setRoute(res.route);
+        }
       }
     });
     this.els.panelBody.querySelector('#optimizeVisitBtn')?.addEventListener('click', () => {
@@ -2700,9 +2909,24 @@ export class UIController {
       <!-- 9-Rule Spatial & Topological Validation Report -->
       <div class="${vReport.valid ? 'banner-info banner-ok' : 'banner-warn'}">
         ${vReport.valid
-          ? `✅ Valid Topology: 0 overlaps, 0 disconnected nodes, 0 obstacle crossings (${this.data.booths.length} units)${(vReport.unreachableDestinations?.length || 0) > 0 ? ` · Advisory unreachable: ${vReport.unreachableDestinations.length}` : ''}`
+          ? `✅ Valid Topology: 0 overlaps, 0 disconnected nodes, ${vReport.edgesCrossingObstacles?.length || 0} obstacle crossings (${this.data.booths.length} units)${(vReport.unreachableDestinations?.length || 0) > 0 ? ` · Advisory unreachable: ${vReport.unreachableDestinations.length}` : ''}`
           : `⚠️ Issues — Overlaps: ${vReport.overlaps.length} | Disconnected: ${vReport.disconnectedNodes.length} | Obstacle Edges: ${vReport.edgesCrossingObstacles?.length || 0} | Unreachable: ${vReport.unreachableDestinations?.length || 0} | Duplicate IDs: ${vReport.duplicateIds?.length || 0}${vReport.missingScaleCalibration ? ' | Needs Scale Calibration' : ''}`}
       </div>
+
+      ${(this.studio.lastConflict && this.studio.lastConflict.venueId === (this.data.venue?.id || this.state.venueId)) ? `
+        <div class="unreachable-box" id="studioConflictBanner" role="alert" style="display:flex;flex-direction:column;gap:6px">
+          <strong>⚠️ ${esc(lang === 'ar'
+            ? `تعارض في إصدار الخادم (HTTP 409 · الخادم عند r${this.studio.lastConflict.currentRevision ?? '?'})`
+            : `Server Revision Conflict (HTTP 409 · Server head is r${this.studio.lastConflict.currentRevision ?? '?'})`)}</strong>
+          <span style="font-size:11.5px">${esc(lang === 'ar'
+            ? 'قام مشرف آخر بنشر تعديل أحدث. يمكنك جلب أحدث نسخة من الخادم (مع الاحتفاظ بمسودتك في التراجع Undo) أو فرض الكتابة فوق إصدار الخادم.'
+            : 'Another administrator published a newer revision. Reload the latest server head (your draft remains in Undo) or explicitly overwrite server head.')}</span>
+          <div class="card-actions" style="margin-top:2px">
+            <button type="button" class="btn-primary" id="stSyncServerHeadBtn">🔄 ${esc(lang === 'ar' ? 'جلب أحدث نسخة من الخادم' : `Reload Server Head (r${this.studio.lastConflict.currentRevision ?? '?'})`)}</button>
+            ${Number.isFinite(this.studio.lastConflict.currentRevision) ? `<button type="button" class="btn-secondary" id="stForceOverwriteBtn">⚡ ${esc(lang === 'ar' ? 'الكتابة فوق نسخة الخادم' : 'Overwrite Server Head')}</button>` : ''}
+          </div>
+        </div>
+      ` : ''}
 
       <!-- Server Publishing Authentication (In-Memory Only, Never Stored in URL or localStorage) -->
       <div class="card" style="padding:8px 10px">
@@ -2722,7 +2946,8 @@ export class UIController {
       <div class="card-actions">
         <button type="button" class="btn-secondary" id="stValidateBtn">✓ ${esc(t(lang, 'studioValidate'))}</button>
         <button type="button" class="btn-primary" id="stPublishBtn">🚀 ${esc(t(lang, 'studioPublish'))}</button>
-        ${(hasRollback || Boolean(this.studio.getAdminToken?.())) ? `<button type="button" class="btn-secondary" id="stRollbackBtn">⏪ ${esc(t(lang, 'studioRollback'))}${versions.length > 0 ? ` (${versions.length})` : ''}</button>` : ''}
+        ${(hasRollback || Boolean(this.studio.getAdminToken?.())) ? `<button type="button" class="btn-secondary" id="stRollbackBtn">⏪ ${esc(t(lang, 'studioRollback'))}${(!this.studio.getAdminToken?.() && versions.length > 0) ? ` (${versions.length})` : ''}</button>` : ''}
+        ${(hasRollback && Boolean(this.studio.getAdminToken?.())) ? `<button type="button" class="btn-secondary" id="stLocalDraftRestoreBtn">🗂️ ${esc(lang === 'ar' ? 'استعادة مسودة محلية' : 'Restore Local Draft')} (${versions.length})</button>` : ''}
         <button type="button" class="btn-secondary" id="stOpenImporterBtn">🗺️ ${esc(t(lang, 'studioImport'))}</button>
         <button type="button" class="btn-secondary" id="stBulkQrBtn">🏁 ${esc(t(lang, 'studioBulkQr'))}</button>
         <button type="button" class="btn-secondary" id="stBulkQrZipBtn">📦 ${esc(t(lang, 'studioBulkQrZip'))}</button>
@@ -2882,13 +3107,35 @@ export class UIController {
       this.studio.getAdminToken = () => this._adminTokenSession || null;
     });
 
+    this.els.panelBody.querySelector('#stSyncServerHeadBtn')?.addEventListener('click', async () => {
+      const synced = await this.studio.syncWithServerHead();
+      if (synced.ok) {
+        this.studioValidation = this.studio.validate();
+        this.showToast(`Synced with server head (r${synced.revision})`);
+        this.renderStudioView();
+      } else {
+        this.showToast(`Server sync failed: ${synced.error}`);
+      }
+    });
+
+    this.els.panelBody.querySelector('#stForceOverwriteBtn')?.addEventListener('click', async () => {
+      const targetRev = this.studio.lastConflict?.currentRevision;
+      if (!Number.isFinite(targetRev)) return;
+      const res = await this.studio.publishVersion({ expectedRevision: targetRev });
+      if (res.ok) {
+        this.showToast(`Published ${res.version.versionId} (${res.version.persistenceMode})`);
+        this.renderStudioView();
+      } else {
+        this.showToast(`Publish error: ${res.error}`);
+        this.renderStudioView();
+      }
+    });
+
     this.els.panelBody.querySelector('#stPublishBtn')?.addEventListener('click', async () => {
       const tokenEl = this.els.panelBody.querySelector('#stAdminTokenInput');
       if (tokenEl) {
         this._adminTokenSession = tokenEl.value.trim();
-        if (this._adminTokenSession) {
-          this.studio.getAdminToken = () => this._adminTokenSession;
-        }
+        this.studio.getAdminToken = () => this._adminTokenSession || null;
       }
       const res = await this.studio.publishVersion();
       if (res.ok) {
@@ -2896,25 +3143,38 @@ export class UIController {
         this.renderStudioView();
       } else {
         this.showToast(`Publish error: ${res.error}`);
+        this.renderStudioView();
       }
     });
 
     this.els.panelBody.querySelector('#stRollbackBtn')?.addEventListener('click', async () => {
       const tokenEl = this.els.panelBody.querySelector('#stAdminTokenInput');
-      if (tokenEl && tokenEl.value.trim()) {
+      if (tokenEl) {
         this._adminTokenSession = tokenEl.value.trim();
-        this.studio.getAdminToken = () => this._adminTokenSession;
+        this.studio.getAdminToken = () => this._adminTokenSession || null;
       }
+      // Finding #19: When admin token is supplied, surface server rollback failures explicitly and NEVER fall back to local draft
       if (this.studio.getAdminToken?.()) {
         const srv = await this.studio.rollbackServerVersion();
         if (srv.ok) {
-          this.showToast(`Rolled back server revision (${srv.versionId})`);
-          this.renderStudioView();
-          return;
+          this.showToast(srv.appliedLocally === false
+            ? `Rolled back server revision on ${srv.venueId} (${srv.versionId})`
+            : `Rolled back server revision (${srv.versionId})`);
+        } else {
+          this.showToast(`Server rollback failed: ${srv.error}`);
         }
+        this.renderStudioView();
+        return;
       }
       if (this.studio.rollbackVersion()) {
-        this.showToast('Rolled back to saved version');
+        this.showToast('Restored local draft version');
+        this.renderStudioView();
+      }
+    });
+
+    this.els.panelBody.querySelector('#stLocalDraftRestoreBtn')?.addEventListener('click', () => {
+      if (this.studio.rollbackVersion()) {
+        this.showToast('Restored local draft version');
         this.renderStudioView();
       }
     });
@@ -3095,12 +3355,15 @@ export class UIController {
         });
         if (ingested.isAssetOnly) {
           if (ext === 'glb' && this.map3d?.assets?.parseGLTFBuffer && this.map3d?.attachImportedGLB) {
-            const gltf = await this.map3d.assets.parseGLTFBuffer(content);
-            if (gltf?.scene) {
+            const glbScene = await this.map3d.assets.parseGLTFBuffer(content, './', { trackResources: false });
+            if (glbScene) {
               const hall = this.data?.venue?.hall || { width: 120, depth: 80 };
               const cx = (hall.width || 120) * 0.5;
               const cy = (hall.depth || 80) * 0.5;
-              this.map3d.attachImportedGLB(file.name.replace(/\.glb$/i, ''), gltf.scene, {
+              const assetId = ingested.assetId || file.name.replace(/\.glb$/i, '');
+              this.map3d.attachImportedGLB({
+                id: assetId,
+                scene: glbScene,
                 floorId: this.state.activeFloor || 'F1',
                 x: cx,
                 y: cy,
@@ -3136,14 +3399,18 @@ export class UIController {
 
     dlg.querySelector('#impMergeFloorBtn')?.addEventListener('click', () => {
       if (!this.lastImportPreview?.dataset || !this.studio) return;
-      const merged = FloorPlanIngestionPipeline.mergeFloorIntoVenue(this.data, this.lastImportPreview.dataset, 'F2');
-      this.studio.importJSON(merged);
-      this.studioValidation = this.studio.validate();
-      dlg.close();
-      this.state.setFloor('F2');
-      this.state.studioMode = true;
-      this.state.panelMode = 'studio';
-      this.renderPanel();
+      try {
+        const merged = FloorPlanIngestionPipeline.mergeFloorIntoVenue(this.data, this.lastImportPreview.dataset, 'F2');
+        this.studio.importJSON(merged);
+        this.studioValidation = this.studio.validate();
+        dlg.close();
+        this.state.setFloor('F2');
+        this.state.studioMode = true;
+        this.state.panelMode = 'studio';
+        this.renderPanel();
+      } catch (err) {
+        this.showToast(err.message);
+      }
     });
 
     if (!dlg.open) dlg.showModal();
@@ -3441,6 +3708,7 @@ export class UIController {
   }
 
   destroy() {
+    this._cancelPendingUiRoute();
     clearTimeout(this.kioskTimer);
     clearTimeout(this.toastTimer);
     for (const { type, fn, options } of this.windowListeners) {

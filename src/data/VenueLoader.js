@@ -50,6 +50,26 @@ export class VenueLoader {
 
     // Check globally published server dataset first when running against the backend (Phase 5 real persistence)
     if (!options.basePath && !options.apiUrl && options.preferPublished !== false && typeof fetch === 'function') {
+      const pubCacheKey = `published:${requestedVenueId}`;
+      const restoreCachedPublication = (reason) => {
+        const cachedPub = VenueLoader.loadOfflineSnapshot(pubCacheKey);
+        if (!cachedPub) return null;
+        const payload = syntheticCount >= 100
+          ? normalizeVenueDataset(VenueLoader.generateDeterministicScaleVenue(syntheticCount, cachedPub))
+          : cachedPub;
+        warnings.push({
+          code: 'OFFLINE_PUBLISHED_RESTORED',
+          message: `Restored cached published venue snapshot (${reason}).`,
+        });
+        return {
+          data: payload,
+          warnings,
+          fromCache: true,
+          fromPublishedServer: true,
+          revision: payload.revision,
+        };
+      };
+
       try {
         const pubRes = await fetch(`./api/venues/${encodeURIComponent(requestedVenueId)}/published`, {
           headers: { Accept: 'application/json' },
@@ -63,12 +83,23 @@ export class VenueLoader {
               payload = VenueLoader.generateDeterministicScaleVenue(syntheticCount, payload);
             }
             const normalized = normalizeVenueDataset(payload);
-            if (syntheticCount === 0) VenueLoader.saveOfflineSnapshot(normalized, `published:${requestedVenueId}`);
+            if (syntheticCount === 0) VenueLoader.saveOfflineSnapshot(normalized, pubCacheKey);
             return { data: normalized, warnings, fromCache: false, fromPublishedServer: true, revision: normalized.revision };
           }
+          if (pubJson && pubJson.published === false) {
+            try {
+              if (typeof localStorage !== 'undefined') localStorage.removeItem(VenueLoader.getSnapshotKey(pubCacheKey));
+            } catch { /* ignore */ }
+          }
+        } else {
+          // Transport/service failure (e.g. HTTP 5xx or temporary backend outage): restore cached publication if available
+          const restored = restoreCachedPublication(`HTTP ${pubRes.status}`);
+          if (restored) return restored;
         }
-      } catch {
-        // Static-only hosting or offline: continue cleanly to preset/static loader
+      } catch (err) {
+        // Network offline or fetch error: restore cached published snapshot before falling back to bundled presets
+        const restored = restoreCachedPublication(err?.message || 'network_offline');
+        if (restored) return restored;
       }
     }
 

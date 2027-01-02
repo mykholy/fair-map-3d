@@ -304,7 +304,8 @@ export class ArchitectureBuilder {
       slabCz = (minY + maxY) * 0.5;
     }
 
-    const f2Elev = Number(upperFloors[0]?.elevation ?? 5.5);
+    const f2Floor = floors.find(f => f.id === 'F2');
+    const f2Elev = Number(f2Floor?.elevation ?? 5.5);
     const slab = new THREE.Mesh(unitBox, this.f2SlabMat);
     slab.scale.set(slabW, 0.35, slabD);
     slab.position.set(slabCx, f2Elev, slabCz);
@@ -345,13 +346,12 @@ export class ArchitectureBuilder {
     this.exploded = Boolean(enabled);
     this.f2Group.position.y = this.exploded ? extraOffset : 0;
     if (this.f2SlabMat) this.f2SlabMat.opacity = this.exploded ? 0.68 : 0.92;
-    this.f2Group.visible = this.exploded || this.activeFloorId !== 'F1';
+    this.f2Group.visible = this.exploded || this.activeFloorId === 'F2';
   }
 
   setActiveFloor(floorId) {
     this.activeFloorId = floorId || 'F1';
-    const onUpper = this.activeFloorId !== 'F1';
-    this.f2Group.visible = this.exploded || onUpper;
+    this.f2Group.visible = this.exploded || this.activeFloorId === 'F2';
   }
 
   applyLOD(lodLevel, preset) {

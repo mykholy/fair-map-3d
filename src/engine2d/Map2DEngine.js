@@ -434,6 +434,15 @@ export class Map2DEngine {
     };
   }
 
+  getCurrentViewBoxBounds() {
+    return {
+      x: Number(this.vb.x) || 0,
+      y: Number(this.vb.y) || 0,
+      w: Number(this.vb.w) || this.world.width,
+      h: Number(this.vb.h) || this.world.height,
+    };
+  }
+
   applyViewportState(vp, animate = false) {
     if (!vp) return;
     const cx = Number.isFinite(vp.cx) ? vp.cx : vp.centerX;

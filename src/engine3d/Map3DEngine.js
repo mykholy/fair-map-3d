@@ -125,9 +125,12 @@ export class Map3DEngine {
   }
 
   buildSceneGraph() {
+    this._cancelDeferredDetailWarmup();
     this.assets = new AssetRegistry(this.tracker);
     const isDark = this.state.resolvedTheme === 'dark';
     const preset = this.quality.getPreset();
+    const deferInitialDetail = this._initialProgressiveBoot !== false;
+    this._initialProgressiveBoot = false;
 
     this.arch = new ArchitectureBuilder({ data: this.data, assets: this.assets, tracker: this.tracker });
     this.booths = new BoothFactory({ data: this.data, assets: this.assets, tracker: this.tracker });
@@ -136,6 +139,7 @@ export class Map3DEngine {
       assets: this.assets,
       tracker: this.tracker,
       branding: this.data.venue.branding,
+      floors: this.data.venue?.floors || [],
     });
     this.routeRenderer = new RouteRenderer3D({
       assets: this.assets,
@@ -151,7 +155,7 @@ export class Map3DEngine {
     this.worldGroup = new THREE.Group();
     this.worldGroup.add(
       this.arch.build(isDark, preset.floorTexScale),
-      this.booths.build(),
+      this.booths.build({ deferDetail: deferInitialDetail }),
       this.facilities.build(),
       this.importedGroup,
       this.highlighter.root,
@@ -162,6 +166,7 @@ export class Map3DEngine {
     this.canvas.dataset.engine = 'three.js r170';
     this.canvas.dataset.customBooths = String(this.data.booths.length);
     this.canvas.dataset.boothBannerCount = String(this.booths.bannerCount || this.data.booths.length);
+    this.canvas.dataset.progressiveDetail = deferInitialDetail ? 'warming' : 'ready';
 
     const activeFloor = this.state.activeFloor || 'F1';
     const elev = this.getFloorElevation(activeFloor);
@@ -172,6 +177,8 @@ export class Map3DEngine {
     if (this.explodedView) {
       this.arch.setExploded(true, 8.0);
       this.booths.setExploded(true, 8.0);
+      this.highlighter.setExploded(true, 8.0);
+      this.labels.setExploded(true, 8.0);
       if (this.routeRenderer) this.routeRenderer.explodedOffset = 8.0;
     }
     this.applyLayerVisibility(this.state.layers);
@@ -180,22 +187,90 @@ export class Map3DEngine {
     this.renderRoute();
     this.renderFilter();
     this.scheduler.invalidateShadows();
+
+    if (deferInitialDetail) {
+      this._scheduleDeferredDetailWarmup();
+    }
+  }
+
+  _cancelDeferredDetailWarmup() {
+    if (this._detailWarmupHandle) {
+      if (this._detailWarmupIsIdle && typeof window !== 'undefined' && typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(this._detailWarmupHandle);
+      } else {
+        clearTimeout(this._detailWarmupHandle);
+      }
+      this._detailWarmupHandle = null;
+    }
+  }
+
+  _scheduleDeferredDetailWarmup() {
+    const schedule = (fn, delay = 24) => {
+      if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+        this._detailWarmupIsIdle = true;
+        this._detailWarmupHandle = window.requestIdleCallback(fn, { timeout: 280 });
+      } else {
+        this._detailWarmupIsIdle = false;
+        this._detailWarmupHandle = setTimeout(fn, delay);
+      }
+    };
+    schedule(() => {
+      this._detailWarmupHandle = null;
+      if (!this.booths || this.booths._lod2Built) {
+        if (this.booths && !this.booths._lod3Built) {
+          this.booths.ensureDetailBuilt(3);
+          this.canvas.dataset.progressiveDetail = 'ready';
+        }
+        return;
+      }
+      this.booths.ensureDetailBuilt(2);
+      if (this.lodManager.currentLevel >= 2) this.scheduler.invalidate('progressive-lod2');
+      schedule(() => {
+        this._detailWarmupHandle = null;
+        if (!this.booths) return;
+        this.booths.ensureDetailBuilt(3);
+        this.canvas.dataset.progressiveDetail = 'ready';
+        if (this.lodManager.currentLevel >= 3) {
+          this.booths.updateNearCameraChunks?.(this.cameraCtrl.controls.target, this.lodManager.currentLevel, 58);
+          this.scheduler.invalidate('progressive-lod3');
+        }
+      }, 32);
+    }, 20);
+  }
+
+  _disposeImportedGLBSpec(spec) {
+    if (!spec?.scene) return;
+    if (spec.scene.parent) spec.scene.parent.remove(spec.scene);
+    spec.scene.traverse((obj) => {
+      if (obj.geometry) obj.geometry.dispose();
+      if (obj.material) {
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        mats.forEach(m => {
+          for (const key of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap']) {
+            if (m[key]?.dispose) m[key].dispose();
+          }
+          m.dispose();
+        });
+      }
+    });
   }
 
   _syncImportedGLBGroup() {
     if (!this.importedGroup) return;
     this.importedGroup.clear();
-    const activeFloor = this.state.activeFloor || 'F1';
+    const defaultFloorId = this.data.venue?.floors?.[0]?.id || 'F1';
+    const activeFloor = this.state.activeFloor || defaultFloorId;
     for (const spec of this.importedModels) {
       if (!spec?.scene) continue;
-      const onUpper = (spec.floorId || 'F1') !== 'F1';
-      const baseElev = this.getFloorElevation(spec.floorId || 'F1');
+      const specFloor = spec.floorId || defaultFloorId;
+      const onUpper = specFloor !== defaultFloorId;
+      const baseElev = this.getFloorElevation(specFloor);
       const extra = (this.explodedView && onUpper) ? 8.0 : 0;
       spec.scene.position.set(spec.x || 0, baseElev + extra, spec.y || 0);
       spec.scene.rotation.y = ((spec.rotationDeg || 0) * Math.PI) / 180;
       const s = Number(spec.scale) > 0 ? Number(spec.scale) : 1;
       spec.scene.scale.set(s, s, s);
-      spec.scene.visible = this.explodedView || (spec.floorId || 'F1') === activeFloor;
+      spec.scene.visible = this.explodedView || specFloor === activeFloor;
       this.importedGroup.add(spec.scene);
     }
   }
@@ -212,6 +287,10 @@ export class Map3DEngine {
       scale: Number(scale) > 0 ? Number(scale) : 1,
       rotationDeg: Number(rotationDeg) || 0,
     };
+    const replaced = this.importedModels.filter(m => m.id === spec.id);
+    for (const old of replaced) {
+      if (old.scene !== scene) this._disposeImportedGLBSpec(old);
+    }
     this.importedModels = this.importedModels.filter(m => m.id !== spec.id);
     this.importedModels.push(spec);
     this._syncImportedGLBGroup();
@@ -220,8 +299,19 @@ export class Map3DEngine {
     return spec;
   }
 
+  removeImportedGLB(id) {
+    const existing = this.importedModels.filter(m => m.id === id);
+    if (existing.length === 0) return false;
+    for (const old of existing) this._disposeImportedGLBSpec(old);
+    this.importedModels = this.importedModels.filter(m => m.id !== id);
+    this._syncImportedGLBGroup();
+    this.scheduler.invalidateShadows();
+    this.scheduler.invalidate('glb-remove');
+    return true;
+  }
+
   getFloorElevation(floorId = 'F1') {
-    const f = (this.data.venue?.floors || []).find(fl => fl.id === floorId);
+    const f = (this.data?.venue?.floors || []).find(fl => fl.id === floorId);
     if (f && f.elevation !== undefined) return Number(f.elevation);
     return floorId === 'F2' ? 5.5 : 0;
   }
@@ -229,9 +319,12 @@ export class Map3DEngine {
   /**
    * Rebuilds 3D scene cleanly in-place (used by Map Studio live edits & FairMapEngine.loadVenue).
    */
-  rebuildScene(newData) {
+  rebuildScene(newData = this.data) {
+    if (!newData) return;
+    this._cancelDeferredDetailWarmup();
     const venueChanged = newData?.venue?.id && this.data?.venue?.id && newData.venue.id !== this.data.venue.id;
     if (venueChanged) {
+      for (const spec of this.importedModels) this._disposeImportedGLBSpec(spec);
       this.importedModels = [];
       this.explodedView = false;
     }
@@ -254,6 +347,8 @@ export class Map3DEngine {
     this.explodedView = Boolean(enabled);
     this.arch?.setExploded?.(this.explodedView, 8.0);
     this.booths?.setExploded?.(this.explodedView, 8.0);
+    this.highlighter?.setExploded?.(this.explodedView, 8.0);
+    this.labels?.setExploded?.(this.explodedView, 8.0);
     if (this.routeRenderer) {
       this.routeRenderer.explodedOffset = this.explodedView ? 8.0 : 0;
       this.renderRoute();
@@ -426,7 +521,14 @@ export class Map3DEngine {
   applyLayerVisibility(layers = this.state.layers) {
     if (!layers) return;
     if (this.booths?.root) this.booths.root.visible = layers.booths !== false;
-    if (this.facilities?.root) this.facilities.root.visible = layers.facilities !== false;
+    if (this.facilities?.setFacilitiesVisible) {
+      this.facilities.setFacilitiesVisible(layers.facilities !== false);
+    } else if (this.facilities?.root) {
+      this.facilities.root.visible = layers.facilities !== false;
+    }
+    if (this.facilities?.setZonesVisible) {
+      this.facilities.setZonesVisible(layers.zones !== false);
+    }
     if (this.arch?.setZonesVisible) {
       this.arch.setZonesVisible(layers.zones !== false);
     } else if (this.arch?.zonesGroup) {
@@ -490,7 +592,11 @@ export class Map3DEngine {
     if (this.booths?.baseBlocksInst && this.booths?.root?.visible !== false) {
       targets.push(this.booths.baseBlocksInst);
     }
-    if (this.facilities?.pickables && this.facilities?.root?.visible !== false) targets.push(...this.facilities.pickables);
+    if (this.facilities?.getActivePickables) {
+      targets.push(...this.facilities.getActivePickables());
+    } else if (this.facilities?.pickables && this.facilities?.root?.visible !== false) {
+      targets.push(...this.facilities.pickables);
+    }
     if (this.highlighter?.activeFilterPickables?.length) targets.push(...this.highlighter.activeFilterPickables);
     if (this.arch?.f2Group?.visible && this.arch?.f2ZonesGroup?.visible) {
       targets.push(...this.arch.f2ZonesGroup.children);
@@ -604,6 +710,11 @@ export class Map3DEngine {
     const m = this.scheduler.getMetrics();
     let visibleObjects = 0;
     this.scene.traverseVisible(() => { visibleObjects++; });
+    const chunks = this.booths?.spatialChunks || [];
+    const totalFurnitureChunks = chunks.length;
+    const visibleFurnitureChunks = this.booths?.lod3Group?.visible
+      ? chunks.filter(c => c.group.visible).length
+      : 0;
     return {
       ...m,
       visibleObjects,
@@ -611,11 +722,18 @@ export class Map3DEngine {
       lodName: LOD_NAMES[this.lodManager.currentLevel],
       dpr: +this.renderer.getPixelRatio().toFixed(2),
       qualityLabel: `${this.quality.mode.toUpperCase()} (${this.quality.resolvedTier})`,
+      totalFurnitureChunks,
+      visibleFurnitureChunks,
     };
   }
 
   destroy() {
+    this._cancelDeferredDetailWarmup();
     this.scheduler.destroy();
+    for (const spec of this.importedModels) {
+      this._disposeImportedGLBSpec(spec);
+    }
+    this.importedModels = [];
     if (this.worldGroup) {
       this.tracker.disposeObjectTree(this.worldGroup);
     }

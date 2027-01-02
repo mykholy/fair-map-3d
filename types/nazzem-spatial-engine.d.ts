@@ -88,15 +88,15 @@ export interface GeneratedQRResult {
 }
 
 export type SpatialEngineEventMap = {
-  'map.ready': CustomEvent<{ venueId: string; venueType: VenueType; entities: number; view: MapViewMode; webglAvailable: boolean }>;
+  'map.ready': CustomEvent<{ venueId: string; venueType: VenueType; floors: number; entities: number; view: MapViewMode; webglAvailable: boolean; revision: number }>;
   'entity.selected': CustomEvent<{ kind: string; id: string; entity: Record<string, unknown> }>;
   'route.calculated': CustomEvent<{ fromId: string | null; toId: string | null; distance: number; minutes: number; accessibleOnly: boolean; isMultiStop: boolean }>;
   'route.failed': CustomEvent<{ fromId: string | null; toId: string | null; reason: string }>;
-  'floor.changed': CustomEvent<{ floorId: string }>;
-  'view.changed': CustomEvent<{ view: MapViewMode }>;
+  'floor.changed': CustomEvent<{ floorId: string; prevFloor?: string }>;
+  'view.changed': CustomEvent<{ view: MapViewMode; prevView?: MapViewMode }>;
   'navigation.started': CustomEvent<{ distance?: number; minutes?: number; mode?: string }>;
   'navigation.completed': CustomEvent<{ mode: string }>;
-  'qr.generated': CustomEvent<{ url?: string; format?: string; entityId?: string | null; isCheckpoint?: boolean; bulk?: boolean }>;
+  'qr.generated': CustomEvent<{ url?: string; format?: string; entityId?: string | null; isCheckpoint?: boolean; qrRendered?: boolean; bulk?: boolean }>;
   'studio.changed': CustomEvent<{ action: string; [key: string]: unknown }>;
 };
 

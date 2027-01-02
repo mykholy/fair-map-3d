@@ -897,7 +897,10 @@ export class CameraController {
       this.tour.progressDist += dt * 9.5 * this.tour.speed;
       const [cx, cz, fl] = this.sampleTourPoint(this.tour.progressDist);
       const [lx, lz] = this.sampleTourPoint(Math.min(this.tour.totalDist, this.tour.progressDist + 8));
-      const elev = fl === 'F2' ? 5.5 : 0;
+      const floorRec = (this.data?.venue?.floors || []).find(f => f.id === fl);
+      const defaultFloorId = this.data?.venue?.floors?.[0]?.id || 'F1';
+      const baseElev = floorRec?.elevation !== undefined ? Number(floorRec.elevation) : (fl === 'F2' ? 5.5 : 0);
+      const elev = baseElev + ((this.mode === 'exploded' && fl && fl !== defaultFloorId) ? 8.0 : 0);
       const dirX = lx - cx, dirZ = lz - cz;
       const len = Math.hypot(dirX, dirZ) || 1;
       const desiredTarget = new THREE.Vector3(lx, elev + 1.0, lz);

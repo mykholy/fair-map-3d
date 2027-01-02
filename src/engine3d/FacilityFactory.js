@@ -45,9 +45,16 @@ export class FacilityFactory {
 
     this.root = new THREE.Group();
     this.root.name = 'SpecialFacilities';
-    this.detailGroup = new THREE.Group(); // Furniture & plants visible at LOD >= 1/2
-    this.root.add(this.detailGroup);
+    this.zonesGroup = new THREE.Group();
+    this.zonesGroup.name = 'F1ZonesEnsembles';
+    this.servicesGroup = new THREE.Group();
+    this.servicesGroup.name = 'ServiceKiosks';
+    this.detailGroup = new THREE.Group(); // Zone furniture & plants visible at LOD >= 1/2
+    this.zonesGroup.add(this.detailGroup);
+    this.root.add(this.zonesGroup, this.servicesGroup);
     this.pickables = [];
+    this.zonePickables = [];
+    this.servicePickables = [];
   }
 
   build() {
@@ -158,7 +165,7 @@ export class FacilityFactory {
       m.position.set(x, y, zPos);
       if (opts.castShadow) m.castShadow = true;
       m.receiveShadow = true;
-      this.root.add(m);
+      this.zonesGroup.add(m);
       return m;
     };
 
@@ -169,7 +176,7 @@ export class FacilityFactory {
       const face = new THREE.Mesh(planeGeo, this.tracker.trackMaterial(new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.45 })));
       face.scale.set(w - 0.06, h - 0.06, 1);
       face.position.set(x, y, zPos + 0.12);
-      this.root.add(face);
+      this.zonesGroup.add(face);
     };
 
     // Base clickable footprint
@@ -180,6 +187,7 @@ export class FacilityFactory {
     const base = addBox(z.w, 0.12, z.d, cx, 0.06, cz, floorHex);
     base.userData = { target: { kind: 'zone', id: z.id, item: z } };
     this.pickables.push(base);
+    this.zonePickables.push(base);
 
     if (z.type === 'stage') {
       // --- MAIN STAGE & THEATER (Reference Screenshot 1!) ---
@@ -225,7 +233,7 @@ export class FacilityFactory {
       const ring = new THREE.Mesh(ringGeo, ringMat);
       ring.rotation.x = -Math.PI / 2;
       ring.position.set(cx, 0.17, cz);
-      this.root.add(ring);
+      this.zonesGroup.add(ring);
 
       // White architectural divider screens
       addBox(0.18, 1.7, 3.2, cx, 0.95, cz - 2.6, 0xf3efe8);
@@ -266,7 +274,7 @@ export class FacilityFactory {
         p.scale.set(1.25, 1.85, 0.08);
         p.position.set(px, py, pz);
         p.rotation.y = ry;
-        this.root.add(p);
+        this.zonesGroup.add(p);
       }
     } else if (z.type === 'kids') {
       // --- KIDS AREA (Purple entrance arch, colorful play rugs, mini theater & activity clusters) ---
@@ -278,7 +286,7 @@ export class FacilityFactory {
       const rug = new THREE.Mesh(unitCyl, this.tracker.trackMaterial(new THREE.MeshStandardMaterial({ color: 0xe4d7f8, roughness: 0.9 })));
       rug.scale.set(8.5, 0.06, 6.2);
       rug.position.set(cx - 5, 0.14, cz);
-      this.root.add(rug);
+      this.zonesGroup.add(rug);
 
       // Mini puppet stage with crimson curtains
       addBox(6.5, 0.55, 2.4, z.x + z.w - 4.8, 0.35, z.y + 1.8, 0x4a3b69);
@@ -367,8 +375,9 @@ export class FacilityFactory {
       shaft.scale.set(2.4, 6.2, 2.4);
       shaft.position.set(f.x, 3.1, f.y);
       shaft.userData = { target: { kind: 'facility', id: f.id, item: f } };
-      this.root.add(shaft);
+      this.servicesGroup.add(shaft);
       this.pickables.push(shaft);
+      this.servicePickables.push(shaft);
     } else if (f.type === 'stairs') {
       // Stepped architectural staircase flight up toward F2 Mezzanine
       const stepGroup = new THREE.Group();
@@ -378,23 +387,43 @@ export class FacilityFactory {
         st.position.set(f.x, (0.65 + s * 0.65) / 2, f.y + 2.2 - s * 0.65);
         st.userData = { target: { kind: 'facility', id: f.id, item: f } };
         stepGroup.add(st);
-        if (s === 3) this.pickables.push(st);
+        if (s === 3) {
+          this.pickables.push(st);
+          this.servicePickables.push(st);
+        }
       }
-      this.root.add(stepGroup);
+      this.servicesGroup.add(stepGroup);
     } else {
       // Circular curved reception desk kiosk + lighted totem
       const desk = new THREE.Mesh(unitCyl, mat);
       desk.scale.set(2.1, 1.05, 2.1);
       desk.position.set(f.x, 0.52, f.y);
       desk.userData = { target: { kind: 'facility', id: f.id, item: f } };
-      this.root.add(desk);
+      this.servicesGroup.add(desk);
       this.pickables.push(desk);
+      this.servicePickables.push(desk);
 
       const top = new THREE.Mesh(unitCyl, this.tracker.trackMaterial(new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 })));
       top.scale.set(2.25, 0.12, 2.25);
       top.position.set(f.x, 1.08, f.y);
-      this.root.add(top);
+      this.servicesGroup.add(top);
     }
+  }
+
+  setFacilitiesVisible(visible) {
+    this.servicesGroup.visible = Boolean(visible);
+  }
+
+  setZonesVisible(visible) {
+    this.zonesGroup.visible = Boolean(visible);
+  }
+
+  getActivePickables() {
+    if (!this.root.visible) return [];
+    const active = [];
+    if (this.zonesGroup.visible) active.push(...this.zonePickables);
+    if (this.servicesGroup.visible) active.push(...this.servicePickables);
+    return active;
   }
 
   applyLOD(lodLevel, preset) {
