@@ -269,51 +269,93 @@ export class ArchitectureBuilder {
   }
 
   buildMezzanineFloor(isDark) {
+    const floors = this.data.venue.floors || [];
+    const upperFloors = floors.filter((f, idx) => idx > 0 || f.id === 'F2');
     const f2Zones = this.data.venue.zones.filter(z => z.floorId === 'F2');
-    if (f2Zones.length === 0) return;
+    const f2Booths = (this.data.booths || []).filter(b => b.floorId === 'F2');
+    if (f2Zones.length === 0 && f2Booths.length === 0 && upperFloors.length === 0) return;
     const unitBox = this.assets.getSharedBoxGeometry();
+    const { width, depth } = this.data.venue.hall;
 
     this.f2SlabMat = this.tracker.trackMaterial(new THREE.MeshStandardMaterial({
       color: isDark ? 0x223042 : 0xf1f5f9,
       roughness: 0.8,
       transparent: true,
-      opacity: 1.0,
+      opacity: 0.88,
     }));
 
+    // Size slab to cover upper-floor zones & units cleanly
+    const f2Items = [...f2Zones, ...f2Booths];
+    let slabW = Math.min(width - 12, 56);
+    let slabD = Math.min(depth - 12, 24);
+    let slabCx = width * 0.5;
+    let slabCz = 24;
+    if (f2Items.length > 0) {
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (const it of f2Items) {
+        minX = Math.min(minX, it.x - 4);
+        maxX = Math.max(maxX, it.x + (it.w || 6) + 4);
+        minY = Math.min(minY, it.y - 4);
+        maxY = Math.max(maxY, it.y + (it.d || 6) + 4);
+      }
+      slabW = Math.max(24, maxX - minX);
+      slabD = Math.max(18, maxY - minY);
+      slabCx = (minX + maxX) * 0.5;
+      slabCz = (minY + maxY) * 0.5;
+    }
+
+    const f2Floor = floors.find(f => f.id === 'F2');
+    const f2Elev = Number(f2Floor?.elevation ?? 5.5);
     const slab = new THREE.Mesh(unitBox, this.f2SlabMat);
-    slab.scale.set(56, 0.35, 22);
-    slab.position.set(75, 5.5, 22);
+    slab.scale.set(slabW, 0.35, slabD);
+    slab.position.set(slabCx, f2Elev, slabCz);
     slab.receiveShadow = true;
     this.f2Group.add(slab);
 
     // Glass mezzanine safety railing
     const rail = new THREE.Mesh(unitBox, this.glassMat);
-    rail.scale.set(56, 1.15, 0.12);
-    rail.position.set(75, 6.25, 33);
+    rail.scale.set(slabW, 1.15, 0.12);
+    rail.position.set(slabCx, f2Elev + 0.75, slabCz + slabD * 0.5);
     this.f2Group.add(rail);
+
+    this.f2ZonesGroup = new THREE.Group();
+    this.f2ZonesGroup.name = 'F2ZonesGroup';
+    this.f2Group.add(this.f2ZonesGroup);
+    this.zonesGroup = this.f2ZonesGroup;
 
     for (const z of f2Zones) {
       const zMat = this.tracker.trackMaterial(new THREE.MeshStandardMaterial({ color: z.color, roughness: 0.6 }));
       const pad = new THREE.Mesh(unitBox, zMat);
       pad.scale.set(z.w, 1.8, z.d);
-      pad.position.set(z.x + z.w / 2, 5.68 + 0.9, z.y + z.d / 2);
+      pad.position.set(z.x + z.w / 2, f2Elev + 0.18 + 0.9, z.y + z.d / 2);
       pad.userData = { target: { kind: 'zone', id: z.id, item: z } };
-      this.f2Group.add(pad);
+      this.f2ZonesGroup.add(pad);
     }
 
-    // Default active floor is F1: keep F2 ghosted/hidden until user switches to F2 or routes to F2
+    this.exploded = false;
+    this.activeFloorId = 'F1';
     this.setActiveFloor('F1');
   }
 
+  setZonesVisible(visible) {
+    if (this.f2ZonesGroup) this.f2ZonesGroup.visible = visible;
+    if (this.f1ZonesGroup) this.f1ZonesGroup.visible = visible;
+  }
+
+  setExploded(enabled, extraOffset = 8.0) {
+    this.exploded = Boolean(enabled);
+    this.f2Group.position.y = this.exploded ? extraOffset : 0;
+    if (this.f2SlabMat) this.f2SlabMat.opacity = this.exploded ? 0.68 : 0.92;
+    this.f2Group.visible = this.exploded || this.activeFloorId === 'F2';
+  }
+
   setActiveFloor(floorId) {
-    const onF2 = floorId === 'F2';
-    this.f2Group.visible = onF2;
+    this.activeFloorId = floorId || 'F1';
+    this.f2Group.visible = this.exploded || this.activeFloorId === 'F2';
   }
 
   applyLOD(lodLevel, preset) {
-    // At LOD 0 overview, floating DOM section badges represent sections cleanly; 3D cubes appear at LOD >= 1
     this.sectionCubesGroup.visible = lodLevel >= 1;
-    // Fade out overhead ceiling glow discs when zooming close (LOD >= 2) so they never occlude booths or stage
     this.ceilingGroup.visible = Boolean(preset.showCeilingLights) && lodLevel <= 1;
   }
 

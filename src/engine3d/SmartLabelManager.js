@@ -18,16 +18,39 @@ export class SmartLabelManager {
     this.state = state;
     this.data = data;
 
+    const floors = this.data.venue?.floors || [];
+    this.defaultFloorId = floors[0]?.id || 'F1';
+    this.baseFloorId = floors.some(f => f.id === 'F1') ? 'F1' : this.defaultFloorId;
+    this.floorElevMap = new Map(floors.map(f => [f.id, Number(f.elevation || 0)]));
+    this.exploded = false;
+    this.explodedOffset = 0;
+
     this.staticItems = [];
     this.boothItems = [];
     this.stopEls = [];
     this.clusterPool = [];
 
     this.projVec = new THREE.Vector3();
+    this.tempVec = new THREE.Vector3();
     this.lastCamSignature = '';
     this.lastStateSignature = '';
 
     this.buildDOMPool();
+  }
+
+  getEffectiveFloorY(floorId) {
+    const fId = floorId || this.defaultFloorId;
+    const baseElev = this.floorElevMap.has(fId)
+      ? this.floorElevMap.get(fId)
+      : (fId === 'F2' ? 5.5 : 0);
+    const extra = (this.exploded && fId !== this.baseFloorId) ? this.explodedOffset : 0;
+    return baseElev + extra;
+  }
+
+  setExploded(enabled, extraOffset = 8.0) {
+    this.exploded = Boolean(enabled);
+    this.explodedOffset = this.exploded ? extraOffset : 0;
+    this.invalidate();
   }
 
   buildDOMPool() {
@@ -51,11 +74,13 @@ export class SmartLabelManager {
         el,
         kind: 'section',
         id: s.id,
-        floorId: s.floorId || 'F1',
+        floorId: s.floorId || this.defaultFloorId,
         priority: 65,
         minLod: 0,
         maxLod: 0, // Replaced by 3D hanging cubes at LOD >= 1!
-        worldPos: new THREE.Vector3(s.center[0], 3.4, s.center[1]),
+        x: s.center[0],
+        z: s.center[1],
+        offsetY: 3.4,
         textAr: s.id,
         textEn: s.id,
         w: 34,
@@ -70,11 +95,13 @@ export class SmartLabelManager {
         el,
         kind: 'gate',
         id: g.id,
-        floorId: g.floorId || 'F1',
+        floorId: g.floorId || this.defaultFloorId,
         priority: g.main ? 76 : 54,
         minLod: 0,
         maxLod: 3,
-        worldPos: new THREE.Vector3(g.x, g.main ? 5.2 : 3.8, g.y),
+        x: g.x,
+        z: g.y,
+        offsetY: g.main ? 5.2 : 3.8,
         textAr: g.shortAr,
         textEn: g.shortEn,
         w: 98,
@@ -84,17 +111,20 @@ export class SmartLabelManager {
 
     // 3. Signature Venue Zones
     for (const z of this.data.venue.zones) {
-      const elev = z.floorId === 'F2' ? 8.2 : 3.9;
+      const fId = z.floorId || this.defaultFloorId;
+      const offsetY = fId !== this.defaultFloorId ? 2.7 : 3.9;
       const el = makeEl('lbl zone', z.color);
       this.staticItems.push({
         el,
         kind: 'zone',
         id: z.id,
-        floorId: z.floorId || 'F1',
+        floorId: fId,
         priority: ['stage', 'kids', 'vip', 'companion', 'honor'].includes(z.type) ? 58 : 42,
         minLod: 0,
         maxLod: 3,
-        worldPos: new THREE.Vector3(z.x + z.w / 2, elev, z.y + z.d / 2),
+        x: z.x + z.w / 2,
+        z: z.y + z.d / 2,
+        offsetY,
         textAr: z.nameAr,
         textEn: z.nameEn,
         w: 118,
@@ -105,17 +135,20 @@ export class SmartLabelManager {
     // 4. Key Service Kiosks (Info, Prayer, Restroom, Medical, Elevator)
     for (const f of this.data.facilities) {
       if (['gate', 'kids', 'stage', 'workshop', 'signing', 'exhibition', 'vip'].includes(f.type)) continue;
-      const elev = f.floorId === 'F2' ? 8.0 : 2.8;
+      const fId = f.floorId || this.defaultFloorId;
+      const offsetY = fId !== this.defaultFloorId ? 2.5 : 2.8;
       const el = makeEl('lbl fac', '#1565d8');
       this.staticItems.push({
         el,
         kind: 'facility',
         id: f.id,
-        floorId: f.floorId || 'F1',
+        floorId: fId,
         priority: f.type === 'info' || f.type === 'elevator' ? 48 : 35,
         minLod: 1,
         maxLod: 3,
-        worldPos: new THREE.Vector3(f.x, elev, f.y),
+        x: f.x,
+        z: f.y,
+        offsetY,
         textAr: f.nameAr.split('·')[0].trim(),
         textEn: f.nameEn.split('·')[0].trim(),
         w: 108,
@@ -162,12 +195,13 @@ export class SmartLabelManager {
     if (!stops || stops.length === 0) return;
     stops.forEach((st, idx) => {
       const [sx, sy] = this.state.getTargetCoords(st);
-      const elev = st.item?.floorId === 'F2' ? 8.6 : 3.6;
+      const floorId = st.item?.floorId || st.floorId || this.defaultFloorId;
+      const offsetY = floorId !== this.defaultFloorId ? 3.1 : 3.6;
       const el = document.createElement('div');
       el.className = 'lbl chip stopn';
       el.textContent = String(idx + 1);
       this.stopContainer.appendChild(el);
-      this.stopEls.push({ el, pos: new THREE.Vector3(sx, elev, sy) });
+      this.stopEls.push({ el, x: sx, z: sy, floorId, offsetY });
     });
     this.invalidate();
   }
@@ -190,7 +224,7 @@ export class SmartLabelManager {
 
     const e = camera.matrixWorldInverse.elements;
     const camSig = `${e[0].toFixed(3)},${e[5].toFixed(3)},${e[10].toFixed(3)},${e[12].toFixed(2)},${e[13].toFixed(2)},${e[14].toFixed(2)}`;
-    const stateSig = `${lodLevel}|${this.state.activeFloor}|${this.state.lang}|${this.state.selected?.id || ''}|${this.state.userLocation?.id || ''}|${Boolean(this.state.route)}|${this.state.activeFilter || ''}|${preset.labelBudget}`;
+    const stateSig = `${lodLevel}|${this.state.activeFloor}|${this.exploded ? this.explodedOffset : 0}|${this.state.lang}|${this.state.selected?.id || ''}|${this.state.userLocation?.id || ''}|${Boolean(this.state.route)}|${this.state.activeFilter || ''}|${preset.labelBudget}`;
 
     if (!force && camSig === this.lastCamSignature && stateSig === this.lastStateSignature) {
       return; // Zero DOM work when stationary!
@@ -229,8 +263,9 @@ export class SmartLabelManager {
     // 1. Highest Priority: Selected / Destination Chip
     if (this.state.selected) {
       const [sx, sy] = this.state.getTargetCoords(this.state.selected);
-      const elev = this.state.selected.item?.floorId === 'F2' ? 8.8 : 3.2;
-      const p = this.project(new THREE.Vector3(sx, elev, sy), camera, cw, ch, bounds);
+      const selFloor = this.state.selected.item?.floorId || this.state.selected.floorId || this.defaultFloorId;
+      const elev = this.getEffectiveFloorY(selFloor) + (this.state.selected.item?.height || 2.75) + 0.55;
+      const p = this.project(this.tempVec.set(sx, elev, sy), camera, cw, ch, bounds);
       if (p && p.visible) {
         this.destChip.textContent = this.state.getTargetShortName(this.state.selected);
         place(this.destChip, p.x, p.y, 78, 28);
@@ -244,8 +279,9 @@ export class SmartLabelManager {
     // 2. Current User Location ("أنت هنا" / "You are here")
     if (this.state.userLocation) {
       const [ux, uy] = this.state.getTargetCoords(this.state.userLocation);
-      const elev = this.state.userLocation.item?.floorId === 'F2' ? 8.2 : 2.9;
-      const p = this.project(new THREE.Vector3(ux, elev, uy), camera, cw, ch, bounds);
+      const usrFloor = this.state.userLocation.item?.floorId || this.state.userLocation.floorId || this.defaultFloorId;
+      const elev = this.getEffectiveFloorY(usrFloor) + 2.75;
+      const p = this.project(this.tempVec.set(ux, elev, uy), camera, cw, ch, bounds);
       if (p && p.visible && !collides(p.x, p.y, 74, 26)) {
         this.meChip.textContent = t(this.state.lang, 'youAreHere');
         place(this.meChip, p.x, p.y, 74, 26);
@@ -258,7 +294,8 @@ export class SmartLabelManager {
 
     // 3. Multi-stop numbered badges
     for (const st of this.stopEls) {
-      const p = this.project(st.pos, camera, cw, ch, bounds);
+      const elev = this.getEffectiveFloorY(st.floorId) + st.offsetY;
+      const p = this.project(this.tempVec.set(st.x, elev, st.z), camera, cw, ch, bounds);
       if (p && p.visible) place(st.el, p.x, p.y, 28, 28);
       else st.el.classList.remove('on');
     }
@@ -266,15 +303,17 @@ export class SmartLabelManager {
     // 4. Static Sections, Gates, Zones & Facilities with LOD + Budget + Clustering
     let shownCount = 0;
     const budget = preset.labelBudget || 32;
-    const activeFloor = this.state.activeFloor || 'F1';
+    const activeFloor = this.state.activeFloor || this.defaultFloorId;
     const clusteredCulled = [];
 
     for (const it of this.staticItems) {
-      if (it.floorId !== activeFloor || lodLevel < it.minLod || lodLevel > it.maxLod || shownCount >= budget) {
+      const floorMatch = this.exploded || it.floorId === activeFloor;
+      if (!floorMatch || lodLevel < it.minLod || lodLevel > it.maxLod || shownCount >= budget) {
         it.el.classList.remove('on');
         continue;
       }
-      const p = this.project(it.worldPos, camera, cw, ch, bounds);
+      const elev = this.getEffectiveFloorY(it.floorId) + it.offsetY;
+      const p = this.project(this.tempVec.set(it.x, elev, it.z), camera, cw, ch, bounds);
       if (!p || !p.visible) {
         it.el.classList.remove('on');
         continue;
@@ -314,18 +353,20 @@ export class SmartLabelManager {
       }
     }
 
-    // 5. Dynamic Booth Code & Exhibitor Labels at LOD 2 & LOD 3 (nearest to camera target!)
+    // 5. Dynamic Booth Code & Exhibitor Labels at LOD 2 & LOD 3 (nearest to camera target on active floor or exploded!)
     for (const bEl of this.boothLabelPool) bEl.classList.remove('on');
-    if (lodLevel >= 2 && activeFloor === 'F1') {
+    if (lodLevel >= 2) {
       const tx = camTarget.x, tz = camTarget.z;
       const maxRadiusSq = lodLevel === 3 ? 28 * 28 : 42 * 42;
       const candidates = [];
       for (const b of this.data.booths) {
+        const bFloor = b.floorId || this.defaultFloorId;
+        if (!this.exploded && bFloor !== activeFloor) continue;
         if (b.id === this.state.selected?.id) continue;
         const cx = b.x + b.w * 0.5;
         const cz = b.y + b.d * 0.5;
         const dSq = (cx - tx) * (cx - tx) + (cz - tz) * (cz - tz);
-        if (dSq <= maxRadiusSq) candidates.push({ b, cx, cz, dSq });
+        if (dSq <= maxRadiusSq) candidates.push({ b, bFloor, cx, cz, dSq });
       }
       candidates.sort((a, b) => a.dSq - b.dSq);
 
@@ -333,7 +374,8 @@ export class SmartLabelManager {
       let bi = 0;
       for (const cand of candidates) {
         if (bi >= maxBoothLabels) break;
-        const p = this.project(new THREE.Vector3(cand.cx, (cand.b.height || 2.75) + 0.45, cand.cz), camera, cw, ch, bounds);
+        const elev = this.getEffectiveFloorY(cand.bFloor) + (cand.b.height || 2.75) + 0.45;
+        const p = this.project(this.tempVec.set(cand.cx, elev, cand.cz), camera, cw, ch, bounds);
         if (!p || !p.visible) continue;
         const showPub = lodLevel >= 3;
         const pub = this.state.lang === 'ar' ? cand.b.publisherAr : cand.b.publisherEn;

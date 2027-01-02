@@ -1,0 +1,78 @@
+{
+  "schemaVersion": "3.0.0",
+  "coordinateScale": 1.0,
+  "venue": {
+    "id": "office",
+    "slug": "office",
+    "venueType": "office",
+    "nameAr": "مجمع نظّم للابتكار والأعمال",
+    "nameEn": "Nazzem Innovation & Tech Campus",
+    "subtitleAr": "منصة نظّم المكانية · المكاتب وقاعات الاجتماعات",
+    "subtitleEn": "Nazzem Spatial · Workspaces, Labs & Lecture Halls",
+    "defaultOriginId": "gate-1",
+    "defaultHoursAr": "08:00 ص – 08:00 م",
+    "defaultHoursEn": "08:00 AM – 08:00 PM",
+    "hall": { "width": 120, "depth": 84, "wallHeight": 6.8 },
+    "buildings": [{ "id": "B1", "nameAr": "مبنى الابتكار الرقمي", "nameEn": "Digital Innovation Hub" }],
+    "floors": [
+      { "id": "F1", "buildingId": "B1", "level": 0, "elevation": 0, "nameAr": "الطابق الأرضي · المختبرات ومساحات العمل", "nameEn": "Ground Floor · AI Labs & Coworking" },
+      { "id": "F2", "buildingId": "B1", "level": 1, "elevation": 5.0, "nameAr": "الطابق الأول · قاعات المؤتمرات والإدارة", "nameEn": "First Floor · Executive Boardrooms" }
+    ],
+    "sections": [
+      { "id": "ENG", "floorId": "F1", "nameAr": "هندسة الذكاء الاصطناعي", "nameEn": "AI & Engineering", "color": "#3b82f6" },
+      { "id": "PRD", "floorId": "F1", "nameAr": "التصميم والمنتجات", "nameEn": "Product & Design", "color": "#8b5cf6" },
+      { "id": "EXC", "floorId": "F2", "nameAr": "قاعات الاجتماعات", "nameEn": "Boardrooms & Training", "color": "#0d9488" }
+    ],
+    "zones": [
+      { "id": "zone-auditorium", "type": "stage", "floorId": "F1", "nameAr": "قاعة المحاضرات الرئيسية", "nameEn": "Townhall Auditorium", "x": 42, "y": 4, "w": 36, "d": 12, "color": "#2563eb", "entry": [60, 20] }
+    ],
+    "gates": [
+      { "id": "gate-1", "number": "1", "floorId": "F1", "nameAr": "بوابة 1 · بهو الاستقبال والتصاريح", "nameEn": "Gate 1 · Reception & Security Lobby", "shortAr": "بهو الاستقبال", "shortEn": "Reception Lobby", "x": 60, "y": 82, "side": "south", "main": true, "entry": [60, 72] }
+    ],
+    "branding": { "primaryColor": "#2563eb", "destinationColor": "#f97316", "entranceColor": "#059669", "accessibleColor": "#0d9488" }
+  },
+  "booths": [
+    { "id": "OF-101", "code": "OF-101", "entityType": "office", "section": "ENG", "floorId": "F1", "x": 18, "y": 28, "w": 12, "d": 8, "template": "office-pod", "openSides": ["south"], "nameAr": "مختبر الرؤية الحاسوبية والخرائط", "nameEn": "Spatial AI & Computer Vision Lab", "categoryAr": "مختبرات", "categoryEn": "R&D Lab", "availability": "occupied" },
+    { "id": "OF-102", "code": "OF-102", "entityType": "office", "section": "ENG", "floorId": "F1", "x": 34, "y": 28, "w": 12, "d": 8, "template": "office-pod", "openSides": ["south"], "nameAr": "استوديو الحوسبة السحابية", "nameEn": "Cloud & DevOps War Room", "categoryAr": "هندسة", "categoryEn": "Engineering", "availability": "open" },
+    { "id": "OF-103", "code": "OF-103", "entityType": "office", "section": "PRD", "floorId": "F1", "x": 74, "y": 28, "w": 12, "d": 8, "template": "office-pod", "openSides": ["south"], "nameAr": "استوديو تجربة المستخدم", "nameEn": "UX Research & Design Studio", "categoryAr": "تصميم", "categoryEn": "Design", "availability": "available" },
+    { "id": "OF-104", "code": "OF-104", "entityType": "room", "section": "PRD", "floorId": "F1", "x": 90, "y": 28, "w": 12, "d": 8, "template": "conference-room", "openSides": ["south"], "nameAr": "قاعة اجتماعات طويق", "nameEn": "Tuwaiq Meeting Suite", "categoryAr": "قاعات اجتماعات", "categoryEn": "Meeting Room", "availability": "available" },
+    { "id": "BD-201", "code": "BD-201", "entityType": "room", "section": "EXC", "floorId": "F2", "x": 44, "y": 28, "w": 16, "d": 10, "template": "conference-room", "openSides": ["south"], "nameAr": "قاعة مجلس الإدارة التنفيذي", "nameEn": "Executive Boardroom", "categoryAr": "قاعات قيادية", "categoryEn": "Boardroom", "availability": "reserved" }
+  ],
+  "facilities": [
+    { "id": "info-o1", "code": "REC-1", "type": "info", "floorId": "F1", "nameAr": "مكتب استقبال الزوار", "nameEn": "Visitor Badge Desk", "x": 60, "y": 66, "entry": [60, 64] },
+    { "id": "cafe-o1", "code": "CAF-1", "type": "cafe", "floorId": "F1", "nameAr": "ركن القهوة والابتكار", "nameEn": "Barista & Collaboration Hub", "x": 24, "y": 60, "entry": [24, 56] },
+    { "id": "wc-o1", "code": "WC-1", "type": "restroom", "floorId": "F1", "nameAr": "دورات المياه", "nameEn": "Restrooms", "x": 96, "y": 60, "entry": [96, 56] },
+    { "id": "elv-o1", "code": "ELV-1", "type": "elevator", "floorId": "F1", "nameAr": "المصعد الذكي", "nameEn": "Smart Elevator", "x": 60, "y": 20, "entry": [60, 20], "accessible": true }
+  ],
+  "navgraph": {
+    "nodes": [
+      { "id": "on1", "x": 60, "y": 20, "floorId": "F1" },
+      { "id": "on2", "x": 24, "y": 42, "floorId": "F1" },
+      { "id": "on3", "x": 40, "y": 42, "floorId": "F1" },
+      { "id": "on4", "x": 60, "y": 42, "floorId": "F1" },
+      { "id": "on5", "x": 80, "y": 42, "floorId": "F1" },
+      { "id": "on6", "x": 96, "y": 42, "floorId": "F1" },
+      { "id": "on7", "x": 24, "y": 56, "floorId": "F1" },
+      { "id": "on8", "x": 60, "y": 64, "floorId": "F1" },
+      { "id": "on9", "x": 96, "y": 56, "floorId": "F1" },
+      { "id": "on10", "x": 60, "y": 72, "floorId": "F1" },
+      { "id": "on_f2_1", "x": 60, "y": 20, "floorId": "F2" },
+      { "id": "on_f2_mid", "x": 64, "y": 44, "floorId": "F2" },
+      { "id": "on_f2_2", "x": 52, "y": 44, "floorId": "F2" }
+    ],
+    "edges": [
+      { "id": "oe1", "from": "on1", "to": "on4", "dist": 22, "aisleWidth": 5, "floorId": "F1" },
+      { "id": "oe2", "from": "on2", "to": "on3", "dist": 16, "aisleWidth": 5, "floorId": "F1" },
+      { "id": "oe3", "from": "on3", "to": "on4", "dist": 20, "aisleWidth": 5, "floorId": "F1" },
+      { "id": "oe4", "from": "on4", "to": "on5", "dist": 20, "aisleWidth": 5, "floorId": "F1" },
+      { "id": "oe5", "from": "on5", "to": "on6", "dist": 16, "aisleWidth": 5, "floorId": "F1" },
+      { "id": "oe6", "from": "on2", "to": "on7", "dist": 14, "aisleWidth": 4, "floorId": "F1" },
+      { "id": "oe7", "from": "on6", "to": "on9", "dist": 14, "aisleWidth": 4, "floorId": "F1" },
+      { "id": "oe8", "from": "on4", "to": "on8", "dist": 22, "aisleWidth": 6, "floorId": "F1" },
+      { "id": "oe9", "from": "on8", "to": "on10", "dist": 8, "aisleWidth": 6, "floorId": "F1" },
+      { "id": "oe_elv", "from": "on1", "to": "on_f2_1", "dist": 6, "aisleWidth": 3, "floorId": "F1", "transitionType": "elevator", "accessible": true },
+      { "id": "oe_f2_1", "from": "on_f2_1", "to": "on_f2_mid", "dist": 24.3, "aisleWidth": 5, "floorId": "F2" },
+      { "id": "oe_f2_2", "from": "on_f2_mid", "to": "on_f2_2", "dist": 12, "aisleWidth": 5, "floorId": "F2" }
+    ]
+  }
+}

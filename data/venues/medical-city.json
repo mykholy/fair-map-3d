@@ -1,0 +1,103 @@
+{
+  "schemaVersion": "3.0.0",
+  "coordinateScale": 1.0,
+  "venue": {
+    "id": "hospital",
+    "slug": "hospital",
+    "venueType": "hospital",
+    "nameAr": "مدينة الشفاء الطبية",
+    "nameEn": "Al-Shifa Medical City",
+    "subtitleAr": "منصة نظّم المكانية · توجيه المرضى والعيادات",
+    "subtitleEn": "Nazzem Spatial · Patient & Clinic Wayfinding",
+    "defaultOriginId": "gate-1",
+    "defaultHoursAr": "24 ساعة · طوال أيام الأسبوع",
+    "defaultHoursEn": "24/7 Medical Operations",
+    "hall": { "width": 132, "depth": 92, "wallHeight": 7.2 },
+    "buildings": [{ "id": "B1", "nameAr": "مبنى العيادات التخصصية والطوارئ", "nameEn": "Outpatient & Emergency Pavilion" }],
+    "floors": [
+      { "id": "F1", "buildingId": "B1", "level": 0, "elevation": 0, "nameAr": "الطابق الأرضي · الطوارئ والأشعة والصيدلية", "nameEn": "Ground Floor · ER, Radiology & Pharmacy" },
+      { "id": "F2", "buildingId": "B1", "level": 1, "elevation": 5.2, "nameAr": "الطابق الأول · العيادات التخصصية", "nameEn": "First Floor · Specialty Clinics" }
+    ],
+    "sections": [
+      { "id": "OPD", "floorId": "F1", "nameAr": "العيادات الخارجية", "nameEn": "Outpatient Care", "color": "#0ea5e9" },
+      { "id": "DGN", "floorId": "F1", "nameAr": "الأشعة والمختبر", "nameEn": "Diagnostics & Lab", "color": "#52a898" },
+      { "id": "SPC", "floorId": "F2", "nameAr": "تخصصات القلب والعيون", "nameEn": "Cardiology & Eye Care", "color": "#6366f1" }
+    ],
+    "zones": [
+      { "id": "zone-icu-restricted", "type": "operations", "floorId": "F1", "nameAr": "جناح التعقيم والعمليات (للمصرح لهم)", "nameEn": "Sterile Surgical Core (Staff Only)", "x": 96, "y": 6, "w": 28, "d": 14, "color": "#64748b", "restricted": true, "entry": [96, 22] },
+      { "id": "zone-waiting", "type": "reading", "floorId": "F1", "nameAr": "استراحة انتظار المرضى والمرافقين", "nameEn": "Family & Patient Lounge", "x": 12, "y": 6, "w": 28, "d": 14, "color": "#38bdf8", "walkable": true, "entry": [26, 22] }
+    ],
+    "gates": [
+      { "id": "gate-1", "number": "1", "floorId": "F1", "nameAr": "بوابة 1 · استقبال العيادات الرئيسي", "nameEn": "Gate 1 · Main Outpatient Lobby", "shortAr": "الاستقبال الرئيسي", "shortEn": "Main Lobby", "x": 66, "y": 90, "side": "south", "main": true, "entry": [66, 80] },
+      { "id": "gate-2", "number": "2", "floorId": "F1", "nameAr": "بوابة 2 · مدخل الطوارئ والإسعاف", "nameEn": "Gate 2 · Emergency & Ambulance", "shortAr": "مدخل الطوارئ", "shortEn": "Emergency ER", "x": 2, "y": 50, "side": "west", "entry": [14, 50] }
+    ],
+    "announcements": [
+      { "id": "ann-hosp-1", "severity": "info", "textAr": "المنحدر الميسّر والمصعد الطبي متاحان للانتقال المباشر لطابق العيادات التخصصية F2", "textEn": "Accessible ramp & medical elevator available to Specialty Clinics on F2", "targetId": "CL-201" }
+    ],
+    "branding": { "primaryColor": "#0284c7", "destinationColor": "#ea580c", "entranceColor": "#0b7a43", "accessibleColor": "#0d9488" }
+  },
+  "booths": [
+    { "id": "CL-101", "code": "CL-101", "entityType": "clinic", "section": "OPD", "floorId": "F1", "x": 20, "y": 30, "w": 10, "d": 8, "template": "clinic-room", "openSides": ["south"], "nameAr": "الصيدلية المركزية وصرف الدواء", "nameEn": "Central Outpatient Pharmacy", "categoryAr": "صيدلية", "categoryEn": "Pharmacy", "descriptionAr": "صرف الوصفات الطبية الإلكترونية واستشارات الدواء.", "descriptionEn": "E-prescription dispensing and clinical pharmacist consultation.", "services": ["صرف دواء", "استشارة دوائية", "Prescriptions"], "availability": "open" },
+    { "id": "CL-102", "code": "CL-102", "entityType": "clinic", "section": "OPD", "floorId": "F1", "x": 36, "y": 30, "w": 10, "d": 8, "template": "clinic-room", "openSides": ["south"], "nameAr": "عيادة طب الأسرة والفرز", "nameEn": "Family Medicine & Triage", "categoryAr": "طب الأسرة", "categoryEn": "Family Medicine", "services": ["فحص عام", "تطعيمات", "Primary Care"], "availability": "open" },
+    { "id": "CL-103", "code": "CL-103", "entityType": "clinic", "section": "DGN", "floorId": "F1", "x": 76, "y": 30, "w": 12, "d": 8, "template": "ward-suite", "openSides": ["south"], "nameAr": "قسم الأشعة والرنين المغناطيسي", "nameEn": "Radiology & MRI Diagnostics", "categoryAr": "أشعة وتشخيص", "categoryEn": "Radiology & Imaging", "services": ["رنين مغناطيسي", "أشعة مقطعية", "MRI", "X-Ray"], "availability": "open" },
+    { "id": "CL-104", "code": "CL-104", "entityType": "clinic", "section": "DGN", "floorId": "F1", "x": 94, "y": 30, "w": 12, "d": 8, "template": "ward-suite", "openSides": ["south"], "nameAr": "المختبر وسحب العينات", "nameEn": "Clinical Laboratory & Phlebotomy", "categoryAr": "مختبرات", "categoryEn": "Laboratory", "services": ["تحليل دم", "فحوصات مخبرية", "Blood Tests"], "availability": "open" },
+    { "id": "CL-201", "code": "CL-201", "entityType": "clinic", "section": "SPC", "floorId": "F2", "x": 28, "y": 28, "w": 12, "d": 8, "template": "clinic-room", "openSides": ["south"], "nameAr": "مركز القلب والقسطرة التشخيصية", "nameEn": "Cardiology & Heart Center", "categoryAr": "أمراض القلب", "categoryEn": "Cardiology", "services": ["تخطيط قلب", "إيكو", "ECG"], "availability": "open" },
+    { "id": "CL-202", "code": "CL-202", "entityType": "clinic", "section": "SPC", "floorId": "F2", "x": 78, "y": 28, "w": 12, "d": 8, "template": "clinic-room", "openSides": ["south"], "nameAr": "عيادة طب وجراحة العيون", "nameEn": "Ophthalmology & Vision Clinic", "categoryAr": "طب العيون", "categoryEn": "Ophthalmology", "services": ["فحص نظر", "شبكية", "Eye Exam"], "availability": "open" }
+  ],
+  "facilities": [
+    { "id": "info-h1", "code": "REG-1", "type": "info", "floorId": "F1", "nameAr": "مكتب تسجيل المرضى والمواعيد", "nameEn": "Patient Registration & Admissions", "x": 66, "y": 72, "entry": [66, 70] },
+    { "id": "med-h1", "code": "ER-1", "type": "medical", "floorId": "F1", "nameAr": "نقطة الإسعاف السريع", "nameEn": "Rapid Triage Station", "x": 20, "y": 50, "entry": [20, 50] },
+    { "id": "wc-h1", "code": "WC-1", "type": "restroom", "floorId": "F1", "nameAr": "دورات مياه مهيأة للمرضى", "nameEn": "Accessible Restrooms", "x": 14, "y": 22, "entry": [14, 22] },
+    { "id": "prayer-h1", "code": "PR-1", "type": "prayer", "floorId": "F1", "nameAr": "المصلى الهادئ", "nameEn": "Quiet Prayer Room", "x": 116, "y": 50, "entry": [116, 50] },
+    { "id": "cafe-h1", "code": "CAF-1", "type": "cafe", "floorId": "F1", "nameAr": "كافيتريا الزوار الصحية", "nameEn": "Garden Health Café", "x": 46, "y": 68, "entry": [46, 68] },
+    { "id": "elv-h1", "code": "ELV-1", "type": "elevator", "floorId": "F1", "nameAr": "مصعد الأسرة والكراسي المتحركة", "nameEn": "Medical Stretcher & Wheelchair Elevator", "x": 56, "y": 22, "entry": [56, 22], "accessible": true },
+    { "id": "ramp-h1", "code": "RMP-1", "type": "accessibility", "floorId": "F1", "nameAr": "المنحدر الميسّر بين الطوابق", "nameEn": "Inter-Floor Accessible Ramp", "x": 108, "y": 22, "entry": [108, 22], "accessible": true }
+  ],
+  "navgraph": {
+    "nodes": [
+      { "id": "hn1", "x": 14, "y": 22, "floorId": "F1" },
+      { "id": "hn2", "x": 56, "y": 22, "floorId": "F1" },
+      { "id": "hn3", "x": 96, "y": 22, "floorId": "F1" },
+      { "id": "hn4", "x": 108, "y": 22, "floorId": "F1" },
+      { "id": "hn5", "x": 14, "y": 50, "floorId": "F1" },
+      { "id": "hn6", "x": 26, "y": 50, "floorId": "F1" },
+      { "id": "hn7", "x": 42, "y": 50, "floorId": "F1" },
+      { "id": "hn8", "x": 66, "y": 50, "floorId": "F1" },
+      { "id": "hn9", "x": 82, "y": 50, "floorId": "F1" },
+      { "id": "hn10", "x": 100, "y": 50, "floorId": "F1" },
+      { "id": "hn11", "x": 116, "y": 50, "floorId": "F1" },
+      { "id": "hn12", "x": 46, "y": 70, "floorId": "F1" },
+      { "id": "hn13", "x": 66, "y": 70, "floorId": "F1" },
+      { "id": "hn14", "x": 66, "y": 80, "floorId": "F1" },
+      { "id": "hn_f2_1", "x": 56, "y": 22, "floorId": "F2" },
+      { "id": "hn_f2_2", "x": 108, "y": 22, "floorId": "F2" },
+      { "id": "hn_f2_3", "x": 34, "y": 42, "floorId": "F2" },
+      { "id": "hn_f2_4", "x": 56, "y": 42, "floorId": "F2" },
+      { "id": "hn_f2_5", "x": 84, "y": 42, "floorId": "F2" },
+      { "id": "hn_f2_6", "x": 108, "y": 42, "floorId": "F2" }
+    ],
+    "edges": [
+      { "id": "he1", "from": "hn1", "to": "hn2", "dist": 42, "aisleWidth": 5, "floorId": "F1" },
+      { "id": "he2", "from": "hn2", "to": "hn3", "dist": 40, "aisleWidth": 5, "floorId": "F1", "restricted": true },
+      { "id": "he3", "from": "hn1", "to": "hn5", "dist": 28, "aisleWidth": 5, "floorId": "F1" },
+      { "id": "he4", "from": "hn5", "to": "hn6", "dist": 12, "aisleWidth": 6, "floorId": "F1" },
+      { "id": "he5", "from": "hn6", "to": "hn7", "dist": 16, "aisleWidth": 6, "floorId": "F1" },
+      { "id": "he6", "from": "hn7", "to": "hn8", "dist": 24, "aisleWidth": 6, "floorId": "F1" },
+      { "id": "he7", "from": "hn8", "to": "hn9", "dist": 16, "aisleWidth": 6, "floorId": "F1" },
+      { "id": "he8", "from": "hn9", "to": "hn10", "dist": 18, "aisleWidth": 6, "floorId": "F1" },
+      { "id": "he9", "from": "hn10", "to": "hn11", "dist": 16, "aisleWidth": 6, "floorId": "F1" },
+      { "id": "he10", "from": "hn2", "to": "hn8", "dist": 30, "aisleWidth": 5, "floorId": "F1" },
+      { "id": "he11", "from": "hn4", "to": "hn11", "dist": 29, "aisleWidth": 5, "floorId": "F1" },
+      { "id": "he12", "from": "hn8", "to": "hn13", "dist": 20, "aisleWidth": 7, "floorId": "F1" },
+      { "id": "he13", "from": "hn12", "to": "hn13", "dist": 20, "aisleWidth": 5, "floorId": "F1" },
+      { "id": "he14", "from": "hn13", "to": "hn14", "dist": 10, "aisleWidth": 7, "floorId": "F1" },
+      { "id": "he_elv", "from": "hn2", "to": "hn_f2_1", "dist": 8, "aisleWidth": 3, "floorId": "F1", "transitionType": "elevator", "accessible": true },
+      { "id": "he_rmp", "from": "hn4", "to": "hn_f2_2", "dist": 16, "aisleWidth": 3, "floorId": "F1", "transitionType": "ramp", "accessible": true },
+      { "id": "he_f2_1", "from": "hn_f2_1", "to": "hn_f2_4", "dist": 20, "aisleWidth": 5, "floorId": "F2" },
+      { "id": "he_f2_2", "from": "hn_f2_3", "to": "hn_f2_4", "dist": 22, "aisleWidth": 5, "floorId": "F2" },
+      { "id": "he_f2_3", "from": "hn_f2_4", "to": "hn_f2_5", "dist": 28, "aisleWidth": 5, "floorId": "F2" },
+      { "id": "he_f2_4", "from": "hn_f2_5", "to": "hn_f2_6", "dist": 24, "aisleWidth": 5, "floorId": "F2" },
+      { "id": "he_f2_5", "from": "hn_f2_2", "to": "hn_f2_6", "dist": 20, "aisleWidth": 5, "floorId": "F2" }
+    ]
+  }
+}

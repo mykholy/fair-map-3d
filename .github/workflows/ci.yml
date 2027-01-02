@@ -1,0 +1,50 @@
+name: Nazzem Spatial Engine v3.2 CI
+
+on:
+  push:
+    branches: [main, 'feature/**']
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    name: Unit, Security, v3.2 RC Negative Regressions & Cross-Browser Playwright E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Poppler PDF rasterizer, ZBar independent optical QR scanner, Nginx & PyYAML
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils zbar-tools nginx python3-yaml
+
+      - name: Run Unit, Property, QR, AI Firewall, Studio Persistence & Regression Suites
+        run: npm run test:unit
+
+      - name: Install Playwright Browsers (Chromium, Firefox, WebKit)
+        run: npx playwright install --with-deps chromium firefox webkit
+
+      - name: Run Playwright Chromium E2E & Security Acceptance Suites (v2 + v3)
+        run: npx playwright test tests/e2e.spec.js tests/e2e-v3.spec.js
+
+      - name: Run Cross-Browser v3.1 E2E Matrix (Chromium, Firefox, WebKit)
+        run: npm run test:e2e:cross
+
+      - name: Upload Visual QA Screenshots Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nazzem-v31-visual-qa-screenshots
+          path: |
+            docs/qa/screenshots/
+            docs/v3/screenshots/
+            docs/v3.1/screenshots/

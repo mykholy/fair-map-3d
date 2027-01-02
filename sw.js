@@ -1,4 +1,4 @@
-const CACHE_NAME = 'fair-map-3d-v2';
+const CACHE_NAME = 'nazzem-spatial-v3';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -13,6 +13,7 @@ const CORE_ASSETS = [
   './src/qr.js',
   './src/data/VenueSchema.js',
   './src/data/VenueLoader.js',
+  './src/data/BundledVenues.js',
   './src/data/AssetRegistry.js',
   './src/core/AnalyticsInterface.js',
   './src/core/ResourceTracker.js',
@@ -31,6 +32,10 @@ const CORE_ASSETS = [
   './src/engine2d/Map2DEngine.js',
   './src/navigation/WayfindingEngine.js',
   './src/search/DiscoveryEngine.js',
+  './src/ai/VoiceController.js',
+  './src/ai/SpatialAssistant.js',
+  './src/ingestion/FloorPlanIngestionPipeline.js',
+  './src/extensions/SpatialExtensions.js',
   './src/studio/MapStudio.js',
   './src/ui/UIController.js',
   './data/venue.json',
@@ -38,6 +43,9 @@ const CORE_ASSETS = [
   './data/facilities.json',
   './data/navgraph.json',
   './data/books.json',
+  './data/venues/mall-avenue.json',
+  './data/venues/medical-city.json',
+  './data/venues/tech-hq.json',
 ];
 
 self.addEventListener('install', (event) => {

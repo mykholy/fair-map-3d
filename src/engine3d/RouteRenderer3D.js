@@ -1,32 +1,24 @@
 /**
- * RouteRenderer3D — Reference-Grade Glowing 3D Navigation Ribbon (Phase 7)
- *
- * Features matching Reference Screenshots 1 & 2:
- * - Soft blue floor glow halo underneath route (zero z-fighting via elevation + polygonOffset)
- * - Royal-blue route body with crisp high-contrast white/navy outer border
- * - Animated white flowing circular dots/dashes (lightweight UV offset scroll, zero mesh rebuilds!)
- * - Supports multi-floor vertical transitions (F1 <-> F2 elevator/stairs pillar)
- * - Zero GPU memory leaks via ResourceTracker.disposeGroupChildren()
+ * RouteRenderer3D v3.0 — Multi-Floor Segmented Glowing Ribbon, Turn Markers,
+ * Floor Transition Shafts & Accessible High-Contrast Palette (Phase 3)
  */
 import * as THREE from 'three';
 
-function createNavigationRibbonTexture() {
+function createNavigationRibbonTexture(accessible = false) {
   const c = document.createElement('canvas');
   c.width = 256;
   c.height = 64;
   const ctx = c.getContext('2d');
 
-  // Outer crisp white high-contrast border + royal blue body
-  ctx.fillStyle = '#e8f1ff';
+  ctx.fillStyle = accessible ? '#e6fffa' : '#e8f1ff';
   ctx.fillRect(0, 0, 256, 64);
 
-  ctx.fillStyle = '#0d47a1';
+  ctx.fillStyle = accessible ? '#0f5132' : '#0d47a1';
   ctx.fillRect(0, 5, 256, 54);
 
-  ctx.fillStyle = '#1d7bf6';
+  ctx.fillStyle = accessible ? '#0d9488' : '#1d7bf6';
   ctx.fillRect(0, 9, 256, 46);
 
-  // Flowing white circular dots + rounded dashes down centerline (Reference Screenshots 1 & 2!)
   ctx.fillStyle = '#ffffff';
   for (let x = 24; x < 256; x += 64) {
     ctx.beginPath();
@@ -47,19 +39,30 @@ function createNavigationRibbonTexture() {
 }
 
 export class RouteRenderer3D {
-  constructor({ assets, tracker }) {
+  constructor({ assets, tracker, floors = [] }) {
     this.assets = assets;
     this.tracker = tracker;
+    this.baseFloorId = floors.some(f => f.id === 'F1') ? 'F1' : (floors[0]?.id || 'F1');
+    this.floorElevMap = new Map(floors.map(f => [f.id, Number(f.elevation || 0)]));
     this.root = new THREE.Group();
     this.root.name = 'Route3D';
 
-    this.flowTex = this.tracker.trackTexture(createNavigationRibbonTexture());
+    this.stdTex = this.tracker.trackTexture(createNavigationRibbonTexture(false));
+    this.accTex = this.tracker.trackTexture(createNavigationRibbonTexture(true));
+
     this.ribbonMat = this.tracker.trackMaterial(new THREE.MeshBasicMaterial({
-      map: this.flowTex,
+      map: this.stdTex,
       side: THREE.DoubleSide,
       polygonOffset: true,
       polygonOffsetFactor: -3,
     }));
+    this.accRibbonMat = this.tracker.trackMaterial(new THREE.MeshBasicMaterial({
+      map: this.accTex,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+    }));
+
     this.glowMat = this.tracker.trackMaterial(new THREE.MeshBasicMaterial({
       color: 0x3b82f6,
       transparent: true,
@@ -67,11 +70,30 @@ export class RouteRenderer3D {
       side: THREE.DoubleSide,
       depthWrite: false,
     }));
-    this.startMat = this.tracker.trackMaterial(new THREE.MeshBasicMaterial({ color: 0x0b7a43 }));
-    this.startRingMat = this.tracker.trackMaterial(new THREE.MeshBasicMaterial({
-      color: 0xffffff,
+    this.accGlowMat = this.tracker.trackMaterial(new THREE.MeshBasicMaterial({
+      color: 0x14b8a6,
+      transparent: true,
+      opacity: 0.28,
       side: THREE.DoubleSide,
+      depthWrite: false,
     }));
+
+    this.startMat = this.tracker.trackMaterial(new THREE.MeshBasicMaterial({ color: 0x0b7a43 }));
+    this.turnMat = this.tracker.trackMaterial(new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    this.portalMat = this.tracker.trackMaterial(new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.55,
+      depthWrite: false,
+    }));
+    this.turnConeGeo = this.tracker.trackGeometry(new THREE.ConeGeometry(0.42, 0.85, 3));
+    this.explodedOffset = 0;
+  }
+
+  getElev(floorId) {
+    const extra = (this.explodedOffset && floorId && floorId !== this.baseFloorId) ? this.explodedOffset : 0;
+    if (this.floorElevMap.has(floorId)) return this.floorElevMap.get(floorId) + 0.22 + extra;
+    return (floorId === 'F2' ? 5.72 : 0.22) + extra;
   }
 
   buildRibbonGeometry(pts3D, width) {
@@ -111,41 +133,85 @@ export class RouteRenderer3D {
   }
 
   render(route) {
-    // Deterministically dispose previous transient route BufferGeometries (0 GPU buffer leak!)
     this.tracker.disposeGroupChildren(this.root);
-
     if (!route || !route.points || route.points.length < 2) return;
 
-    const pts3D = route.points.map((p) => {
-      const elev = p[2] === 'F2' ? 5.88 : 0.22;
-      return new THREE.Vector3(p[0], elev, p[1]);
-    });
+    const isAcc = Boolean(route.accessibleOnly);
+    const activeRibbonMat = isAcc ? this.accRibbonMat : this.ribbonMat;
+    const activeGlowMat = isAcc ? this.accGlowMat : this.glowMat;
 
-    // 1. Soft blue floor glow ribbon underneath
-    const glowPts = pts3D.map(v => new THREE.Vector3(v.x, v.y - 0.05, v.z));
-    const glowGeo = this.buildRibbonGeometry(glowPts, 2.2);
-    const glowMesh = new THREE.Mesh(glowGeo, this.glowMat);
-    glowMesh.userData.sharedMaterial = true;
-    this.root.add(glowMesh);
+    // 1. Split cross-floor routes into clean per-floor contiguous ribbons (no diagonal mid-air ramps!)
+    const floorSegments = [];
+    let seg = [];
+    let curFloor = route.points[0][2] || 'F1';
+    for (const p of route.points) {
+      const pf = p[2] || 'F1';
+      if (pf !== curFloor) {
+        if (seg.length >= 2) floorSegments.push({ floorId: curFloor, pts: seg });
+        seg = [p];
+        curFloor = pf;
+      } else {
+        seg.push(p);
+      }
+    }
+    if (seg.length >= 2) floorSegments.push({ floorId: curFloor, pts: seg });
 
-    // 2. Main crisp royal-blue & white-dot navigation ribbon
-    const mainGeo = this.buildRibbonGeometry(pts3D, 1.12);
-    const mainMesh = new THREE.Mesh(mainGeo, this.ribbonMat);
-    mainMesh.userData.sharedMaterial = true;
-    this.root.add(mainMesh);
+    for (const s of floorSegments) {
+      const elev = this.getElev(s.floorId);
+      const pts3D = s.pts.map(p => new THREE.Vector3(p[0], elev, p[1]));
+      const glowPts = pts3D.map(v => new THREE.Vector3(v.x, v.y - 0.05, v.z));
 
-    // 3. Origin start marker
+      const glowMesh = new THREE.Mesh(this.buildRibbonGeometry(glowPts, 2.2), activeGlowMat);
+      glowMesh.userData.sharedMaterial = true;
+      this.root.add(glowMesh);
+
+      const mainMesh = new THREE.Mesh(this.buildRibbonGeometry(pts3D, 1.12), activeRibbonMat);
+      mainMesh.userData.sharedMaterial = true;
+      this.root.add(mainMesh);
+    }
+
     const unitCyl = this.assets.getSharedCylinderGeometry('rt-start-cyl', 20);
+
+    // 2. Glowing Vertical Floor Transition Shafts (Elevator / Stairs / Escalator / Ramp)
+    for (const tr of (route.transitions || [])) {
+      const yA = this.getElev(tr.fromFloor || 'F1');
+      const yB = this.getElev(tr.toFloor || 'F2');
+      const h = Math.abs(yB - yA);
+      if (h > 0.3 && Number.isFinite(tr.x) && Number.isFinite(tr.y)) {
+        const shaft = new THREE.Mesh(unitCyl, this.portalMat);
+        shaft.scale.set(0.75, h, 0.75);
+        shaft.position.set(tr.x, Math.min(yA, yB) + h / 2, tr.y);
+        shaft.userData = { sharedGeometry: true, sharedMaterial: true };
+        this.root.add(shaft);
+      }
+    }
+
+    // 3. Directional Turn Chevron Markers at Major Turns
+    for (const tm of (route.turnMarkers || []).slice(0, 18)) {
+      const y = this.getElev(tm.floorId || 'F1') + 0.06;
+      const chevron = new THREE.Mesh(this.turnConeGeo, this.turnMat);
+      chevron.rotation.x = Math.PI / 2;
+      chevron.rotation.z = (tm.headingRad || 0) - Math.PI / 2;
+      chevron.scale.set(1, 1, 0.25);
+      chevron.position.set(tm.x, y, tm.y);
+      chevron.userData = { sharedGeometry: true, sharedMaterial: true };
+      this.root.add(chevron);
+    }
+
+    // 4. Origin Start Disc
+    const first = route.points[0];
+    const startY = this.getElev(first[2] || 'F1');
     const startDisc = new THREE.Mesh(unitCyl, this.startMat);
     startDisc.scale.set(1.8, 0.28, 1.8);
-    startDisc.position.set(pts3D[0].x, pts3D[0].y + 0.04, pts3D[0].z);
+    startDisc.position.set(first[0], startY + 0.04, first[1]);
     startDisc.userData = { sharedGeometry: true, sharedMaterial: true };
     this.root.add(startDisc);
   }
 
   animate(dt) {
     if (this.root.children.length > 0) {
-      this.flowTex.offset.x -= dt * 1.15;
+      this.stdTex.offset.x -= dt * 1.15;
+      this.accTex.offset.x -= dt * 1.15;
     }
   }
 }

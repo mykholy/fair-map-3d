@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 64" data-venue-name="Tech Expo Hall B" data-scale-meters="1.0">
+  <rect x="0" y="0" width="96" height="64" fill="#f8fafc"/>
+  <line x1="2" y1="2" x2="94" y2="2" class="wall"/>
+  <line x1="94" y1="2" x2="94" y2="62" class="wall"/>
+  <line x1="2" y1="62" x2="94" y2="62" class="wall"/>
+  <line x1="2" y1="2" x2="2" y2="62" class="wall"/>
+
+  <rect x="8" y="28" width="80" height="8" class="corridor" data-kind="corridor"/>
+
+  <rect id="A-01" x="10" y="10" width="12" height="10" data-section="A" data-code="A-01"/>
+  <text x="16" y="15">A-01 Cloud Pavilion</text>
+
+  <rect id="A-02" x="26" y="10" width="12" height="10" data-section="A" data-code="A-02"/>
+  <text x="32" y="15">A-02 AI Robotics</text>
+
+  <rect id="A-03" x="42" y="10" width="14" height="10" data-section="A" data-code="A-03"/>
+  <text x="49" y="15">A-03 Spatial Twins</text>
+
+  <rect id="B-01" x="10" y="42" width="14" height="10" data-section="B" data-code="B-01"/>
+  <text x="17" y="47">B-01 FinTech Hub</text>
+
+  <rect id="B-02" x="28" y="42" width="14" height="10" data-section="B" data-code="B-02"/>
+  <text x="35" y="47">B-02 Cyber Defense</text>
+
+  <rect id="B-03" x="46" y="42" width="14" height="10" data-section="B" data-code="B-03"/>
+
+  <circle id="fac-info-1" cx="72" cy="16" r="2.5" data-kind="facility" data-facility-type="info" data-name="Info Desk"/>
+  <circle id="fac-wc-1" cx="84" cy="16" r="2.5" data-kind="facility" data-facility-type="restroom" data-name="Restrooms"/>
+  <circle id="fac-cafe-1" cx="78" cy="46" r="3" data-kind="facility" data-facility-type="cafe" data-name="Specialty Cafe"/>
+
+  <rect id="gate-1" x="44" y="59" width="8" height="3" class="entrance" data-kind="gate" data-name="Main Gate 1"/>
+</svg>

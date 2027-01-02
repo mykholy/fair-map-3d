@@ -289,7 +289,7 @@ test.describe('Fair Map 3D v2.0 — Comprehensive E2E & Visual QA', () => {
     expect(studioResult.countAfterAdd).toBe(107);
     expect(studioResult.countAfterUndo).toBe(106);
     expect(studioResult.countAfterRedo).toBe(107);
-    expect(studioResult.schemaVersion).toBe('2.0.0');
+    expect(studioResult.schemaVersion).toBe('3.0.0');
     await page.screenshot({ path: join(SHOTS_DIR, '14-map-studio-authoring.png') });
 
     // WebGL Context Loss & Recovery Test

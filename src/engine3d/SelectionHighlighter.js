@@ -15,11 +15,23 @@ import * as THREE from 'three';
 const MAX_POOL_ITEMS = 32;
 
 export class SelectionHighlighter {
-  constructor({ assets, tracker, branding = {} }) {
+  constructor({ assets, tracker, branding = {}, floors = [] }) {
     this.assets = assets;
     this.tracker = tracker;
     this.accentHex = branding.destinationColor || '#ff5a1f';
     this.routeHex = branding.primaryColor || '#1565d8';
+    this.defaultFloorId = floors[0]?.id || 'F1';
+    this.baseFloorId = floors.some(f => f.id === 'F1') ? 'F1' : this.defaultFloorId;
+    this.floorElevMap = new Map(floors.map(f => [f.id, Number(f.elevation || 0)]));
+    this.exploded = false;
+    this.explodedOffset = 0;
+
+    this._lastSelected = null;
+    this._lastHovered = null;
+    this._lastSelectedId = null;
+    this._lastUserLoc = null;
+    this._lastFilterMatches = null;
+    this._lastSearchMatches = null;
 
     this.root = new THREE.Group();
     this.root.name = 'SelectionHighlights';
@@ -155,10 +167,28 @@ export class SelectionHighlighter {
   }
 
   getFloorY(floorId) {
-    return floorId === 'F2' ? 5.68 : 0;
+    const fId = floorId || this.defaultFloorId;
+    const baseElev = this.floorElevMap.has(fId)
+      ? this.floorElevMap.get(fId)
+      : (fId === 'F2' ? 5.5 : 0);
+    const slabTop = fId !== this.baseFloorId ? 0.18 : 0;
+    const extra = (this.exploded && fId !== this.baseFloorId) ? this.explodedOffset : 0;
+    return baseElev + slabTop + extra;
+  }
+
+  setExploded(enabled, extraOffset = 8.0) {
+    this.exploded = Boolean(enabled);
+    this.explodedOffset = this.exploded ? extraOffset : 0;
+    if (this._lastSelected) this.setSelected(this._lastSelected);
+    if (this._lastHovered) this.setHovered(this._lastHovered, this._lastSelectedId);
+    if (this._lastUserLoc) this.setUserLocation(this._lastUserLoc);
+    if (this._lastFilterMatches) this.setFilterMatches(this._lastFilterMatches);
+    if (this._lastSearchMatches) this.setSearchMatches(this._lastSearchMatches, this._lastSelectedId);
   }
 
   setSelected(target) {
+    this._lastSelected = target || null;
+    this._lastSelectedId = target?.id || null;
     if (!target) {
       this.selGroup.visible = false;
       return;
@@ -185,6 +215,8 @@ export class SelectionHighlighter {
   }
 
   setHovered(target, selectedId = null) {
+    this._lastHovered = target || null;
+    this._lastSelectedId = selectedId;
     if (!target || target.id === selectedId) {
       this.hoverPad.visible = false;
       return;
@@ -202,6 +234,7 @@ export class SelectionHighlighter {
   }
 
   setUserLocation(target) {
+    this._lastUserLoc = target || null;
     if (!target) {
       this.meGroup.visible = false;
       return;
@@ -217,6 +250,7 @@ export class SelectionHighlighter {
   }
 
   setFilterMatches(facilities) {
+    this._lastFilterMatches = facilities || null;
     this.activeFilterPickables = [];
     for (let i = 0; i < this.filterPool.length; i++) {
       const slot = this.filterPool[i];
@@ -235,6 +269,8 @@ export class SelectionHighlighter {
   }
 
   setSearchMatches(booths, selectedId = null) {
+    this._lastSearchMatches = booths || null;
+    this._lastSelectedId = selectedId;
     for (let i = 0; i < this.searchPool.length; i++) {
       const mesh = this.searchPool[i];
       const b = booths?.[i];

@@ -1,0 +1,287 @@
+openapi: 3.1.0
+info:
+  title: Nazzem Spatial Engine v3.2 — Standalone Reference Server API (`server.mjs`)
+  version: 3.2.0
+  description: >
+    Lightweight local/daemon API contract implemented directly by `server.mjs` for standalone Forge/Docker
+    deployments (distinct from the multi-tenant Laravel `Arrays-sa/naz-api` contract in `docs/v3/openapi.yaml`).
+servers:
+  - url: http://localhost:4173
+    description: Standalone Node Reference Server (`PORT=4173 node server.mjs`)
+
+components:
+  securitySchemes:
+    StudioAdminBearer:
+      type: http
+      scheme: bearer
+      description: High-entropy `STUDIO_ADMIN_TOKEN` verified via `crypto.timingSafeEqual`.
+  schemas:
+    PublishVenueRequest:
+      type: object
+      required:
+        - dataset
+      properties:
+        venueId:
+          type: string
+          description: Target venue identifier (required on `/api/studio/publish`, optional when passed in URL path).
+        expectedRevision:
+          type: integer
+          minimum: 1
+          description: Expected currently committed server revision when `If-Match` header is not supplied.
+        label:
+          type: string
+          maxLength: 96
+          description: Human-readable revision label.
+        actor:
+          type: string
+          maxLength: 64
+          description: Studio operator label recorded in the audit log.
+        dataset:
+          type: object
+          description: Complete normalized venue dataset (`venue`, `booths`, `facilities`, `navGraph`).
+    RollbackVenueRequest:
+      type: object
+      properties:
+        revision:
+          type: integer
+          minimum: 1
+          description: Target historical revision number to restore (defaults to previous revision if omitted).
+        expectedRevision:
+          type: integer
+          minimum: 1
+          description: Expected currently committed server revision when `If-Match` header is not supplied.
+        actor:
+          type: string
+          maxLength: 64
+          description: Studio operator label recorded in the audit log.
+    AiGuideRequest:
+      type: object
+      required:
+        - query
+      properties:
+        query:
+          type: string
+          maxLength: 400
+          description: Visitor natural-language spatial query (Arabic dialects, MSA, or English).
+        lang:
+          type: string
+          enum: [ar, en]
+          default: ar
+        venueContext:
+          type: object
+          description: Sanitized active venue metadata, floor summaries, facility types, and matched entity candidates.
+    PdfIngestRequest:
+      type: object
+      required:
+        - pdfBase64
+      properties:
+        pdfBase64:
+          type: string
+          description: Base64-encoded PDF document or `data:application/pdf;base64,...` URI (8 MiB encoded JSON request-body budget; ~6 MiB decoded PDF binary ceiling allowing for Base64 and JSON overhead).
+        page:
+          type: integer
+          minimum: 1
+          maximum: 50
+          default: 1
+        dpi:
+          type: integer
+          minimum: 72
+          maximum: 220
+          default: 144
+
+paths:
+  /api/health:
+    get:
+      summary: Runtime health, commit SHA, storage driver, and server AI configuration check
+      responses:
+        '200':
+          description: Healthy server response
+  /api/venues:
+    get:
+      summary: List bundled multi-industry venue presets
+      responses:
+        '200':
+          description: Array of venue summaries
+  /api/venues/{venueId}/published:
+    get:
+      summary: Fetch latest server-published venue dataset (used automatically by fresh browsers)
+      parameters:
+        - name: venueId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: "Published venue dataset (`published: true, dataset: {...}`) or clean unpublished status (`published: false, dataset: null`)"
+        '404':
+          description: "Returned by Nginx `@api_static_mode` (`status: static_mode`) when deployed without the optional Node daemon"
+        '500':
+          description: "Persisted venue store is unreadable or corrupted (`STORAGE_CORRUPTED_OR_UNREADABLE`)"
+  /api/venues/{venueId}/revisions:
+    get:
+      summary: List atomic server-persisted revision history for a venue
+      security:
+        - StudioAdminBearer: []
+      parameters:
+        - name: venueId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Revision history list (without full raw datasets)
+        '401':
+          description: Missing or invalid `STUDIO_ADMIN_TOKEN`
+        '500':
+          description: Persisted venue store is unreadable or corrupted (`STORAGE_CORRUPTED_OR_UNREADABLE`)
+  /api/venues/{venueId}/publish:
+    post:
+      summary: Validate and atomically publish a venue revision with serialized per-venue Optimistic Concurrency Control
+      security:
+        - StudioAdminBearer: []
+      parameters:
+        - name: venueId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: If-Match
+          in: header
+          required: false
+          description: Required positive integer precondition once revision >= 1 exists on the server (unless `expectedRevision` is supplied in the JSON body).
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PublishVenueRequest'
+      responses:
+        '200':
+          description: Published revision metadata (`persistenceMode = server-persisted`)
+        '400':
+          description: Malformed JSON, venue ID mismatch, or invalid `If-Match` / `expectedRevision` format
+        '401':
+          description: Missing or invalid `STUDIO_ADMIN_TOKEN`
+        '409':
+          description: Optimistic concurrency `REVISION_CONFLICT` or `REVISION_PRECONDITION_REQUIRED`
+        '413':
+          description: Request payload exceeds body byte limit
+        '422':
+          description: Topological, obstacle-crossing, reachability, or scale-calibration `VALIDATION_FAILED`
+        '500':
+          description: Persisted venue store is unreadable or corrupted (`STORAGE_CORRUPTED_OR_UNREADABLE`)
+  /api/venues/{venueId}/rollback:
+    post:
+      summary: Atomically roll back a venue to a previous server-persisted revision with serialized OCC
+      security:
+        - StudioAdminBearer: []
+      parameters:
+        - name: venueId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: If-Match
+          in: header
+          required: false
+          description: Required positive integer precondition matching current server revision (unless `expectedRevision` is supplied in the JSON body).
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RollbackVenueRequest'
+      responses:
+        '200':
+          description: Restored revision dataset and metadata
+        '400':
+          description: Invalid `If-Match` or `expectedRevision` format
+        '401':
+          description: Unauthorized
+        '404':
+          description: Target revision or published history not found
+        '409':
+          description: Optimistic concurrency `REVISION_CONFLICT` or `REVISION_PRECONDITION_REQUIRED`
+        '500':
+          description: Persisted venue store is unreadable or corrupted (`STORAGE_CORRUPTED_OR_UNREADABLE`)
+  /api/studio/publish:
+    post:
+      summary: Publish endpoint alias accepting `venueId` inside the JSON body with identical OCC rules
+      security:
+        - StudioAdminBearer: []
+      parameters:
+        - name: If-Match
+          in: header
+          required: false
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PublishVenueRequest'
+      responses:
+        '200':
+          description: Published revision metadata
+        '400':
+          description: Missing `venueId`, malformed JSON, or invalid precondition format
+        '401':
+          description: Missing or invalid `STUDIO_ADMIN_TOKEN`
+        '409':
+          description: Optimistic concurrency `REVISION_CONFLICT` or `REVISION_PRECONDITION_REQUIRED`
+        '413':
+          description: Request payload exceeds body byte limit
+        '422':
+          description: Topological or scale-calibration `VALIDATION_FAILED`
+  /api/books:
+    get:
+      summary: Search exhibition book catalog by Arabic/English title, author, publisher, or ISBN
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Matching catalog records
+  /api/ai/guide:
+    post:
+      summary: Server-side LLM spatial tool-calling proxy (`NAZZEM_AI_API_KEY`) with deterministic fallback
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AiGuideRequest'
+      responses:
+        '200':
+          description: Grounded tool call (`provider = server-llm`) or local fallback indicator (`provider = local-deterministic`)
+        '400':
+          description: Missing query or malformed JSON payload
+        '413':
+          description: Request payload exceeds AI body byte limit
+        '429':
+          description: Rate limit exceeded (`Retry-After` header included)
+  /api/ingest/pdf:
+    post:
+      summary: Rasterize a PDF floor-plan page and extract embedded text bounding boxes (`pdftoppm` + `pdftotext`)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PdfIngestRequest'
+      responses:
+        '200':
+          description: PNG data URL, dimensions, and normalized text labels
+        '400':
+          description: Invalid PDF buffer or malformed JSON
+        '413':
+          description: PDF payload exceeds size budget
+        '422':
+          description: Requested page out of range or Poppler rasterization error
+        '429':
+          description: Rate limit exceeded (`Retry-After` header included)
+        '501':
+          description: Poppler utilities unavailable on host
+
