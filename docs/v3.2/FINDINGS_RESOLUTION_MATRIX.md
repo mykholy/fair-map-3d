@@ -2,9 +2,9 @@
 
 **Repository:** `mykholy/fair-map-3d`  
 **Pull Request:** [PR #2](https://github.com/mykholy/fair-map-3d/pull/2) (`feature/nazzem-spatial-engine-v3`)  
-**Reviewed Baselines:** Round-1 `858d86a1d467fe6540957ebffd44c926bcff8acb` + Round-2 `785e99ab9ce08c38a34ee3f66971be0b5f10d024`  
-**CodeRabbit Reviews Covered:** Round-1 [`#pullrequestreview-6583886830`](https://github.com/mykholy/fair-map-3d/pull/2#pullrequestreview-6583886830) (`+ 6583891575, 6583896524, 6583905277`) & Round-2 [`#pullrequestreview-6586965142`](https://github.com/mykholy/fair-map-3d/pull/2#pullrequestreview-6586965142) (`+ 6586970054`)  
-**Total Actionable Findings Audited:** **131 Findings (`30 Major`, `97 Minor`, `4 Review-Body`) — `131` Accepted & Fixed, `0` Rejected**
+**Reviewed Baselines:** Round-1 `858d86a1d467fe6540957ebffd44c926bcff8acb` + Round-2 `785e99ab9ce08c38a34ee3f66971be0b5f10d024` + Round-3 `937bd613960bdba0dacc5925bd37694fc215d1b2`  
+**CodeRabbit Reviews Covered:** Round-1 [`#pullrequestreview-6583886830`](https://github.com/mykholy/fair-map-3d/pull/2#pullrequestreview-6583886830) (`+ 6583891575, 6583896524, 6583905277`), Round-2 [`#pullrequestreview-6586965142`](https://github.com/mykholy/fair-map-3d/pull/2#pullrequestreview-6586965142) (`+ 6586970054`), & Round-3 [`#pullrequestreview-6587258619`](https://github.com/mykholy/fair-map-3d/pull/2#pullrequestreview-6587258619)  
+**Total Actionable Findings Audited:** **145 Findings (`34 Major`, `107 Minor`, `4 Review-Body/Nitpick`) — `145` Accepted & Fixed, `0` Rejected**
 
 ---
 
@@ -18,7 +18,9 @@
 | **Round-2 (`785e99a`) — Inline Major Findings** | 11 | **11** | 0 | **11 / 11** |
 | **Round-2 (`785e99a`) — Inline Minor Findings** | 27 | **27** | 0 | **27 / 27** |
 | **Round-2 (`785e99a`) — Review-Body Minor** | 1 | **1** | 0 | **1 / 1** |
-| **Grand Total** | **131** | **131** | **0** | **131 / 131** |
+| **Round-3 (`937bd61`) — Inline & Outside-Diff Major** | 4 | **4** | 0 | **4 / 4** |
+| **Round-3 (`937bd61`) — Inline & Review-Body Minor** | 10 | **10** | 0 | **10 / 10** |
+| **Grand Total** | **145** | **145** | **0** | **145 / 145** |
 
 ---
 
@@ -171,3 +173,24 @@
 | R2-37 | Minor | `5119713471` | `tests/unit-v32-nginx-forge.test.mjs` | Forge rollback test checked `.release-sha` log without executing versioned backend code behavior across failure recovery. | Commits distinct `RELEASE_BEHAVIOR_MARKER` values in `server.mjs` across Releases A/B/C, runs a live supervised `backend_current/server.mjs` daemon, and verifies `/api/health` returns `releaseMarker: 'release-A-backend-v1'` after Release B rolls back. | `tests/unit-v32-nginx-forge.test.mjs` |
 | R2-38 | Minor | `5119713473` | `tests/unit-v32-regressions.test.mjs` | `closedEdges` worker test fell back synchronously under Node because `globalThis.Worker` was unset. | Exported `handleWorkerMessage` from `RouteWorker.js`, wired a `structuredClone` Worker harness in Test 1, and asserted `workerClosed.fromWorker === true` before `workerClosed.route === null`. | `tests/unit-v32-regressions.test.mjs` (§1) |
 | R2-B1 | Review-Body Minor | `review-6586965142` | `docs/v3.1/AI_INGESTION_REPORT.md` & `tests/unit-v32-regressions.test.mjs` | Noisy `320×160` LCG fixture modified `2,074 / 51,200` pixels (`4.05%`: `2,058` dark + `16` light), whereas table disclosed `3.5%`. | Asserted exact `2,074` (`2,058` dark + `16` light) modified pixel counts in `tests/unit-v32-regressions.test.mjs` (§2F.2) and reported exact `4.05%` distribution in `AI_INGESTION_REPORT.md`. | `tests/unit-v32-regressions.test.mjs` (§2F.2) |
+
+---
+
+## 4. Round-3 Findings on `937bd61` (`12 Inline + 2 Review-Body = 14 / 14`)
+
+| # | Severity | Comment ID | Target File | Finding Summary | Round-3 Hardening Resolution | Verification |
+| :-: | :---: | :---: | :--- | :--- | :--- | :--- |
+| R3-1 | Minor | `5119965109` | `server.mjs` | Empty `reclaimDir` left after a crash prior to `reclaimer.json` could block future venue updates. | Replaced userspace pathname lockfiles and `reclaimDir` markers with operating-system kernel-released `flock(2)` (`LOCK_EX`) file-descriptor locks that require zero reclaim markers. | `tests/unit-v32-regressions.test.mjs` (§6F.4) |
+| R3-2 | **Major** | `5119965113` | `server.mjs` | Pathname-based `rm(reclaimDir)` could remove a concurrent replacement reclaimer marker and admit overlapping commits. | Eliminated pathname deletion entirely: all processes lock `storage/locks/<venueId>.lock` via kernel `flock(2)` (`LOCK_EX`), and the `LOCK_EX`-holding process executes the atomic `rename(2)` commit directly while holding the open descriptor. | `tests/unit-v32-regressions.test.mjs` (§6F.2 & §6F.4) |
+| R3-3 | Minor | `5119965116` | `src/data/VenueSchema.js` | `validateVenueDataset` checked raw `ent.y` (`1.2 m` offset) against `28 m` instead of the router's projected `0.22 / safeScale` endpoint. | Added `projectBoothEntranceEndpoint` matching `WayfindingEngine.getExactEntrancePoint` before `connectorReachableFromNode` while preserving the `28 m` limit. | `tests/unit-v32-regressions.test.mjs` (§7C) |
+| R3-4 | Minor | `5119965118` | `src/extensions/SpatialExtensions.js` | Registering one adapter object under two IDs (`ble-primary` and `ble-alias`) skipped pending serialization and stopped the active alias. | Keyed `_pendingByProvider` and `_providerOwnerToken` by adapter object identity instead of registration ID. | `tests/unit-v32-regressions.test.mjs` (§7G) |
+| R3-5 | **Major** | `5119965124` | `src/data/VenueSchema.js` & `src/ingestion/FloorPlanIngestionPipeline.js` | Retaining separate gate-accessible wings conflicted with `validateVenueDataset`'s single-origin BFS, flagging secondary wings as disconnected. | Seeded `validateVenueDataset` BFS from `defaultOrigin` plus all non-emergency public entrance gates so every gate-accessible wing validates cleanly while sealed cavities remain flagged. | `tests/unit-v32-regressions.test.mjs` (§7A) |
+| R3-6 | Minor | `5119965128` | `src/ingestion/FloorPlanIngestionPipeline.js` | `nearestId` scanned all obstacles across all nodes when entries overlapped neighbors (`1.9–6.8 s` on `900–1,444` dense units). | Added a bounded 2D spatial obstacle grid + distance-only top-16 candidate pass (`selectNearestUnblockedNode`) reducing `900`-unit graph generation to `< 50 ms`. | `tests/unit-v32-regressions.test.mjs` (§7B) |
+| R3-7 | Minor | `5119965131` | `src/navigation/WayfindingEngine.js` | `eLen <= minOverlap` (`0.35 m`) skipped short closed edges completely during connector validation. | Rejected only degenerate edges (`<= 1e-5 / safeScale`) and capped overlap tolerance to `Math.min(minOverlap, eLen * 0.45, segLen * 0.45)` in both router and validator. | `tests/unit-v32-regressions.test.mjs` (§7D) |
+| R3-8 | **Major** | `5119965132` | `src/navigation/WayfindingEngine.js` | `getExactEntrancePoint` ignored `chosenDoor` for facilities, ending accessible routes at an inaccessible `item.entry`. | Returned `[Number(chosenDoor.x), Number(chosenDoor.y), floorId]` when `chosenDoor` coordinates are supplied before falling back to `item.entry`. | `tests/unit-v32-regressions.test.mjs` (§7E) |
+| R3-9 | Minor | `5119965136` | `src/state.js` & `src/FairMapEngine.js` | Unconditional QR-first resolution let a facility's `qrId: 'OF-101'` hijack canonical SDK calls like `selectEntity('OF-101')`. | Separated `qrMode: true` (`?qr=`, `?checkpoint=`, `qrId` overrides -> stored `qrId` first) from canonical lookup (`selectEntity`, `calculateRoute` -> canonical `id`/`code` first, then stored `qrId`, then legacy prefix alias). | `tests/unit-v32-regressions.test.mjs` (§6A & §7H) |
+| R3-10 | Minor | `5119965140` | `src/ui/UIController.js` | `recomputeActiveRoute` checked `route.isMultiStop` before `pendingReq`, aborting a pending single-destination route on language change. | Prioritized `pendingReq.kind` and `pendingReq.fromId`/`toId` over the installed route when a request is pending. | `src/ui/UIController.js` |
+| R3-11 | Minor | `5119965143` | `src/ui/UIController.js` | Re-rendering the visit panel aborted a restarted `Start Visit Route` request via the shared cancellation slot and dropped the `route` panel transition. | Isolated background visit-preview requests on `_beginVisitPreviewRequest()` / `_visitPreviewSeq` and preserved `openRoutePanel: true` across `recomputeActiveRoute`. | `src/ui/UIController.js` |
+| R3-12 | Minor | `5119965146` | `tests/unit-v32-nginx-forge.test.mjs` | Failure-recovery tests checked `/api/health` without asserting the resolved `backend_current` symlink target. | Added `readlink(backend_current)` assertions immediately after both failed deployment (`shaA`) and failed synchronized rollback (`shaC`). | `tests/unit-v32-nginx-forge.test.mjs` |
+| R3-OD1 | **Outside-Diff Major** | `review-6587258619` | `src/navigation/WayfindingEngine.js` | `optimizeVisitOrder` copied `dist[i][j]` into `dist[j][i]`, allowing one-way corridors (`S->X, S->Y, Y->X`) to flip routable `[Y, X]` into unroutable `[X, Y]`. | Evaluated every ordered pair `dist[i][j]` independently (`Infinity` when unreachable), rejected infeasible 2-Opt tours, and retained the supplied order when no feasible improvement exists. | `tests/unit-v32-regressions.test.mjs` (§7F) |
+| R3-B1 | Review-Body Minor | `review-6587258619` | `src/ingestion/FloorPlanIngestionPipeline.js` | `mergeFloorIntoVenue` remapped facility `navNodeId`s via `nodeIdMap` but left `venue.gates[i].navNodeId` unremapped. | Remapped `nextGate.navNodeId` via `nodeIdMap.get(g.navNodeId)` (with `nearestNewNodeId` fallback) in `mergeFloorIntoVenue` to match its paired facility record. | `tests/unit-v32-regressions.test.mjs` (§7A) |

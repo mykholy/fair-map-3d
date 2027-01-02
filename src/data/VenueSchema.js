@@ -785,21 +785,32 @@ function isSimpleValidPolygon(poly) {
 }
 
 function segmentCrossesBox(x1, y1, x2, y2, minX, minY, maxX, maxY) {
+  if ((x1 < minX && x2 < minX) || (x1 > maxX && x2 > maxX) || (y1 < minY && y2 < minY) || (y1 > maxY && y2 > maxY)) {
+    return false;
+  }
   let t0 = 0;
   let t1 = 1;
   const dx = x2 - x1;
   const dy = y2 - y1;
-  const checks = [[-dx, x1 - minX], [dx, maxX - x1], [-dy, y1 - minY], [dy, maxY - y1]];
-  for (const [p, q] of checks) {
-    if (Math.abs(p) < 1e-8) {
-      if (q < 0) return false;
+  const clip = (p, q) => {
+    if (Math.abs(p) < 1e-8) return q >= 0;
+    const r = q / p;
+    if (p < 0) {
+      if (r > t1) return false;
+      if (r > t0) t0 = r;
     } else {
-      const r = q / p;
-      if (p < 0) { if (r > t1) return false; if (r > t0) t0 = r; }
-      else { if (r < t0) return false; if (r < t1) t1 = r; }
+      if (r < t0) return false;
+      if (r < t1) t1 = r;
     }
-  }
-  return t0 <= t1;
+    return true;
+  };
+  return (
+    clip(-dx, x1 - minX) &&
+    clip(dx, maxX - x1) &&
+    clip(-dy, y1 - minY) &&
+    clip(dy, maxY - y1) &&
+    t0 <= t1
+  );
 }
 
 /**
@@ -942,13 +953,46 @@ export function validateVenueDataset(dataset, options = {}) {
 
   const visited = new Set();
   if (dataset.navgraph.nodes.length > 0) {
-    const defaultOrigin = dataset.facilities.find(f => f.id === dataset.venue.defaultOriginId) || dataset.facilities[0];
-    const startNodeId = defaultOrigin?.navNodeId && nodeMap.has(defaultOrigin.navNodeId)
-      ? defaultOrigin.navNodeId
-      : dataset.navgraph.nodes[0].id;
+    const safeScale = (Number.isFinite(dataset.coordinateScale) && dataset.coordinateScale > 0) ? dataset.coordinateScale : 1.0;
 
-    const queue = [startNodeId];
-    visited.add(startNodeId);
+    // Seed reachability from defaultOrigin AND every non-emergency public entrance gate so multi-gate divided wings validate cleanly (R3 #5)
+    const resolveSeedNodeId = (seedItem) => {
+      if (!seedItem) return null;
+      if (seedItem.navNodeId && nodeMap.has(seedItem.navNodeId)) return seedItem.navNodeId;
+      const sx = Number(seedItem.entry?.[0] ?? seedItem.x);
+      const sy = Number(seedItem.entry?.[1] ?? seedItem.y);
+      const sFl = seedItem.floorId || 'F1';
+      let bestId = null, bestD = Infinity;
+      for (const n of dataset.navgraph.nodes) {
+        if ((n.floorId || 'F1') !== sFl) continue;
+        const d = Math.hypot(n.x - sx, n.y - sy);
+        if (d < bestD) { bestD = d; bestId = n.id; }
+      }
+      return bestId;
+    };
+
+    const queue = [];
+    const addSeedNode = (nid) => {
+      if (nid && nodeMap.has(nid) && !visited.has(nid)) {
+        visited.add(nid);
+        queue.push(nid);
+      }
+    };
+
+    const defaultOrigin = dataset.facilities.find(f => f.id === dataset.venue.defaultOriginId) || dataset.facilities[0];
+    addSeedNode(resolveSeedNodeId(defaultOrigin));
+    for (const g of (dataset.venue?.gates || [])) {
+      if (g.emergency) continue;
+      addSeedNode(resolveSeedNodeId(g));
+    }
+    for (const f of (dataset.facilities || [])) {
+      if (f.type !== 'gate' || f.emergency) continue;
+      addSeedNode(resolveSeedNodeId(f));
+    }
+    if (queue.length === 0) {
+      addSeedNode(dataset.navgraph.nodes[0].id);
+    }
+
     while (queue.length > 0) {
       const cur = queue.shift();
       for (const nxt of (adj.get(cur) || [])) {
@@ -962,7 +1006,6 @@ export function validateVenueDataset(dataset, options = {}) {
       if (!visited.has(n.id)) disconnectedNodes.push(n.id);
     }
 
-    const safeScale = (Number.isFinite(dataset.coordinateScale) && dataset.coordinateScale > 0) ? dataset.coordinateScale : 1.0;
     const floorEdgesMap = new Map();
     for (const e of dataset.navgraph.edges) {
       if (e.transitionType) continue;
@@ -998,7 +1041,8 @@ export function validateVenueDataset(dataset, options = {}) {
       const sdx = x2 - x1, sdy = y2 - y1;
       const segLen = Math.hypot(sdx, sdy);
       const minOv = 0.25 / safeScale;
-      if (segLen > minOv && fEdges.length > 0) {
+      const degenEps = 1e-5 / safeScale;
+      if (segLen > degenEps && fEdges.length > 0) {
         const edgeAllows = (ge, cosT) => {
           if (ge.closed || ge.restricted) return false;
           if (ge.oneWay) {
@@ -1010,10 +1054,11 @@ export function validateVenueDataset(dataset, options = {}) {
         const overlapOnSeg = (ge) => {
           const edx = ge.nB.x - ge.nA.x, edy = ge.nB.y - ge.nA.y;
           const eLen = Math.hypot(edx, edy);
-          if (eLen < 1e-6) return null;
+          if (eLen <= degenEps) return null;
+          const effMinOv = Math.min(minOv, eLen * 0.45, segLen * 0.45);
           const eux = edx / eLen, euy = edy / eLen;
           const cosT = (sdx * eux + sdy * euy) / segLen;
-          if (Math.abs(cosT) < 0.90) return null;
+          if (Math.abs(cosT) < 0.85) return null;
           const halfW = Math.min(1.5 / safeScale, Math.max(0.6 / safeScale, (ge.aisleWidth || 4) * 0.3));
           if (Math.abs((x1 - ge.nA.x) * euy - (y1 - ge.nA.y) * eux) > halfW) return null;
           if (Math.abs((x2 - ge.nA.x) * euy - (y2 - ge.nA.y) * eux) > halfW) return null;
@@ -1022,7 +1067,7 @@ export function validateVenueDataset(dataset, options = {}) {
           const sB = (ge.nB.x - x1) * sux + (ge.nB.y - y1) * suy;
           const spanStart = Math.max(0, Math.min(sA, sB));
           const spanEnd = Math.min(segLen, Math.max(sA, sB));
-          if (spanEnd - spanStart <= minOv) return null;
+          if (spanEnd - spanStart <= effMinOv) return null;
           return { cosT, spanStart, spanEnd };
         };
         const eps = Math.max(1e-4, 0.02 / safeScale);
@@ -1052,6 +1097,20 @@ export function validateVenueDataset(dataset, options = {}) {
       return false;
     };
 
+    const projectBoothEntranceEndpoint = (b, aisleNode, chosenDoor) => {
+      const open = chosenDoor?.side ? [chosenDoor.side] : (b.openSides || ['south']);
+      const padX = Math.min(0.4 / safeScale, (b.w || 1) * 0.25);
+      const padY = Math.min(0.4 / safeScale, (b.d || 1) * 0.25);
+      const out = 0.22 / safeScale;
+      let ex = Math.max(b.x + padX, Math.min(b.x + b.w - padX, chosenDoor?.x ?? aisleNode.x));
+      let ey = Math.max(b.y + padY, Math.min(b.y + b.d - padY, chosenDoor?.y ?? aisleNode.y));
+      if (open.includes('south')) ey = +(b.y + b.d + out).toFixed(2);
+      else if (open.includes('north')) ey = +(b.y - out).toFixed(2);
+      else if (open.includes('east')) ex = +(b.x + b.w + out).toFixed(2);
+      else if (open.includes('west')) ex = +(b.x - out).toFixed(2);
+      return [ex, ey];
+    };
+
     const connectorReachableFromNode = (nodeX, nodeY, doorX, doorY, floorId, boothId) => {
       const distMeters = Math.hypot(doorX - nodeX, doorY - nodeY) * safeScale;
       if (distMeters <= 0.3) return true;
@@ -1072,16 +1131,19 @@ export function validateVenueDataset(dataset, options = {}) {
       return false;
     };
 
-    const findClosestReachable = (x, y, floorId, boothId) => {
+    const findClosestReachable = (b, ent, floorId) => {
       let bestReachable = null, bestReachableD = Infinity;
       let bestAny = null, bestAnyD = Infinity;
       for (const n of dataset.navgraph.nodes) {
         if (n.floorId !== floorId) continue;
-        const dist = Math.hypot(n.x - x, n.y - y);
+        const dist = Math.hypot(n.x - ent.x, n.y - ent.y);
         if (dist < bestAnyD) { bestAnyD = dist; bestAny = n; }
-        if (dist < bestReachableD && visited.has(n.id) && connectorReachableFromNode(n.x, n.y, x, y, floorId, boothId)) {
-          bestReachableD = dist;
-          bestReachable = n;
+        if (dist < bestReachableD && visited.has(n.id)) {
+          const [px, py] = projectBoothEntranceEndpoint(b, n, ent);
+          if (connectorReachableFromNode(n.x, n.y, px, py, floorId, b.id)) {
+            bestReachableD = dist;
+            bestReachable = n;
+          }
         }
       }
       return (bestReachable || bestAny)?.id || null;
@@ -1090,16 +1152,19 @@ export function validateVenueDataset(dataset, options = {}) {
     for (const b of dataset.booths) {
       const entList = Array.isArray(b.entrances) && b.entrances.length > 0
         ? b.entrances
-        : [{ x: b.entry?.[0] ?? b.x, y: b.entry?.[1] ?? b.y, navNodeId: b.navNodeId }];
+        : [{ x: b.entry?.[0] ?? b.x, y: b.entry?.[1] ?? b.y, side: (b.openSides || ['south'])[0], navNodeId: b.navNodeId }];
       let hasReachableDoor = false;
       for (const ent of entList) {
         const nid = (ent.navNodeId && nodeMap.has(ent.navNodeId))
           ? ent.navNodeId
-          : ((b.navNodeId && nodeMap.has(b.navNodeId)) ? b.navNodeId : findClosestReachable(ent.x, ent.y, b.floorId, b.id));
+          : ((b.navNodeId && nodeMap.has(b.navNodeId)) ? b.navNodeId : findClosestReachable(b, ent, b.floorId));
         const nObj = nid ? nodeMap.get(nid) : null;
-        if (nObj && visited.has(nid) && connectorReachableFromNode(nObj.x, nObj.y, ent.x, ent.y, b.floorId, b.id)) {
-          hasReachableDoor = true;
-          break;
+        if (nObj && visited.has(nid)) {
+          const [projX, projY] = projectBoothEntranceEndpoint(b, nObj, ent);
+          if (connectorReachableFromNode(nObj.x, nObj.y, projX, projY, b.floorId, b.id)) {
+            hasReachableDoor = true;
+            break;
+          }
         }
       }
       if (!hasReachableDoor) {

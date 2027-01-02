@@ -210,6 +210,8 @@ test('P0.5 Real Nginx (/ and /map/, Security Headers, Anti-Spoof Rate Limit) & F
       [`${shaA}:release-A-live`, `${shaB}:release-B-candidate`, `${shaA}:release-A-live`],
       'Finding #2 & #37: Supervised backend executed Release B then restored and executed Release A backend code!'
     );
+    const backendLinkAfterAutoRollback = await readlink(join(siteDir, 'backend_current'));
+    assert.ok(backendLinkAfterAutoRollback.includes(shaA) && !backendLinkAfterAutoRollback.endsWith('.failed'), `R3 #12: backend_current restored to Release A (*-${shaA}), got ${backendLinkAfterAutoRollback}`);
     const liveBackendAfterRollback = await (await fetch(`http://127.0.0.1:${nodePort}/api/health`)).json();
     assert.equal(liveBackendAfterRollback.releaseMarker, 'release-A-live', 'Live backend after auto-rollback executes Release A code, not Release B checkout');
     assert.equal(liveBackendAfterRollback.commitSha, shaA);
@@ -365,6 +367,8 @@ test('P0.5 Real Nginx (/ and /map/, Security Headers, Anti-Spoof Rate Limit) & F
       syncRbFailed = true;
     }
     assert.equal(syncRbFailed, true, 'R2 #1: Failed synchronized rollback exits non-zero');
+    const backendLinkAfterFailedSyncRb = await readlink(join(siteDir, 'backend_current'));
+    assert.ok(backendLinkAfterFailedSyncRb.includes(shaC), `R3 #12: backend_current compensated back to Release C (*-${shaC}), got ${backendLinkAfterFailedSyncRb}`);
     const compensatedBackendC = await (await fetch(`${nginxBase}/api/health`)).json();
     assert.equal(compensatedBackendC.releaseMarker, 'release-C-healthy', 'R2 #1: Failed synchronized rollback compensated live backend back to Release C');
     assert.equal(compensatedBackendC.commitSha, shaC);

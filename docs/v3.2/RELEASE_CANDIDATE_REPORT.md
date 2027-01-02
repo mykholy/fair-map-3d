@@ -2,49 +2,49 @@
 
 **Repository:** [`mykholy/fair-map-3d`](https://github.com/mykholy/fair-map-3d)  
 **Pull Request:** [PR #2](https://github.com/mykholy/fair-map-3d/pull/2) (`feature/nazzem-spatial-engine-v3`)  
-**Reviewed Baselines:** Round-1 `858d86a1d467fe6540957ebffd44c926bcff8acb` + Round-2 `785e99ab9ce08c38a34ee3f66971be0b5f10d024`  
+**Reviewed Baselines:** Round-1 `858d86a1d467fe6540957ebffd44c926bcff8acb` + Round-2 `785e99ab9ce08c38a34ee3f66971be0b5f10d024` + Round-3 `937bd613960bdba0dacc5925bd37694fc215d1b2`  
 **Release Candidate Version:** `3.2.0`
 
 ---
 
 ## 1. Executive Release Summary
 
-Nazzem Spatial Engine `v3.2.0` resolves **all 131 actionable CodeRabbit findings (`30 Major`, `97 Minor`, `4 Review-Body`)** across Round-1 (`#pullrequestreview-6583886830` + overflow batches) and Round-2 (`#pullrequestreview-6586965142` + `6586970054`) without rebuilding working features or expanding scope unnecessarily.
+Nazzem Spatial Engine `v3.2.0` resolves **all 145 actionable CodeRabbit findings (`34 Major`, `107 Minor`, `4 Review-Body/Nitpick`)** across Round-1 (`#pullrequestreview-6583886830` + overflow batches), Round-2 (`#pullrequestreview-6586965142` + `6586970054`), and Round-3 (`#pullrequestreview-6587258619`) without rebuilding working features or expanding scope unnecessarily.
 
-Every P0, P1, and P2 requirement has been implemented and verified with automated negative regressions, multi-process concurrency and stale-lock reclamation races, clean-room + external C optical QR decoding (`/usr/bin/zbarimg`), live `/usr/sbin/nginx` + `deploy/forge-deploy.sh` private-backend & static automatic failure rollback, `requestAnimationFrame` vs. CPU render microbenchmarks, and cross-browser Playwright E2E testing across **Chromium, Firefox, and WebKit**.
+Every P0, P1, and P2 requirement has been implemented and verified with automated negative regressions, OS kernel-released `flock(2)` multi-process concurrency and `SIGKILL` recovery tests, clean-room + external C optical QR decoding (`/usr/bin/zbarimg`), live `/usr/sbin/nginx` + `deploy/forge-deploy.sh` private-backend & static automatic failure rollback, `requestAnimationFrame` vs. CPU render microbenchmarks, and cross-browser Playwright E2E testing across **Chromium, Firefox, and WebKit**.
 
 ---
 
 ## 2. P0 — Release Blockers Resolution & Negative Regression Evidence
 
-### P0.1 — All 131 CodeRabbit Findings Verified & Resolved
-- Full finding-by-finding resolution table: [`docs/v3.2/FINDINGS_RESOLUTION_MATRIX.md`](./FINDINGS_RESOLUTION_MATRIX.md) (`30 / 30 Major`, `97 / 97 Minor`, `4 / 4 Review-Body` resolved across Round-1 and Round-2).
+### P0.1 — All 145 CodeRabbit Findings Verified & Resolved
+- Full finding-by-finding resolution table: [`docs/v3.2/FINDINGS_RESOLUTION_MATRIX.md`](./FINDINGS_RESOLUTION_MATRIX.md) (`34 / 34 Major`, `107 / 107 Minor`, `4 / 4 Review-Body` resolved across Rounds 1, 2, and 3).
 
-### P0.2 — Route Endpoint Connector Graph-Restriction Enforcement (`Findings #14, R2-24, R2-38`)
+### P0.2 — Route Endpoint Connector Graph-Restriction Enforcement (`Findings #14, R2-24, R2-38, R3-7, R3-8, R3-OD1`)
 - **Root Cause Fixed:** Off-graph doorway connector candidates in `src/navigation/WayfindingEngine.js` previously checked geometric obstacles only, allowing connectors on small or dense graphs (`A = (10,10) -> B = (20,10)`) to bypass `oneWay`, `closed`, `restricted`, or wheelchair-inaccessible graph edges with `edgesUsedIds: []` and `geometryValid: true`.
-- **Fix:** Enforced authoritative `explicitNodeId` bindings, pre-filter nearest local node selection (`resolveLocalEntranceNode`), and interval-projected edge-restriction checks (`connectorViolatesEdgeRestrictions` requiring merged permitted sibling intervals to cover the **entire** disputed span rather than partial overlap), plus `Set` rehydration for `closedEdges` and `penalizedEdges` in `src/navigation/RouteWorker.js` (`Finding #13`, verified via an in-process `RouteWorker.js` harness with `fromWorker === true`).
-- **Exact Negative Regression Proof (`tests/unit-v32-regressions.test.mjs` §1 & §6C):**
+- **Fix:** Enforced authoritative `explicitNodeId` bindings, pre-filter nearest local node selection (`resolveLocalEntranceNode`), interval-projected edge-restriction checks (`connectorViolatesEdgeRestrictions` requiring merged permitted sibling intervals to cover the **entire** disputed span and capping short-edge tolerance relative to `eLen * 0.45` so short `<= 0.35 m` closed edges are never skipped), `chosenDoor` coordinate preservation on multi-entrance facilities (`getExactEntrancePoint`), asymmetric directed cost evaluation in `optimizeVisitOrder` across one-way corridors, and `Set` rehydration for `closedEdges`/`penalizedEdges` in `src/navigation/RouteWorker.js` (`fromWorker === true`).
+- **Exact Negative Regression Proof (`tests/unit-v32-regressions.test.mjs` §1, §6C & §7D–F):**
   - `A = (10,10) -> B = (20,10)` normal: **Pass (`route !== null`, `edgesUsedIds: ['AB']`, `geometryValid: true`)**.
   - `B -> A` against `oneWay` `A -> B`: **Rejected (`route === null`, `errorReason === 'UNREACHABLE_DESTINATION'`)**.
-  - `A -> B` with edge `AB` closed (sync & real `RouteWorker.js` path): **Rejected (`route === null`, `fromWorker === true`)**.
+  - `A -> B` with edge `AB` closed (sync & real `RouteWorker.js` path, plus short `0.3 m` closed edge): **Rejected (`route === null`, `fromWorker === true`)**.
   - `A -> B` closed (`20 m`) with partial `1 m` open sibling `AC`: **Rejected (`route === null`)**.
   - `A -> B` with edge `AB` `accessible: false` under `accessibleOnly: true`: **Rejected (`route === null`, `errorReason === 'NO_ACCESSIBLE_PATH'`)**.
   - `A -> B` through `restrictedAreas` zone: **Rejected (`route === null`)**.
 
-### P0.3 — Genuinely Atomic Single- & Multi-Process Optimistic Concurrency (`Findings #71, #72, #85, R2-9, R2-12, R2-13, R2-14`)
+### P0.3 — Genuinely Atomic Single- & Multi-Process Optimistic Concurrency (`Findings #71, #72, #85, R2-9, R2-12..14, R3-1, R3-2`)
 - **Fix (`server.mjs`):**
-  - Serializes the full `read -> validate -> If-Match / expectedRevision precondition check -> revision snapshot -> pre-commit lock-ownership check -> atomic temp-file rename` critical section per venue via `withVenueLock(venueId, fn)` combining in-process queueing and ownership-safe cross-process locks (`link(prepPath, lockPath)` with zero age-based eviction of live PIDs and exclusive per-inode `mkdir(${lockPath}.reclaim.${st.ino})` dead-owner takeover).
+  - Serializes the full `read -> validate -> If-Match / expectedRevision precondition check -> revision snapshot -> atomic temp-file rename` critical section per venue via `withVenueLock(venueId, fn)` combining in-process queueing and **operating-system kernel-released `flock(2)` (`LOCK_EX`) file-descriptor locks** (`storage/locks/<venueId>.lock`, never unlinked, zero pathname deletion races or reclaim markers, with the `LOCK_EX`-holding process executing the atomic `rename(2)` commit directly and releasing automatically on `SIGKILL` or pipe EOF).
   - Protects **both** `POST /api/studio/publish` (`/api/venues/:id/publish`) and `POST /api/venues/:id/rollback` equally (allowing initial publication of unpublished venues carrying imported revisions while enforcing preconditions once a store exists, honoring numeric `body.revision` rollback targets with `400`/`404` validation, and persisting bounded `actor` labels in `auditTrail`).
   - `readVenueStoreStrict` returns `null` **only** on `ENOENT`; corrupted JSON or unreadable store files return HTTP `500 STORAGE_CORRUPTED_OR_UNREADABLE` without overwriting or discarding retained history.
   - Embeds atomic `auditTrail` entries inside `<venueId>.json` and isolates external `.jsonl` append errors so committed publications return `200 OK` (`auditSynced: false, auditWarning`) instead of a false `500`.
 - **Concurrent Race Proof (`tests/unit-v32-regressions.test.mjs` §3 & §6F):**
-  - Single-process & multi-process concurrent publish/rollback (`Promise.all` across two Node server processes, including concurrent dead-PID lockfile reclamation): **Exact `1× 200 OK` + `1× 409 REVISION_CONFLICT`**.
-  - Live-owner lock backdated `60s` old: **Protected (`503 VENUE_LOCK_TIMEOUT`, zero eviction)**.
+  - Single-process & multi-process concurrent publish/rollback (`Promise.all` across two Node server processes): **Exact `1× 200 OK` + `1× 409 REVISION_CONFLICT`**.
+  - Live `flock` holder backdated `60s` old -> **`503 VENUE_LOCK_TIMEOUT`**, followed by `SIGKILL` crash + leftover empty `.reclaim.*` directory -> **immediate `200 OK` recovery**.
 
-### P0.4 — Map Validation, Millimeter Spatial Grid Bounding & Floor Merges (`Findings #38, #44–#47, #80, #87, R2-16, R2-22, R2-23`)
-- `validateVenueDataset` (`src/data/VenueSchema.js`) checks **both** architectural walls and booth interiors in `edgesCrossingObstacles`, accepts `WayfindingEngine`'s direct and orthogonal L-jog terminal connectors around partial walls (`R2-16`), and treats both `edgesCrossingObstacles` and `unreachableDestinations` as publication blockers by default.
+### P0.4 — Map Validation, Millimeter Spatial Grid Bounding & Floor Merges (`Findings #38, #44–#47, #80, #87, R2-16, R2-22..23, R3-3, R3-5, R3-6, R3-B1`)
+- `validateVenueDataset` (`src/data/VenueSchema.js`) seeds BFS reachability from `defaultOrigin` plus all non-emergency public entrance gates (`R3-5`), projects booth doorway endpoints identically to `WayfindingEngine.getExactEntrancePoint` (`R3-3`), accepts orthogonal L-jog connectors around partial walls (`R2-16`), checks both architectural walls and booth interiors in `edgesCrossingObstacles`, and blocks invalid maps from publishing.
 - `WayfindingEngine` bounds spatial grid allocation via scale-aware `gridCellSize = Math.max(1e-3, 12 / safeScale, maxVenueSpan / 96)`, `MAX_GRID_CELLS_PER_ITEM = 256` (`oversizedObstaclesByFloor`), and `MAX_GRID_QUERY_CELLS = 256` fallback scans—verified on a `120,000 × 80,000` mm dataset (`coordinateScale: 0.001`) in `tests/unit-v32-regressions.test.mjs` (§2A).
-- `FloorPlanIngestionPipeline` retains all floor-gate-accessible walkable components (`R2-22`), rejects uncalibrated floor merges (`UNCALIBRATED_FLOOR_MERGE`), rescales imported coordinates/distances by `srcScale / dstScale` while preserving metric `aisleWidth` for `1.35 m` wheelchair checks (`R2-23`), replaces target-floor `restrictedAreas`, and allocates collision-free IDs (`tests/unit-v32-regressions.test.mjs` §2E & §6D).
+- `FloorPlanIngestionPipeline` spatially indexes obstacles + top-16 nearest node candidates in `buildCandidateNavGraph` (`R3-6`), retains all floor-gate-accessible walkable components (`R2-22`), rejects uncalibrated floor merges (`UNCALIBRATED_FLOOR_MERGE`), rescales imported coordinates/distances while preserving metric `aisleWidth` (`R2-23`), remaps merged gate `navNodeId`s (`R3-B1`), replaces target-floor `restrictedAreas`, and allocates collision-free IDs (`tests/unit-v32-regressions.test.mjs` §2E, §6D & §7A–B).
 
 ### P0.5 — Live Nginx & Forge Atomic Deployment + Automatic Rollback (`Findings #53, #57, #58, #83, #84, R2-1, R2-2, R2-37`)
 - `deploy/forge-deploy.sh` reads `FORGE_SITE_BRANCH`, stages **both** public static bundles (`releases/<stamp>-<sha>` -> `public_dist`) and private versioned backend snapshots (`backend_releases/<stamp>-<sha>` -> `backend_current`), uses a unified `sync_backend` predicate across activation, compensation, and health verification, keeps `storage/` isolated outside `releases/`, and executes **`restore_previous_on_failure`** (restoring `public_dist`, `backend_current`, `.release-sha`, and restarting the supervised daemon on the restored backend code before verifying `BACKEND_HEALTHCHECK_URL`) whenever post-activation health verification fails.

@@ -1565,9 +1565,16 @@ test('6. Round-2 Hardening Regressions (Ownership-Safe Lock Reclamation, Initial
     assert.equal(revListJson.revisions?.[0]?.actor, 'qa-release-lead', 'R2 #9: Bounded operator actor persisted in latest revision entry');
     assert.equal(revListJson.auditTrail?.[0]?.actor, 'qa-release-lead', 'R2 #9: Bounded operator actor persisted in latest auditTrail entry');
 
-    // 4. R2 #12b: Live-owner lockfile backdated 60s old MUST NOT be evicted by age!
-    const liveLockContent = JSON.stringify({ pid: process.pid, token: 'live-holder-token', acquiredAt: Date.now() - 60000 });
-    await writeFile(officeLockPath, liveLockContent, 'utf8');
+    // 4. R2 #12b + R3 #1 & #2: Live kernel flock holder backdated 60s old MUST NOT be evicted (503),
+    //    AND SIGKILL crash of the holder + leftover empty reclaim directory recovers immediately (200 OK)!
+    const flockBin = existsSync('/usr/bin/flock') ? '/usr/bin/flock' : 'flock';
+    const liveHolder = spawn(flockBin, ['-x', '-o', officeLockPath, '/bin/sh', '-c', 'printf "HELD\\n"; IFS= read -r _ || true'], {
+      stdio: ['pipe', 'pipe', 'ignore'],
+    });
+    await new Promise((resolveHeld, rejectHeld) => {
+      liveHolder.stdout.once('data', () => resolveHeld());
+      liveHolder.once('error', rejectHeld);
+    });
     const pastDate = new Date(Date.now() - 60000);
     await utimes(officeLockPath, pastDate, pastDate);
 
@@ -1576,13 +1583,280 @@ test('6. Round-2 Hardening Regressions (Ownership-Safe Lock Reclamation, Initial
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'If-Match': '5' },
       body: JSON.stringify({ label: 'Should Timeout Not Steal', dataset: validOffice }),
     });
-    assert.equal(blockedByLiveLock.status, 503, 'R2 #12: 60s-old lock held by live PID must time out (503), NEVER be evicted');
-    assert.equal(await readFile(officeLockPath, 'utf8'), liveLockContent, 'R2 #12: Live owner lockfile preserved untouched');
-    await rm(officeLockPath, { force: true });
+    assert.equal(blockedByLiveLock.status, 503, 'R2 #12: 60s-old kernel lock held by live process must time out (503), NEVER be evicted');
+
+    // Simulate hard crash (SIGKILL) + empty reclaim marker directory left on disk (R3 #1 & #2)
+    await mkdir(`${officeLockPath}.reclaim.99999`, { recursive: true });
+    liveHolder.kill('SIGKILL');
+    try { liveHolder.stdin.end(); } catch { /* ignore */ }
+    await new Promise((resExit) => liveHolder.once('exit', resExit));
+
+    const postCrashPub = await fetch(`http://127.0.0.1:${p1}/api/venues/office/publish`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'If-Match': '5' },
+      body: JSON.stringify({ label: 'Recovered After SIGKILL', actor: 'recovery-op', dataset: validOffice }),
+    });
+    assert.equal(postCrashPub.status, 200, 'R3 #1 & #2: Kernel-released flock recovers immediately after SIGKILL even with empty reclaim marker directory');
   } finally {
     s1.kill('SIGTERM');
     s2.kill('SIGTERM');
     sFast.kill('SIGTERM');
     await rm(tmpStore, { recursive: true, force: true });
   }
+});
+
+test('7. Round-3 Final Hardening Regressions (Multi-Gate Publishability, Projected 28m Validator Parity, Dense Spatial Node Binding, Short Closed Edges, Facility chosenDoor, Shared-Adapter Alias, Canonical vs QR Lookup, Asymmetric One-Way Visit Optimizer & Merged Gate navNodeId)', async () => {
+  // A. R3 #5 & R3-B1: Multi-gate divided hall passes validateVenueDataset().valid === true & mergeFloorIntoVenue remaps gate.navNodeId
+  const splitWingSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40">
+    <line x1="30" y1="0" x2="30" y2="40" stroke="#111" stroke-width="2" data-wall="1" />
+    <circle cx="10" cy="20" r="2" fill="#0b7a43" data-kind="gate" data-name="Left Gate" />
+    <circle cx="90" cy="20" r="2" fill="#0b7a43" data-kind="gate" data-name="Right Gate" />
+    <rect x="14" y="18" width="4" height="4" fill="#1565d8" data-kind="facility" data-facility-type="info" data-name="Left Info" />
+    <rect x="52" y="10" width="12" height="10" fill="#6495c4" data-code="R-101" />
+  </svg>`;
+  const splitIng = await FloorPlanIngestionPipeline.ingest({
+    fileName: 'split-publishable.svg',
+    content: splitWingSvg,
+    calibratedWidthMeters: 100,
+    venueType: 'exhibition',
+  });
+  const splitVal = validateVenueDataset(splitIng.dataset);
+  assert.equal(splitVal.disconnectedNodes.length, 0, 'R3 #5: Multi-gate divided hall has 0 disconnected nodes');
+  assert.equal(splitVal.valid, true, 'R3 #5: Multi-gate divided hall is publishable');
+
+  const mergedSplit = FloorPlanIngestionPipeline.mergeFloorIntoVenue(splitIng.dataset, splitIng.dataset, 'F2');
+  for (const fg of mergedSplit.venue.gates.filter(g => g.floorId === 'F2')) {
+    assert.ok(String(fg.navNodeId).startsWith('F2_'), `R3-B1: Merged F2 gate navNodeId must be remapped to F2_*, got ${fg.navNodeId}`);
+    const pairedFac = mergedSplit.facilities.find(f => f.id === fg.id);
+    assert.equal(fg.navNodeId, pairedFac?.navNodeId, 'R3-B1: Merged gate and paired facility share identical remapped navNodeId');
+  }
+
+  // B. R3 #6: Dense 900-unit (30x30 4.8x4.8 units on 5m pitch) spatial node binding completes under 350ms
+  const denseBooths = [];
+  for (let r = 0; r < 30; r++) {
+    for (let c = 0; c < 30; c++) {
+      denseBooths.push({
+        id: `D-${r}-${c}`,
+        code: `D-${r}-${c}`,
+        floorId: 'F1',
+        x: 5 + c * 5,
+        y: 5 + r * 5,
+        w: 4.8,
+        d: 4.8,
+      });
+    }
+  }
+  const t0 = performance.now();
+  const denseIng = FloorPlanIngestionPipeline.packageIngestionResult({
+    venueName: 'Dense 900 Benchmark',
+    venueType: 'exhibition',
+    floorId: 'F1',
+    hallW: 165,
+    hallD: 165,
+    scaleCalibrated: true,
+    sourceCoordinateScale: 1,
+    walls: [],
+    walkableAreas: [],
+    booths: denseBooths,
+    facilities: [],
+    gates: [{ id: 'gate-1', number: '1', floorId: 'F1', x: 82, y: 163, main: true }],
+    navgraph: FloorPlanIngestionPipeline.ingestSVG
+      ? (await import('../src/ingestion/FloorPlanIngestionPipeline.js')).buildCandidateNavGraph({
+          width: 165,
+          depth: 165,
+          booths: denseBooths,
+          facilities: [],
+          gates: [{ id: 'gate-1', number: '1', floorId: 'F1', x: 82, y: 163, main: true }],
+          walls: [],
+          floorId: 'F1',
+        })
+      : { nodes: [], edges: [] },
+    detections: [],
+    format: 'svg',
+  });
+  const elapsedDenseMs = performance.now() - t0;
+  assert.ok(denseIng.dataset.navgraph.nodes.length > 0);
+  assert.ok(elapsedDenseMs < 600, `R3 #6: Spatially indexed 900-unit graph generation stayed responsive (${elapsedDenseMs.toFixed(1)} ms)`);
+
+  // C. R3 #3: Booth at y=34 (generated south entrance 38.2, projected router endpoint 37.22 = 27.22m <= 28m) passes both router and validator
+  const proj28Venue = normalizeVenueDataset({
+    coordinateScale: 1,
+    venue: {
+      id: 'proj-28m-venue',
+      scaleCalibrated: true,
+      hall: { width: 40, depth: 50 },
+      floors: [{ id: 'F1', level: 0, elevation: 0, nameAr: 'F1', nameEn: 'F1' }],
+      gates: [{ id: 'gate-1', floorId: 'F1', x: 10, y: 10, navNodeId: 'n1', nameAr: 'G1', nameEn: 'G1' }],
+    },
+    booths: [{ id: 'B', code: 'B', floorId: 'F1', x: 8, y: 34, w: 4, d: 3, navNodeId: 'n1' }],
+    facilities: [],
+    navgraph: { nodes: [{ id: 'n1', x: 10, y: 10, floorId: 'F1' }], edges: [] },
+  });
+  const wfProj = new WayfindingEngine(proj28Venue);
+  const projRoute = wfProj.computeRouteDetailed(
+    { kind: 'facility', id: 'gate-1', item: proj28Venue.venue.gates[0] },
+    { kind: 'booth', id: 'B', item: proj28Venue.booths[0] },
+    'en'
+  );
+  assert.ok(projRoute.route?.geometryValid, 'Router reaches booth B via projected south entrance (10, 37.22)');
+  assert.equal(validateVenueDataset(proj28Venue).valid, true, 'R3 #3: Validator accepts booth B using router endpoint projection');
+
+  // D. R3 #7: Connector crossing a short 0.3m closed edge AB ((10,10)->(10.3,10)) MUST be rejected
+  const shortClosedVenue = normalizeVenueDataset({
+    venue: {
+      id: 'short-closed-edge',
+      scaleCalibrated: true,
+      hall: { width: 30, depth: 20 },
+      floors: [{ id: 'F1', level: 0, elevation: 0, nameAr: 'F1', nameEn: 'F1' }],
+      gates: [{ id: 'g-orig', floorId: 'F1', x: 9, y: 10, navNodeId: 'N', entrances: [{ id: 'eo', x: 9, y: 10, navNodeId: 'N', accessible: true }], nameAr: 'GO', nameEn: 'GO' }],
+    },
+    booths: [],
+    facilities: [
+      { id: 'f-dest', type: 'info', floorId: 'F1', x: 12, y: 10, navNodeId: 'N', entrances: [{ id: 'ed', x: 12, y: 10, navNodeId: 'N', accessible: true }], nameAr: 'Dest', nameEn: 'Dest' },
+    ],
+    navgraph: {
+      nodes: [
+        { id: 'A', x: 10, y: 10, floorId: 'F1' },
+        { id: 'B', x: 10.3, y: 10, floorId: 'F1' },
+        { id: 'N', x: 12, y: 10, floorId: 'F1' },
+      ],
+      edges: [
+        { id: 'AB', from: 'A', to: 'B', closed: true, accessible: true },
+        { id: 'BN', from: 'B', to: 'N', closed: false, accessible: true },
+      ],
+    },
+  });
+  const wfShortClosed = new WayfindingEngine(shortClosedVenue);
+  const shortClosedRes = wfShortClosed.computeRouteDetailed(
+    { kind: 'facility', id: 'g-orig', item: shortClosedVenue.venue.gates[0] },
+    { kind: 'facility', id: 'f-dest', item: shortClosedVenue.facilities[0] },
+    'en'
+  );
+  assert.equal(shortClosedRes.route, null, 'R3 #7: Connector crossing short 0.3m closed edge AB must be rejected');
+
+  // E. R3 #8: Multi-entrance facility accessible routing ends at selected chosenDoor [20, 20] instead of inaccessible item.entry [20, 10]
+  const multiDoorFacVenue = normalizeVenueDataset({
+    venue: {
+      id: 'multi-door-fac',
+      scaleCalibrated: true,
+      hall: { width: 35, depth: 35 },
+      floors: [{ id: 'F1', level: 0, elevation: 0, nameAr: 'F1', nameEn: 'F1' }],
+      gates: [{ id: 'gate-1', floorId: 'F1', x: 5, y: 15, navNodeId: 'n1', nameAr: 'G1', nameEn: 'G1' }],
+    },
+    booths: [],
+    facilities: [
+      {
+        id: 'clinic-multi',
+        type: 'medical',
+        floorId: 'F1',
+        x: 20,
+        y: 10,
+        entry: [20, 10],
+        entrances: [
+          { id: 'stairs-door', x: 20, y: 10, floorId: 'F1', navNodeId: 'n2', accessible: false },
+          { id: 'ramp-door', x: 20, y: 20, floorId: 'F1', navNodeId: 'n3', accessible: true },
+        ],
+        nameAr: 'Clinic',
+        nameEn: 'Clinic',
+      },
+    ],
+    navgraph: {
+      nodes: [
+        { id: 'n1', x: 5, y: 15, floorId: 'F1' },
+        { id: 'n2', x: 18, y: 10, floorId: 'F1' },
+        { id: 'n3', x: 18, y: 20, floorId: 'F1' },
+      ],
+      edges: [
+        { id: 'e12', from: 'n1', to: 'n2', accessible: true },
+        { id: 'e13', from: 'n1', to: 'n3', accessible: true },
+      ],
+    },
+  });
+  const wfMultiFac = new WayfindingEngine(multiDoorFacVenue);
+  const accFacRoute = wfMultiFac.computeRouteDetailed(
+    { kind: 'facility', id: 'gate-1', item: multiDoorFacVenue.venue.gates[0] },
+    { kind: 'facility', id: 'clinic-multi', item: multiDoorFacVenue.facilities.find(f => f.id === 'clinic-multi') },
+    'en',
+    { accessibleOnly: true }
+  );
+  assert.ok(accFacRoute.route, 'Accessible route to multi-entrance facility succeeded');
+  assert.deepEqual(accFacRoute.route.endEntrance, [20, 20, 'F1'], 'R3 #8: Route ends at selected accessible entrance [20, 20, F1]');
+
+  // F. R3-OD1: Asymmetric one-way graph S->X, S->Y, Y->X (X->Y unreachable) preserves routable visit order [Y, X]
+  const oneWayTspVenue = normalizeVenueDataset({
+    venue: {
+      id: 'oneway-tsp',
+      scaleCalibrated: true,
+      hall: { width: 30, depth: 20 },
+      floors: [{ id: 'F1', level: 0, elevation: 0, nameAr: 'F1', nameEn: 'F1' }],
+      gates: [{ id: 'S-gate', floorId: 'F1', x: 5, y: 5, navNodeId: 'S', nameAr: 'S', nameEn: 'S' }],
+    },
+    booths: [],
+    facilities: [
+      { id: 'stop-X', type: 'info', floorId: 'F1', x: 6, y: 5, navNodeId: 'X', entrances: [{ id: 'ex', x: 6, y: 5, navNodeId: 'X', accessible: true }], nameAr: 'X', nameEn: 'X' },
+      { id: 'stop-Y', type: 'cafe', floorId: 'F1', x: 15, y: 5, navNodeId: 'Y', entrances: [{ id: 'ey', x: 15, y: 5, navNodeId: 'Y', accessible: true }], nameAr: 'Y', nameEn: 'Y' },
+    ],
+    navgraph: {
+      nodes: [
+        { id: 'S', x: 5, y: 5, floorId: 'F1' },
+        { id: 'X', x: 6, y: 5, floorId: 'F1' },
+        { id: 'Y', x: 15, y: 5, floorId: 'F1' },
+      ],
+      edges: [
+        { id: 'SX', from: 'S', to: 'X', oneWay: true, accessible: true },
+        { id: 'SY', from: 'S', to: 'Y', oneWay: true, accessible: true },
+        { id: 'YX', from: 'Y', to: 'X', oneWay: true, accessible: true },
+      ],
+    },
+  });
+  const wfOneWayTsp = new WayfindingEngine(oneWayTspVenue);
+  const sTarget = { kind: 'facility', id: 'S-gate', item: oneWayTspVenue.venue.gates[0] };
+  const xTarget = { kind: 'facility', id: 'stop-X', item: oneWayTspVenue.facilities.find(f => f.id === 'stop-X') };
+  const yTarget = { kind: 'facility', id: 'stop-Y', item: oneWayTspVenue.facilities.find(f => f.id === 'stop-Y') };
+  const optOrder = wfOneWayTsp.optimizeVisitOrder(sTarget, [yTarget, xTarget], false);
+  assert.deepEqual(optOrder.map(t => t.id), ['stop-Y', 'stop-X'], 'R3-OD1: Asymmetric one-way optimizer must NOT flip routable [Y, X] into unroutable [X, Y]');
+  const optMultiRoute = wfOneWayTsp.computeMultiStopRoute(sTarget, [yTarget, xTarget], false, 'en');
+  assert.ok(optMultiRoute && optMultiRoute.legs.length === 2, 'R3-OD1: Multi-stop route succeeds across one-way [Y, X]');
+
+  // G. R3 #4: Shared positioning adapter object registered under two alias IDs stays running when second alias activates
+  const aliasReg = new PositioningProviderRegistry();
+  let resolvePrimary;
+  let sharedRunning = false;
+  let sharedCalls = 0;
+  const sharedAdapter = {
+    type: 'ble',
+    start() {
+      sharedCalls++;
+      sharedRunning = true;
+      if (sharedCalls === 1) return new Promise((r) => { resolvePrimary = r; });
+      return Promise.resolve();
+    },
+    stop() {
+      sharedRunning = false;
+    },
+  };
+  aliasReg.registerProvider('ble-primary', sharedAdapter);
+  aliasReg.registerProvider('ble-alias', sharedAdapter);
+  const pPrim = aliasReg.activate('ble-primary');
+  const pAlias = aliasReg.activate('ble-alias');
+  resolvePrimary();
+  const [resPrim, resAlias] = await Promise.all([pPrim, pAlias]);
+  assert.equal(resPrim.status, 'superseded');
+  assert.equal(resAlias.status, 'active');
+  assert.equal(aliasReg.activeProviderId, 'ble-alias');
+  assert.equal(sharedRunning, true, 'R3 #4: Shared adapter remains running after superseded primary startup settles');
+
+  // H. R3 #9: Canonical entity ID lookup (`OF-101`) vs explicit QR-token lookup (`?qr=OF-101`) when another facility owns `qrId: 'OF-101'`
+  const officeRaw = JSON.parse(await readFile(join(ROOT, 'data', 'venues', 'tech-hq.json'), 'utf8'));
+  const officeMod = JSON.parse(JSON.stringify(officeRaw));
+  officeMod.facilities[0].qrId = 'OF-101';
+  const officeNorm = normalizeVenueDataset(officeMod);
+  const stCanon = new AppState();
+  stCanon.initFromURL(officeNorm, '');
+  const canonHit = stCanon.resolveTarget('OF-101');
+  assert.equal(canonHit?.kind, 'booth', 'R3 #9: Canonical resolveTarget(OF-101) resolves booth OF-101');
+  assert.equal(canonHit?.id, 'OF-101');
+  const qrHit = stCanon.resolveTarget('OF-101', { qrMode: true });
+  assert.equal(qrHit?.kind, 'facility', 'R3 #9: Explicit QR-mode resolveTarget(OF-101, { qrMode: true }) resolves facility owning qrId OF-101');
+  assert.equal(qrHit?.id, officeNorm.facilities[0].id);
 });

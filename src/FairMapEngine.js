@@ -494,7 +494,7 @@ export class FairMapEngine {
 
     // 4. Direct semantic entity or permanent dynamic QR deep link (`?qr=`, `?entity=`, `?booth=`, `?room=`, `?facility=`, `?entrance=`, `?exit=`, `?poi=`)
     if (this.state._initialEntityParam) {
-      const target = this.state.resolveTarget(this.state._initialEntityParam);
+      const target = this.state.resolveTarget(this.state._initialEntityParam, { qrMode: Boolean(this.state._initialEntityIsQr) });
       if (target) {
         this.ui.selectTarget(target, !this.state._initialCam);
         return;
@@ -507,7 +507,7 @@ export class FairMapEngine {
 
     // 5. QR Checkpoint anchor (`?checkpoint=gate-2`)
     if (this.state.checkpointId) {
-      const cp = this.state.resolveTarget(this.state.checkpointId);
+      const cp = this.state.resolveTarget(this.state.checkpointId, { qrMode: true });
       if (cp) {
         if (cp.item?.floorId) this.state.setFloor(cp.item.floorId, false);
         const [x, y] = this.state.getTargetCoords(cp);

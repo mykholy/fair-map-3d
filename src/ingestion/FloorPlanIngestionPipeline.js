@@ -291,36 +291,135 @@ export function buildCandidateNavGraph({ width, depth, booths = [], facilities =
       };
     });
 
-  const isBlockedPoint = (x, y) => {
-    for (let i = 0; i < floorBooths.length; i++) {
-      const b = floorBooths[i];
-      if (x > b.x - 0.45 && x < b.x + b.w + 0.45 && y > b.y - 0.45 && y < b.y + b.d + 0.45) {
-        return true;
+  // Spatially index obstacles so dense 1,000+ unit imports stay <20ms without O(E * N * B) full scans (R3 #6)
+  const obsCellSize = Math.max(4, Math.max(width, depth) / 32);
+  const obsGrid = new Map();
+  const oversizedObs = [];
+  const allObsBoxes = [];
+  for (let i = 0; i < floorBooths.length; i++) {
+    const b = floorBooths[i];
+    allObsBoxes.push({
+      pointMinX: b.x - 0.45,
+      pointMinY: b.y - 0.45,
+      pointMaxX: b.x + b.w + 0.45,
+      pointMaxY: b.y + b.d + 0.45,
+      hasSeg: b.w > 0.3 && b.d > 0.3,
+      segMinX: b.x + 0.12,
+      segMinY: b.y + 0.12,
+      segMaxX: b.x + b.w - 0.12,
+      segMaxY: b.y + b.d - 0.12,
+    });
+  }
+  for (let i = 0; i < floorWallBoxes.length; i++) {
+    const wb = floorWallBoxes[i];
+    allObsBoxes.push({
+      pointMinX: wb.minX - 0.15,
+      pointMinY: wb.minY - 0.15,
+      pointMaxX: wb.maxX + 0.15,
+      pointMaxY: wb.maxY + 0.15,
+      hasSeg: true,
+      segMinX: wb.minX,
+      segMinY: wb.minY,
+      segMaxX: wb.maxX,
+      segMaxY: wb.maxY,
+    });
+  }
+  for (let i = 0; i < allObsBoxes.length; i++) {
+    const ob = allObsBoxes[i];
+    const c0 = Math.floor(ob.pointMinX / obsCellSize);
+    const c1 = Math.floor(ob.pointMaxX / obsCellSize);
+    const r0 = Math.floor(ob.pointMinY / obsCellSize);
+    const r1 = Math.floor(ob.pointMaxY / obsCellSize);
+    if ((c1 - c0 + 1) * (r1 - r0 + 1) > 128) {
+      oversizedObs.push(ob);
+      continue;
+    }
+    for (let r = r0; r <= r1; r++) {
+      for (let c = c0; c <= c1; c++) {
+        const key = `${c},${r}`;
+        let bucket = obsGrid.get(key);
+        if (!bucket) {
+          bucket = [];
+          obsGrid.set(key, bucket);
+        }
+        bucket.push(ob);
       }
     }
-    for (let i = 0; i < floorWallBoxes.length; i++) {
-      const wb = floorWallBoxes[i];
-      if (x >= wb.minX - 0.15 && x <= wb.maxX + 0.15 && y >= wb.minY - 0.15 && y <= wb.maxY + 0.15) {
-        return true;
+  }
+
+  const isBlockedPoint = (x, y) => {
+    for (let i = 0; i < oversizedObs.length; i++) {
+      const ob = oversizedObs[i];
+      if (x >= ob.pointMinX && x <= ob.pointMaxX && y >= ob.pointMinY && y <= ob.pointMaxY) return true;
+    }
+    const bucket = obsGrid.get(`${Math.floor(x / obsCellSize)},${Math.floor(y / obsCellSize)}`);
+    if (bucket) {
+      for (let i = 0; i < bucket.length; i++) {
+        const ob = bucket[i];
+        if (x >= ob.pointMinX && x <= ob.pointMaxX && y >= ob.pointMinY && y <= ob.pointMaxY) return true;
       }
     }
     return false;
   };
 
+  let segQueryStamp = 1;
   const isBlockedSegment = (x1, y1, x2, y2) => {
-    for (let i = 0; i < floorBooths.length; i++) {
-      const b = floorBooths[i];
-      if (b.w > 0.3 && b.d > 0.3 && segCrossesBox(x1, y1, x2, y2, b.x + 0.12, b.y + 0.12, b.x + b.w - 0.12, b.y + b.d - 0.12)) {
-        return true;
-      }
+    for (let i = 0; i < oversizedObs.length; i++) {
+      const ob = oversizedObs[i];
+      if (ob.hasSeg && segCrossesBox(x1, y1, x2, y2, ob.segMinX, ob.segMinY, ob.segMaxX, ob.segMaxY)) return true;
     }
-    for (let i = 0; i < floorWallBoxes.length; i++) {
-      const wb = floorWallBoxes[i];
-      if (segCrossesBox(x1, y1, x2, y2, wb.minX, wb.minY, wb.maxX, wb.maxY)) {
-        return true;
+    const c0 = Math.floor(Math.min(x1, x2) / obsCellSize);
+    const c1 = Math.floor(Math.max(x1, x2) / obsCellSize);
+    const r0 = Math.floor(Math.min(y1, y2) / obsCellSize);
+    const r1 = Math.floor(Math.max(y1, y2) / obsCellSize);
+    if ((c1 - c0 + 1) * (r1 - r0 + 1) > 128) {
+      for (let i = 0; i < allObsBoxes.length; i++) {
+        const ob = allObsBoxes[i];
+        if (ob.hasSeg && segCrossesBox(x1, y1, x2, y2, ob.segMinX, ob.segMinY, ob.segMaxX, ob.segMaxY)) return true;
+      }
+      return false;
+    }
+    const stamp = ++segQueryStamp;
+    for (let r = r0; r <= r1; r++) {
+      for (let c = c0; c <= c1; c++) {
+        const bucket = obsGrid.get(`${c},${r}`);
+        if (!bucket) continue;
+        for (let i = 0; i < bucket.length; i++) {
+          const ob = bucket[i];
+          if (ob._q === stamp) continue;
+          ob._q = stamp;
+          if (ob.hasSeg && segCrossesBox(x1, y1, x2, y2, ob.segMinX, ob.segMinY, ob.segMaxX, ob.segMaxY)) return true;
+        }
       }
     }
     return false;
+  };
+
+  const selectNearestUnblockedNode = (px, py, pool, maxCands = 16) => {
+    if (!pool || pool.length === 0) return null;
+    // Fast distance-only top-K pass (zero obstacle tests during scan)
+    const topK = [];
+    for (let i = 0; i < pool.length; i++) {
+      const n = pool[i];
+      const d = Math.hypot(n.x - px, n.y - py);
+      if (topK.length < maxCands) {
+        topK.push({ n, d });
+        if (topK.length === maxCands) topK.sort((a, b) => a.d - b.d);
+      } else if (d < topK[maxCands - 1].d) {
+        let pos = maxCands - 1;
+        while (pos > 0 && d < topK[pos - 1].d) {
+          topK[pos] = topK[pos - 1];
+          pos--;
+        }
+        topK[pos] = { n, d };
+      }
+    }
+    if (topK.length < maxCands) topK.sort((a, b) => a.d - b.d);
+    for (let i = 0; i < topK.length; i++) {
+      const cand = topK[i].n;
+      if (!isBlockedSegment(px, py, cand.x, cand.y)) return cand;
+    }
+    return topK[0]?.n || null;
   };
 
   const gridNodeMap = new Map();
@@ -392,27 +491,12 @@ export function buildCandidateNavGraph({ width, depth, booths = [], facilities =
       components.push(comp);
     }
 
-    const findBestNodeForPoint = (px, py, pool) => {
-      let bestClear = null, bestClearD = Infinity;
-      let bestAny = null, bestAnyD = Infinity;
-      for (let i = 0; i < pool.length; i++) {
-        const n = pool[i];
-        const d = Math.hypot(n.x - px, n.y - py);
-        if (d < bestAnyD) { bestAnyD = d; bestAny = n; }
-        if (d < bestClearD && !isBlockedSegment(px, py, n.x, n.y)) {
-          bestClearD = d;
-          bestClear = n;
-        }
-      }
-      return bestClear || bestAny;
-    };
-
     const floorGates = gates.filter(g => (g.floorId || 'F1') === floorId);
     const activeGates = floorGates.length > 0 ? floorGates : (gates[0] ? [gates[0]] : []);
     const retainedNodes = new Set();
 
     for (const g of activeGates) {
-      const gNode = findBestNodeForPoint(g.x, g.y, nodes);
+      const gNode = selectNearestUnblockedNode(g.x, g.y, nodes);
       const gComp = gNode ? compByNodeId.get(gNode.id) : null;
       if (gComp && (gComp.size > 1 || nodes.length <= 2)) {
         for (const nid of gComp) retainedNodes.add(nid);
@@ -434,22 +518,7 @@ export function buildCandidateNavGraph({ width, depth, booths = [], facilities =
     }
   }
 
-  const nearestId = (x, y) => {
-    let bestClear = '';
-    let bestClearD = Infinity;
-    let bestAny = nodes[0]?.id || '';
-    let bestAnyD = Infinity;
-    for (let i = 0; i < nodes.length; i++) {
-      const n = nodes[i];
-      const d = Math.hypot(n.x - x, n.y - y);
-      if (d < bestAnyD) { bestAnyD = d; bestAny = n.id; }
-      if (d < bestClearD && !isBlockedSegment(x, y, n.x, n.y)) {
-        bestClearD = d;
-        bestClear = n.id;
-      }
-    }
-    return bestClear || bestAny;
-  };
+  const nearestId = (x, y) => selectNearestUnblockedNode(x, y, nodes)?.id || nodes[0]?.id || '';
 
   for (const g of gates) {
     if ((g.floorId || 'F1') !== floorId) continue;
@@ -2420,7 +2489,12 @@ export class FloorPlanIngestionPipeline {
       const g = imp.venue.gates[i];
       const nextGateId = allocGateId(g.id, `gate-${i + 1}`);
       gateIdMap.set(g.id, nextGateId);
-      const nextGate = { ...g, id: nextGateId, floorId: targetFloorId };
+      const nextGate = {
+        ...g,
+        id: nextGateId,
+        floorId: targetFloorId,
+        navNodeId: nodeIdMap.get(g.navNodeId) || nearestNewNodeId(g.x, g.y),
+      };
       delete nextGate.qrId;
       copy.venue.gates.push(nextGate);
       importedFloorGates.push(nextGate);

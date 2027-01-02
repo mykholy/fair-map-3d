@@ -17,9 +17,10 @@
  */
 import http from 'node:http';
 import crypto from 'node:crypto';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { promisify } from 'node:util';
-import { appendFile, link, mkdir, mkdtemp, open, readdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readdir, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -281,171 +282,200 @@ function venueLockFile(venueId) {
   return join(LOCKS_DIR, `${venueId}.lock`);
 }
 
-// In-process async queue layered with OS-level atomic `wx` lockfile for multi-process safety
+// In-process async queue layered with OS kernel-released flock(2) LOCK_EX for multi-process safety
 const inProcessVenueQueues = new Map();
 
-function isPidAlive(pid) {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    return err?.code === 'EPERM';
-  }
-}
-
 const VENUE_LOCK_TIMEOUT_MS = Math.max(150, Number(process.env.VENUE_LOCK_TIMEOUT_MS) || 8000);
+const FLOCK_BIN = existsSync('/usr/bin/flock') ? '/usr/bin/flock' : (existsSync('/bin/flock') ? '/bin/flock' : null);
+const PY_FCNTL_BIN = existsSync('/usr/bin/python3') ? '/usr/bin/python3' : null;
+const PYTHON_FALLBACK_BIN = PY_FCNTL_BIN || 'python3';
 
+const FLOCK_SH_SCRIPT = [
+  'printf "LOCKED\\n"',
+  'IFS= read -r tmp_file || exit 0',
+  'if [ -z "$tmp_file" ] || [ "$tmp_file" = "RELEASE" ]; then exit 0; fi',
+  'if mv -f -- "$tmp_file" "$1"; then printf "COMMITTED\\n"; else printf "COMMIT_FAILED\\n"; fi',
+  'IFS= read -r _ || exit 0',
+].join('; ');
+
+const PY_FCNTL_SCRIPT = [
+  'import fcntl, os, sys, time',
+  'lock_path, target_path, timeout_s = sys.argv[1], sys.argv[2], float(sys.argv[3])',
+  'fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)',
+  'deadline = time.monotonic() + timeout_s',
+  'while True:',
+  '    try:',
+  '        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)',
+  '        break',
+  '    except BlockingIOError:',
+  '        if time.monotonic() >= deadline:',
+  '            sys.exit(75)',
+  '        time.sleep(0.015)',
+  'try:',
+  '    sys.stdout.write("LOCKED\\n")',
+  '    sys.stdout.flush()',
+  '    line = sys.stdin.readline()',
+  '    if line:',
+  '        cmd = line.rstrip("\\r\\n")',
+  '        if cmd and cmd != "RELEASE":',
+  '            try:',
+  '                os.replace(cmd, target_path)',
+  '                sys.stdout.write("COMMITTED\\n")',
+  '            except OSError:',
+  '                sys.stdout.write("COMMIT_FAILED\\n")',
+  '            sys.stdout.flush()',
+  '            sys.stdin.readline()',
+  'except BrokenPipeError:',
+  '    sys.exit(1)',
+].join('\n');
+
+/**
+ * Acquires an operating-system kernel-released exclusive lock (`flock(2)` `LOCK_EX`) on
+ * `storage/locks/<venueId>.lock` without ever unlinking the lock file or creating userspace
+ * reclaim markers. The single holder process itself executes the atomic `rename(2)` commit while
+ * holding the open kernel `LOCK_EX` file descriptor, and exits automatically on `stdin` pipe EOF
+ * if either Node or the holder crashes (including `SIGKILL`).
+ */
 async function acquireCrossProcessVenueLock(venueId, timeoutMs = VENUE_LOCK_TIMEOUT_MS) {
+  await mkdir(LOCKS_DIR, { recursive: true });
   const lockPath = venueLockFile(venueId);
-  const token = `${process.pid}:${Date.now()}:${crypto.randomBytes(6).toString('hex')}`;
-  const prepPath = `${lockPath}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.prep`;
-  const ownerJson = JSON.stringify({ pid: process.pid, token, acquiredAt: Date.now() });
-  const deadline = Date.now() + timeoutMs;
+  const targetStorePath = venueStoreFile(venueId);
+  const timeoutSec = Math.max(0.15, timeoutMs / 1000).toFixed(3);
 
-  await writeFile(prepPath, ownerJson, 'utf8');
-  const prepStat = await stat(prepPath);
-  const myIno = prepStat.ino;
-  let linked = false;
+  const child = PY_FCNTL_BIN
+    ? spawn(
+        PY_FCNTL_BIN,
+        ['-S', '-u', '-c', PY_FCNTL_SCRIPT, lockPath, targetStorePath, timeoutSec],
+        { stdio: ['pipe', 'pipe', 'ignore'] }
+      )
+    : FLOCK_BIN
+      ? spawn(
+          FLOCK_BIN,
+          ['-x', '-w', timeoutSec, '-E', '75', lockPath, '/bin/sh', '-c', FLOCK_SH_SCRIPT, 'nazzem-flock', targetStorePath],
+          { stdio: ['pipe', 'pipe', 'ignore'] }
+        )
+      : spawn(
+          PYTHON_FALLBACK_BIN,
+          ['-S', '-u', '-c', PY_FCNTL_SCRIPT, lockPath, targetStorePath, timeoutSec],
+          { stdio: ['pipe', 'pipe', 'ignore'] }
+        );
 
-  try {
-    while (Date.now() < deadline) {
-      try {
-        await link(prepPath, lockPath);
-        linked = true;
-        await unlink(prepPath).catch(() => {});
+  child.stdin.on('error', () => {});
+  child.stdout.on('error', () => {});
 
-        const assertHeld = async () => {
-          const curSt = await stat(lockPath).catch(() => null);
-          const curRaw = curSt ? await readFile(lockPath, 'utf8').catch(() => '') : '';
-          if (!curSt || curSt.ino !== myIno || !curRaw.includes(token)) {
-            const lostErr = new Error(`VENUE_LOCK_LOST: Lock ownership changed before commit for "${venueId}".`);
-            lostErr.statusCode = 409;
-            lostErr.errorCode = 'VENUE_LOCK_LOST';
-            throw lostErr;
-          }
-        };
+  let stdoutBuf = '';
+  let exited = false;
+  let exitCode = null;
+  const lineWaiters = [];
 
-        const release = async () => {
-          try {
-            const curSt = await stat(lockPath).catch(() => null);
-            if (curSt && curSt.ino === myIno) {
-              await unlink(lockPath).catch(() => {});
-            }
-          } catch {
-            // Ignore lock cleanup errors
-          }
-        };
-
-        return { assertHeld, release };
-      } catch (err) {
-        if (err?.code !== 'EEXIST') {
-          const lockErr = new Error(`STORAGE_LOCK_FAILED: Unable to acquire lock for venue "${venueId}".`);
-          lockErr.statusCode = 500;
-          lockErr.errorCode = 'STORAGE_LOCK_FAILED';
-          throw lockErr;
-        }
-
-        // Inspect existing lock owner without EVER evicting a live process based on lock age
-        try {
-          const st = await stat(lockPath);
-          const rawMeta = await readFile(lockPath, 'utf8').catch(() => '');
-          let deadOwner = false;
-          let parsedMeta = null;
-          try {
-            parsedMeta = rawMeta ? JSON.parse(rawMeta) : null;
-          } catch {
-            parsedMeta = null;
-          }
-
-          if (parsedMeta && Number.isInteger(Number(parsedMeta.pid)) && Number(parsedMeta.pid) > 0) {
-            deadOwner = !isPidAlive(Number(parsedMeta.pid));
-          } else if ((Date.now() - st.mtimeMs) > 5000) {
-            // Unparseable/corrupted non-JSON file with no valid owner PID after 5s grace window
-            const reRead = await readFile(lockPath, 'utf8').catch(() => null);
-            if (reRead === rawMeta) deadOwner = true;
-          }
-
-          if (deadOwner) {
-            // Exclusive per-inode reclaim directory guarantees at most ONE process unlinks st.ino
-            const reclaimDir = `${lockPath}.reclaim.${st.ino}`;
-            const reclaimMetaFile = join(reclaimDir, 'reclaimer.json');
-            let wonReclaim = false;
-            try {
-              await mkdir(reclaimDir);
-              wonReclaim = true;
-            } catch (mkErr) {
-              if (mkErr?.code === 'EEXIST') {
-                // Only clean up reclaimDir if the previous reclaimer process itself died
-                const recRaw = await readFile(reclaimMetaFile, 'utf8').catch(() => '');
-                try {
-                  const recMeta = recRaw ? JSON.parse(recRaw) : null;
-                  if (recMeta?.pid && !isPidAlive(Number(recMeta.pid))) {
-                    await rm(reclaimDir, { recursive: true, force: true }).catch(() => {});
-                  }
-                } catch {
-                  // Reclaimer still writing metadata; wait safely
-                }
-              }
-            }
-
-            if (wonReclaim) {
-              await writeFile(reclaimMetaFile, JSON.stringify({ pid: process.pid, token }), 'utf8').catch(() => {});
-              const verifySt = await stat(lockPath).catch(() => null);
-              if (verifySt && verifySt.ino === st.ino) {
-                await unlink(lockPath).catch(() => {});
-              }
-              // Retry immediately to link our prepared inode before cleaning up the inode-specific reclaim marker
-              try {
-                await link(prepPath, lockPath);
-                linked = true;
-                await unlink(prepPath).catch(() => {});
-                await rm(reclaimDir, { recursive: true, force: true }).catch(() => {});
-                const assertHeld = async () => {
-                  const curSt = await stat(lockPath).catch(() => null);
-                  const curRaw = curSt ? await readFile(lockPath, 'utf8').catch(() => '') : '';
-                  if (!curSt || curSt.ino !== myIno || !curRaw.includes(token)) {
-                    const lostErr = new Error(`VENUE_LOCK_LOST: Lock ownership changed before commit for "${venueId}".`);
-                    lostErr.statusCode = 409;
-                    lostErr.errorCode = 'VENUE_LOCK_LOST';
-                    throw lostErr;
-                  }
-                };
-                const release = async () => {
-                  try {
-                    const curSt = await stat(lockPath).catch(() => null);
-                    if (curSt && curSt.ino === myIno) {
-                      await unlink(lockPath).catch(() => {});
-                    }
-                  } catch {
-                    // Ignore lock cleanup errors
-                  }
-                };
-                return { assertHeld, release };
-              } catch (reLinkErr) {
-                await rm(reclaimDir, { recursive: true, force: true }).catch(() => {});
-                if (reLinkErr?.code !== 'EEXIST') throw reLinkErr;
-              }
-            }
-          }
-        } catch (inspectErr) {
-          if (inspectErr?.statusCode) throw inspectErr;
-          // Lock was just released; retry immediately
-          continue;
-        }
-        await new Promise(r => setTimeout(r, 15 + Math.floor(Math.random() * 20)));
+  const pumpWaiters = () => {
+    while (lineWaiters.length > 0) {
+      const nl = stdoutBuf.indexOf('\n');
+      if (nl >= 0) {
+        const line = stdoutBuf.slice(0, nl).trim();
+        stdoutBuf = stdoutBuf.slice(nl + 1);
+        const w = lineWaiters.shift();
+        w.resolve(line);
+      } else if (exited) {
+        const w = lineWaiters.shift();
+        w.resolve(null);
+      } else {
+        break;
       }
     }
-  } finally {
-    if (!linked) {
-      await unlink(prepPath).catch(() => {});
+  };
+
+  child.stdout.setEncoding('utf8');
+  child.stdout.on('data', (chunk) => {
+    stdoutBuf += chunk;
+    pumpWaiters();
+  });
+
+  const exitPromise = new Promise((resolveExit) => {
+    child.on('exit', (code) => {
+      exited = true;
+      exitCode = code;
+      pumpWaiters();
+      resolveExit(code);
+    });
+    child.on('error', () => {
+      exited = true;
+      exitCode = -1;
+      pumpWaiters();
+      resolveExit(-1);
+    });
+  });
+
+  const nextLine = () => new Promise((resolve, reject) => {
+    lineWaiters.push({ resolve, reject });
+    pumpWaiters();
+  });
+
+  const firstLine = await nextLine();
+  if (firstLine !== 'LOCKED') {
+    try { child.kill('SIGKILL'); } catch { /* ignore */ }
+    await exitPromise;
+    if (exitCode === 75 || exitCode === 1) {
+      const timeoutErr = new Error(`VENUE_LOCK_TIMEOUT: Timed out waiting for concurrent update lock on "${venueId}".`);
+      timeoutErr.statusCode = 503;
+      timeoutErr.errorCode = 'VENUE_LOCK_TIMEOUT';
+      throw timeoutErr;
     }
+    const lockErr = new Error(`STORAGE_LOCK_FAILED: Unable to acquire kernel lock for venue "${venueId}".`);
+    lockErr.statusCode = 500;
+    lockErr.errorCode = 'STORAGE_LOCK_FAILED';
+    throw lockErr;
   }
 
-  const timeoutErr = new Error(`VENUE_LOCK_TIMEOUT: Timed out waiting for concurrent update lock on "${venueId}".`);
-  timeoutErr.statusCode = 503;
-  timeoutErr.errorCode = 'VENUE_LOCK_TIMEOUT';
-  throw timeoutErr;
+  let released = false;
+  const assertHeld = async () => {
+    if (exited || child.exitCode !== null || released) {
+      const lostErr = new Error(`VENUE_LOCK_LOST: Kernel lock holder exited before commit for "${venueId}".`);
+      lostErr.statusCode = 409;
+      lostErr.errorCode = 'VENUE_LOCK_LOST';
+      throw lostErr;
+    }
+  };
+
+  const commitRename = async (tmpPath) => {
+    await assertHeld();
+    const safeTmp = String(tmpPath || '');
+    if (!safeTmp || safeTmp.includes('\n') || safeTmp.includes('\r')) {
+      const badTmpErr = new Error(`STORAGE_COMMIT_FAILED: Invalid temporary store path for "${venueId}".`);
+      badTmpErr.statusCode = 500;
+      badTmpErr.errorCode = 'STORAGE_COMMIT_FAILED';
+      throw badTmpErr;
+    }
+    if (!child.stdin.writable || child.stdin.destroyed) {
+      const lostErr = new Error(`VENUE_LOCK_LOST: Kernel lock pipe closed before commit for "${venueId}".`);
+      lostErr.statusCode = 409;
+      lostErr.errorCode = 'VENUE_LOCK_LOST';
+      throw lostErr;
+    }
+    child.stdin.write(`${safeTmp}\n`);
+    const reply = await nextLine();
+    if (reply !== 'COMMITTED') {
+      const lostErr = new Error(`VENUE_LOCK_LOST: Atomic commit inside kernel lock failed for "${venueId}".`);
+      lostErr.statusCode = reply === 'COMMIT_FAILED' ? 500 : 409;
+      lostErr.errorCode = reply === 'COMMIT_FAILED' ? 'STORAGE_COMMIT_FAILED' : 'VENUE_LOCK_LOST';
+      throw lostErr;
+    }
+  };
+
+  const release = async () => {
+    if (released) return;
+    released = true;
+    try {
+      if (!exited && child.stdin.writable && !child.stdin.destroyed) {
+        child.stdin.end('RELEASE\n');
+      }
+    } catch {
+      // Ignore pipe teardown errors
+    }
+    await exitPromise;
+  };
+
+  return { assertHeld, commitRename, release };
 }
 
 async function withVenueLock(venueId, taskFn) {
@@ -496,10 +526,12 @@ async function writeVenueStoreAtomic(venueId, payload, lockHandle = null) {
   const tmp = `${target}.${process.pid}.${Date.now()}.${crypto.randomBytes(4).toString('hex')}.tmp`;
   await writeFile(tmp, JSON.stringify(payload, null, 2), 'utf8');
   try {
-    if (lockHandle?.assertHeld) {
-      await lockHandle.assertHeld();
+    if (lockHandle?.commitRename) {
+      await lockHandle.commitRename(tmp);
+    } else {
+      if (lockHandle?.assertHeld) await lockHandle.assertHeld();
+      await rename(tmp, target);
     }
-    await rename(tmp, target);
   } catch (err) {
     await unlink(tmp).catch(() => {});
     throw err;

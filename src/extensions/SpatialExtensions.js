@@ -15,9 +15,9 @@ export class PositioningProviderRegistry extends EventTarget {
     this.lastFix = null;
     this._activationSeq = 0;
     this._activeToken = 0;
-    this._pendingSession = null; // { id, token, provider, stopped, startPromise }
-    this._pendingById = new Map(); // id -> session
-    this._providerOwnerToken = new Map(); // id -> token currently owning provider runtime
+    this._pendingSession = null; // { id, token, provider, stopped, startPromise, settledPromise }
+    this._pendingByProvider = new Map(); // providerObj -> session
+    this._providerOwnerToken = new Map(); // providerObj -> token currently owning provider runtime
   }
 
   registerProvider(id, adapter) {
@@ -28,10 +28,11 @@ export class PositioningProviderRegistry extends EventTarget {
     return true;
   }
 
-  _stopProviderIfOwned(id, provider, token, { releaseOwnership = true } = {}) {
-    if (this._providerOwnerToken.get(id) === token) {
+  _stopProviderIfOwned(provider, token, { releaseOwnership = true } = {}) {
+    if (!provider) return;
+    if (this._providerOwnerToken.get(provider) === token) {
       if (releaseOwnership) {
-        this._providerOwnerToken.delete(id);
+        this._providerOwnerToken.delete(provider);
       }
       try {
         provider?.stop?.();
@@ -53,7 +54,7 @@ export class PositioningProviderRegistry extends EventTarget {
       const prevToken = this._activeToken;
       this.activeProviderId = null;
       this._activeToken = 0;
-      this._stopProviderIfOwned(prevId, this.providers.get(prevId), prevToken, { releaseOwnership: true });
+      this._stopProviderIfOwned(this.providers.get(prevId), prevToken, { releaseOwnership: true });
     }
 
     // Stop any in-flight pending session immediately (keeping ownership token until its startPromise settles)
@@ -61,11 +62,11 @@ export class PositioningProviderRegistry extends EventTarget {
       const prevPending = this._pendingSession;
       this._pendingSession = null;
       prevPending.stopped = true;
-      this._stopProviderIfOwned(prevPending.id, prevPending.provider, prevPending.token, { releaseOwnership: false });
+      this._stopProviderIfOwned(prevPending.provider, prevPending.token, { releaseOwnership: false });
     }
 
-    // If the same adapter still has an unsettled startup (e.g. cancelled via deactivate()), wait for its post-settle cleanup first
-    const samePending = this._pendingById.get(id);
+    // Serialize by adapter object identity so shared-adapter aliases wait for unsettled post-settle cleanup first (R3 #4)
+    const samePending = this._pendingByProvider.get(provider);
     if (samePending?.settledPromise) {
       await samePending.settledPromise;
       if (token !== this._activationSeq) {
@@ -77,8 +78,8 @@ export class PositioningProviderRegistry extends EventTarget {
     const settledPromise = new Promise((r) => { resolveSettled = r; });
     const session = { id, token, provider, stopped: false, startPromise: null, settledPromise };
     this._pendingSession = session;
-    this._pendingById.set(id, session);
-    this._providerOwnerToken.set(id, token);
+    this._pendingByProvider.set(provider, session);
+    this._providerOwnerToken.set(provider, token);
     let started = false;
 
     try {
@@ -102,7 +103,7 @@ export class PositioningProviderRegistry extends EventTarget {
       if (this._pendingSession === session) this._pendingSession = null;
 
       if (session.stopped || token !== this._activationSeq) {
-        this._stopProviderIfOwned(id, provider, token, { releaseOwnership: true });
+        this._stopProviderIfOwned(provider, token, { releaseOwnership: true });
         return { ok: false, status: 'superseded' };
       }
 
@@ -114,7 +115,7 @@ export class PositioningProviderRegistry extends EventTarget {
       if (this._pendingSession === session) this._pendingSession = null;
       session.stopped = true;
       // Release any partially allocated adapter resources without disturbing a newer activation
-      this._stopProviderIfOwned(id, provider, token, { releaseOwnership: true });
+      this._stopProviderIfOwned(provider, token, { releaseOwnership: true });
       if (this._activationSeq === token) {
         this._activationSeq++;
         if (this.activeProviderId === id && this._activeToken === token) {
@@ -124,7 +125,7 @@ export class PositioningProviderRegistry extends EventTarget {
       }
       throw err;
     } finally {
-      if (this._pendingById.get(id) === session) this._pendingById.delete(id);
+      if (this._pendingByProvider.get(provider) === session) this._pendingByProvider.delete(provider);
       resolveSettled();
     }
   }
@@ -136,14 +137,14 @@ export class PositioningProviderRegistry extends EventTarget {
       this._pendingSession = null;
       pending.stopped = true;
       // Call stop() immediately AND retain ownership token so post-settle cleanup stops resources allocated after an await
-      this._stopProviderIfOwned(pending.id, pending.provider, pending.token, { releaseOwnership: false });
+      this._stopProviderIfOwned(pending.provider, pending.token, { releaseOwnership: false });
     }
     if (this.activeProviderId) {
       const prevId = this.activeProviderId;
       const prevToken = this._activeToken;
       this.activeProviderId = null;
       this._activeToken = 0;
-      this._stopProviderIfOwned(prevId, this.providers.get(prevId), prevToken, { releaseOwnership: true });
+      this._stopProviderIfOwned(this.providers.get(prevId), prevToken, { releaseOwnership: true });
     }
   }
 

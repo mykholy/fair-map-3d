@@ -223,15 +223,36 @@ export class UIController {
     return `${route.from?.id || ''}->${route.to?.id || ''}|a11y:${Boolean(route.accessibleOnly)}|closed:${closedKey}`;
   }
 
+  _cancelVisitPreview() {
+    this._visitPreviewSeq = (this._visitPreviewSeq || 0) + 1;
+    if (this._visitPreviewAbortCtrl) {
+      this._visitPreviewAbortCtrl.abort();
+      this._visitPreviewAbortCtrl = null;
+    }
+    if (this._visitPreviewCache?.computing) {
+      this._visitPreviewCache = { key: null, route: null, computing: false, seq: 0 };
+    }
+  }
+
+  _beginVisitPreviewRequest() {
+    if (this._visitPreviewAbortCtrl) {
+      this._visitPreviewAbortCtrl.abort();
+    }
+    const seq = (this._visitPreviewSeq = (this._visitPreviewSeq || 0) + 1);
+    if (this._visitPreviewCache?.computing && this._visitPreviewCache.seq !== seq) {
+      this._visitPreviewCache = { key: null, route: null, computing: false, seq: 0 };
+    }
+    this._visitPreviewAbortCtrl = new AbortController();
+    return { seq, signal: this._visitPreviewAbortCtrl.signal };
+  }
+
   _cancelPendingUiRoute() {
     this._uiRouteReqSeq++;
     if (this._uiRouteAbortCtrl) {
       this._uiRouteAbortCtrl.abort();
       this._uiRouteAbortCtrl = null;
     }
-    if (this._visitPreviewCache?.computing) {
-      this._visitPreviewCache = { key: null, route: null, computing: false, seq: 0 };
-    }
+    this._cancelVisitPreview();
     this._pendingRouteRequest = null;
     this.routeComputing = false;
   }
@@ -241,9 +262,6 @@ export class UIController {
       this._uiRouteAbortCtrl.abort();
     }
     const seq = ++this._uiRouteReqSeq;
-    if (this._visitPreviewCache?.computing && this._visitPreviewCache.seq !== seq) {
-      this._visitPreviewCache = { key: null, route: null, computing: false, seq: 0 };
-    }
     this._uiRouteAbortCtrl = new AbortController();
     return { seq, signal: this._uiRouteAbortCtrl.signal };
   }
@@ -311,7 +329,13 @@ export class UIController {
     const pendingReq = this._pendingRouteRequest;
     if (!route && !this.state.routeToId && !pendingReq) return;
 
-    if (route?.isMultiStop || (!route && !this.state.routeToId && pendingReq?.kind === 'multi')) {
+    // Prioritize an active pending request's kind & endpoints over the previously installed route (R3 #10)
+    const isMulti = pendingReq
+      ? pendingReq.kind === 'multi'
+      : Boolean(route?.isMultiStop);
+
+    if (isMulti) {
+      const openRoutePanel = Boolean(pendingReq?.openRoutePanel);
       const startT = this.state.resolveTarget(this.state.visitStartId) || this.state.getDefaultOriginTarget();
       const stopsT = this.state.visitList.map(id => this.state.resolveTarget(id));
       const allValid = Boolean(startT) && stopsT.length > 0 && stopsT.every(Boolean);
@@ -324,7 +348,7 @@ export class UIController {
       }
       if (typeof this.router.computeMultiStopRouteAsync === 'function') {
         const { seq, signal } = this._beginAsyncRouteRequest();
-        this._pendingRouteRequest = { kind: 'multi', seq };
+        this._pendingRouteRequest = { kind: 'multi', seq, openRoutePanel };
         this.routeComputing = true;
         this.router.computeMultiStopRouteAsync(startT, stopsT, this.state.visitRoundTrip, this.state.lang, this.routeOptions(), { signal })
           .then((res) => {
@@ -332,14 +356,19 @@ export class UIController {
             if (this._pendingRouteRequest?.seq === seq) this._pendingRouteRequest = null;
             this.routeComputing = false;
             this._lastAsyncRouteMeta = { fromWorker: Boolean(res?.fromWorker), seq };
+            if (openRoutePanel && res?.route) {
+              this.state.panelMode = 'route';
+            }
             this.state.setRoute(res?.route || null);
           });
       } else {
-        this.state.setRoute(this.router.computeMultiStopRoute(startT, stopsT, this.state.visitRoundTrip, this.state.lang, this.routeOptions()));
+        const syncMulti = this.router.computeMultiStopRoute(startT, stopsT, this.state.visitRoundTrip, this.state.lang, this.routeOptions());
+        if (openRoutePanel && syncMulti) this.state.panelMode = 'route';
+        this.state.setRoute(syncMulti);
       }
     } else {
-      const fId = this.state.routeFromId || route?.from?.id || pendingReq?.fromId;
-      const dId = this.state.routeToId || route?.to?.id || pendingReq?.toId;
+      const fId = pendingReq?.fromId || this.state.routeFromId || route?.from?.id;
+      const dId = pendingReq?.toId || this.state.routeToId || route?.to?.id;
       const f = this.state.resolveTarget(fId) || this.state.userLocation || this.state.getDefaultOriginTarget();
       const dest = this.state.resolveTarget(dId);
       if (f && dest) {
@@ -2529,11 +2558,11 @@ export class UIController {
         previewRoute = this._visitPreviewCache.route;
       } else if (typeof this.router.computeMultiStopRouteAsync === 'function') {
         if (this._visitPreviewCache.key !== visitKey || !this._visitPreviewCache.computing) {
-          const { seq, signal } = this._beginAsyncRouteRequest();
+          const { seq, signal } = this._beginVisitPreviewRequest();
           this._visitPreviewCache = { key: visitKey, route: null, computing: true, seq };
           this.router.computeMultiStopRouteAsync(startTarget, stopTargets, this.state.visitRoundTrip, lang, rOpts, { signal })
             .then((res) => {
-              if (res?.cancelled || seq !== this._uiRouteReqSeq) {
+              if (res?.cancelled || seq !== this._visitPreviewSeq) {
                 if (this._visitPreviewCache?.seq === seq) {
                   this._visitPreviewCache = { key: null, route: null, computing: false, seq: 0 };
                 }
@@ -2622,20 +2651,26 @@ export class UIController {
     });
     this.els.panelBody.querySelector('#showVisitRouteBtn')?.addEventListener('click', async () => {
       if (previewRoute) {
+        this._cancelPendingUiRoute();
         this.state.panelMode = 'route';
         this.state.setRoute(previewRoute);
         return;
       }
       if (typeof this.router.computeMultiStopRouteAsync === 'function' && stopTargets.length > 0) {
         const { seq, signal } = this._beginAsyncRouteRequest();
-        this._pendingRouteRequest = { kind: 'multi', seq };
+        this._pendingRouteRequest = { kind: 'multi', seq, openRoutePanel: true };
+        this.routeComputing = true;
         const res = await this.router.computeMultiStopRouteAsync(startTarget, stopTargets, this.state.visitRoundTrip, lang, rOpts, { signal });
         if (res?.cancelled || seq !== this._uiRouteReqSeq) return;
         if (this._pendingRouteRequest?.seq === seq) this._pendingRouteRequest = null;
+        this.routeComputing = false;
         this._lastAsyncRouteMeta = { fromWorker: Boolean(res?.fromWorker), seq };
         if (res?.route) {
           this.state.panelMode = 'route';
           this.state.setRoute(res.route);
+        } else {
+          this.state.setRoute(null, null, null, { errorReason: 'NO_VALID_PATH' });
+          this.showToast(t(this.state.lang, 'routeUnreachable'));
         }
       }
     });

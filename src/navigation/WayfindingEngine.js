@@ -525,16 +525,18 @@ export class WayfindingEngine {
       return true;
     };
 
+    const degenEps = 1e-5 / safeScale;
     const segmentOverlapsEdge = (P, Q, ge) => {
       const segDx = Q[0] - P[0];
       const segDy = Q[1] - P[1];
       const segLen = Math.hypot(segDx, segDy);
-      if (segLen <= minOverlap) return null;
+      if (segLen <= degenEps) return null;
 
       const ex = ge.nB.x - ge.nA.x;
       const ey = ge.nB.y - ge.nA.y;
       const eLen = Math.hypot(ex, ey);
-      if (eLen <= minOverlap) return null;
+      if (eLen <= degenEps) return null;
+      const effMinOverlap = Math.min(minOverlap, eLen * 0.45, segLen * 0.45);
 
       const ux = segDx / segLen;
       const uy = segDy / segLen;
@@ -551,14 +553,14 @@ export class WayfindingEngine {
       const tP = (P[0] - ge.nA.x) * eux + (P[1] - ge.nA.y) * euy;
       const tQ = (Q[0] - ge.nA.x) * eux + (Q[1] - ge.nA.y) * euy;
       const overlap = Math.min(eLen, Math.max(tP, tQ)) - Math.max(0, Math.min(tP, tQ));
-      if (overlap <= minOverlap) return null;
+      if (overlap <= effMinOverlap) return null;
 
       // Project ge.nA and ge.nB onto segment P -> Q (0..segLen) so sibling coverage is verified over the full disputed span
       const sA = (ge.nA.x - P[0]) * ux + (ge.nA.y - P[1]) * uy;
       const sB = (ge.nB.x - P[0]) * ux + (ge.nB.y - P[1]) * uy;
       const spanStart = Math.max(0, Math.min(sA, sB));
       const spanEnd = Math.min(segLen, Math.max(sA, sB));
-      if (spanEnd - spanStart <= minOverlap) return null;
+      if (spanEnd - spanStart <= effMinOverlap) return null;
 
       return { cosTheta, spanStart, spanEnd };
     };
@@ -689,6 +691,9 @@ export class WayfindingEngine {
       else if (open.includes('east')) ex = +(item.x + item.w + out).toFixed(2);
       else if (open.includes('west')) ex = +(item.x - out).toFixed(2);
       return [ex, ey, floorId];
+    }
+    if (chosenDoor && Number.isFinite(Number(chosenDoor.x)) && Number.isFinite(Number(chosenDoor.y))) {
+      return [Number(chosenDoor.x), Number(chosenDoor.y), floorId];
     }
     const [fx, fy] = Array.isArray(item.entry) && item.entry.length === 2 ? item.entry : [item.x, item.y];
     return [Number(fx), Number(fy), floorId];
@@ -1376,18 +1381,39 @@ export class WayfindingEngine {
     if (!Array.isArray(stopTargets) || stopTargets.length <= 1) return stopTargets;
     const allTargets = [startTarget, ...stopTargets];
     const n = allTargets.length;
-    const dist = Array.from({ length: n }, () => new Array(n).fill(0));
+    const dist = Array.from({ length: n }, () => new Array(n).fill(Infinity));
+    for (let i = 0; i < n; i++) dist[i][i] = 0;
 
+    // Calculate each ordered pair independently so asymmetric one-way reachability is preserved (R3-OD1)
     for (let i = 0; i < n; i++) {
-      for (let j = i + 1; j < n; j++) {
+      for (let j = 0; j < n; j++) {
+        if (i === j) continue;
+        if (j === 0 && !roundTrip) continue;
         const res = this.computeRouteDetailed(allTargets[i], allTargets[j], 'en', options);
-        const d = res.route ? res.route.distance : 99999;
-        dist[i][j] = d;
-        dist[j][i] = d;
+        dist[i][j] = res.route ? res.route.distance : Infinity;
       }
     }
 
-    const unvisited = new Set(stopTargets.map((_, i) => i + 1));
+    const routeCost = (ord) => {
+      let c = dist[0][ord[0]];
+      if (!Number.isFinite(c)) return Infinity;
+      for (let i = 0; i < ord.length - 1; i++) {
+        const leg = dist[ord[i]][ord[i + 1]];
+        if (!Number.isFinite(leg)) return Infinity;
+        c += leg;
+      }
+      if (roundTrip) {
+        const retLeg = dist[ord[ord.length - 1]][0];
+        if (!Number.isFinite(retLeg)) return Infinity;
+        c += retLeg;
+      }
+      return c;
+    };
+
+    const initialOrder = stopTargets.map((_, i) => i + 1);
+    const initialCost = routeCost(initialOrder);
+
+    const unvisited = new Set(initialOrder);
     const order = [];
     let cur = 0;
     while (unvisited.size > 0) {
@@ -1395,21 +1421,25 @@ export class WayfindingEngine {
       for (const cand of unvisited) {
         if (dist[cur][cand] < bestD) { bestD = dist[cur][cand]; best = cand; }
       }
+      if (best === null) {
+        // Remaining candidates unreachable from cur: append in supplied order
+        for (const rem of unvisited) order.push(rem);
+        break;
+      }
       order.push(best);
       unvisited.delete(best);
       cur = best;
     }
 
-    const routeCost = (ord) => {
-      let c = dist[0][ord[0]];
-      for (let i = 0; i < ord.length - 1; i++) c += dist[ord[i]][ord[i + 1]];
-      if (roundTrip) c += dist[ord[ord.length - 1]][0];
-      return c;
-    };
+    // Seed 2-Opt from the better feasible starting tour between greedy NN and supplied initialOrder
+    if (!Number.isFinite(routeCost(order)) || (Number.isFinite(initialCost) && initialCost < routeCost(order))) {
+      order.splice(0, order.length, ...initialOrder);
+    }
 
-    let improved = true;
+    let improved = Number.isFinite(routeCost(order));
     while (improved) {
       improved = false;
+      const curCost = routeCost(order);
       for (let i = 0; i < order.length - 1; i++) {
         for (let k = i + 1; k < order.length; k++) {
           const candidate = [
@@ -1417,12 +1447,20 @@ export class WayfindingEngine {
             ...order.slice(i, k + 1).reverse(),
             ...order.slice(k + 1),
           ];
-          if (routeCost(candidate) + 0.01 < routeCost(order)) {
+          const candCost = routeCost(candidate);
+          if (Number.isFinite(candCost) && candCost + 0.01 < curCost) {
             order.splice(0, order.length, ...candidate);
             improved = true;
+            break;
           }
         }
+        if (improved) break;
       }
+    }
+
+    const finalCost = routeCost(order);
+    if (!Number.isFinite(finalCost) || (Number.isFinite(initialCost) && finalCost > initialCost + 1e-6)) {
+      return initialOrder.map(idx => allTargets[idx]);
     }
 
     return order.map(idx => allTargets[idx]);

@@ -230,8 +230,9 @@ export class AppState extends EventTarget {
 
       this.query = clampString(params.get('q'), 120);
 
-      this.deepLinkSelectId = sanitizeEntityIdParam(
-        params.get('qr') ||
+      const rawQrParam = sanitizeEntityIdParam(params.get('qr') || '');
+      this._initialEntityIsQr = Boolean(rawQrParam);
+      this.deepLinkSelectId = rawQrParam || sanitizeEntityIdParam(
         params.get('entity') ||
         params.get('booth') ||
         params.get('room') ||
@@ -289,8 +290,9 @@ export class AppState extends EventTarget {
       }
 
       const cpId = sanitizeEntityIdParam(params.get('checkpoint') || params.get('at'));
-      if (cpId && this.resolveTarget(cpId)) {
-        this.userLocation = this.resolveTarget(cpId);
+      const resolvedCp = cpId ? this.resolveTarget(cpId, { qrMode: true }) : null;
+      if (cpId && resolvedCp) {
+        this.userLocation = resolvedCp;
         this.originSource = 'checkpoint';
         this.checkpointActivatedId = cpId;
         this.checkpointId = cpId;
@@ -307,10 +309,11 @@ export class AppState extends EventTarget {
       }
 
       this.invalidDeepLinkTarget = null;
-      for (const candidate of [this.deepLinkSelectId, this.routeToId]) {
-        if (candidate && !this.resolveTarget(candidate)) {
-          this.invalidDeepLinkTarget = candidate;
-        }
+      if (this.deepLinkSelectId && !this.resolveTarget(this.deepLinkSelectId, { qrMode: this._initialEntityIsQr })) {
+        this.invalidDeepLinkTarget = this.deepLinkSelectId;
+      }
+      if (this.routeToId && !this.resolveTarget(this.routeToId)) {
+        this.invalidDeepLinkTarget = this.routeToId;
       }
 
       if (this.studioMode && this.studioAuthorized) this.panelMode = 'studio';
@@ -400,7 +403,7 @@ export class AppState extends EventTarget {
     this.emit('layerchange', { layer: layerKey, visible: Boolean(visible), layers: { ...this.layers } });
   }
 
-  resolveTarget(id) {
+  resolveTarget(id, { qrMode = false } = {}) {
     if (!id || !this.data) return null;
     if (typeof id === 'object' && id.kind) return id;
     const clean = clampString(id, 80).replace(/^z:/i, '');
@@ -411,6 +414,14 @@ export class AppState extends EventTarget {
 
     const matchExactQr = (item) => Boolean(
       item.qrId && (item.qrId === clean || item.qrId.toUpperCase() === upper)
+    );
+    const matchCanonicalEntity = (item) => Boolean(
+      item.id === clean ||
+      item.id.toUpperCase() === upper ||
+      item.code?.toUpperCase() === upper
+    );
+    const matchLegacyPrefixAlias = (item) => Boolean(
+      strippedQrUpper && item.id.toUpperCase() === strippedQrUpper
     );
     const wrapGate = (gate) => ({
       kind: 'facility',
@@ -423,42 +434,39 @@ export class AppState extends EventTarget {
       },
     });
 
-    // Pass 1: Exact stored permanent qrId ownership across all entity kinds takes strict precedence over ID aliases
-    const qrBooth = this.data.booths.find(matchExactQr);
-    if (qrBooth) return { kind: 'booth', id: qrBooth.id, item: qrBooth };
+    const findByPredicate = (pred, gatePred = pred) => {
+      const b = this.data.booths.find(pred);
+      if (b) return { kind: 'booth', id: b.id, item: b };
+      const f = this.data.facilities.find(pred);
+      if (f) return { kind: 'facility', id: f.id, item: f };
+      const g = (this.data.venue?.gates || []).find(gatePred);
+      if (g) return wrapGate(g);
+      const z = (this.data.venue?.zones || []).find(pred);
+      if (z) return { kind: 'zone', id: z.id, item: z };
+      return null;
+    };
 
-    const qrFac = this.data.facilities.find(matchExactQr);
-    if (qrFac) return { kind: 'facility', id: qrFac.id, item: qrFac };
+    const matchCanonicalGate = (g) => Boolean(g.id === clean || g.id.toUpperCase() === upper);
 
-    const qrGate = (this.data.venue?.gates || []).find(matchExactQr);
-    if (qrGate) return wrapGate(qrGate);
+    if (qrMode) {
+      // Explicit QR-token lookup (?qr=, ?checkpoint=, qrId overrides): stored permanent qrId wins first
+      const byQr = findByPredicate(matchExactQr);
+      if (byQr) return byQr;
+      const byCanon = findByPredicate(matchCanonicalEntity, matchCanonicalGate);
+      if (byCanon) return byCanon;
+    } else {
+      // Canonical entity-ID lookup (selectEntity, calculateRoute, ?booth=, ?to=): canonical id/code wins first,
+      // then exact stored permanent qrId (before legacy stripped qr-<venue>- prefix aliases!) (R2 #15 & R3 #9)
+      const byCanon = findByPredicate(matchCanonicalEntity, matchCanonicalGate);
+      if (byCanon) return byCanon;
+      const byQr = findByPredicate(matchExactQr);
+      if (byQr) return byQr;
+    }
 
-    const qrZone = (this.data.venue?.zones || []).find(matchExactQr);
-    if (qrZone) return { kind: 'zone', id: qrZone.id, item: qrZone };
-
-    // Pass 2: Canonical entity ID, public code, or legacy QR-prefix alias
-    const matchEntityAlias = (item) => (
-      item.id === clean ||
-      item.id.toUpperCase() === upper ||
-      (strippedQrUpper && item.id.toUpperCase() === strippedQrUpper) ||
-      item.code?.toUpperCase() === upper
-    );
-
-    const booth = this.data.booths.find(matchEntityAlias);
-    if (booth) return { kind: 'booth', id: booth.id, item: booth };
-
-    const fac = this.data.facilities.find(matchEntityAlias);
-    if (fac) return { kind: 'facility', id: fac.id, item: fac };
-
-    const gate = (this.data.venue?.gates || []).find(g => (
-      g.id === clean ||
-      g.id.toUpperCase() === upper ||
-      (strippedQrUpper && g.id.toUpperCase() === strippedQrUpper)
-    ));
-    if (gate) return wrapGate(gate);
-
-    const zone = (this.data.venue?.zones || []).find(matchEntityAlias);
-    if (zone) return { kind: 'zone', id: zone.id, item: zone };
+    if (strippedQrUpper) {
+      const byLegacy = findByPredicate(matchLegacyPrefixAlias);
+      if (byLegacy) return byLegacy;
+    }
 
     const ptMatch = clean.match(/^pt:(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)(?:,([A-Za-z0-9_-]+))?$/);
     if (ptMatch) {
@@ -589,7 +597,7 @@ export class AppState extends EventTarget {
       } else if (overrides.entityId) {
         target = this.resolveTarget(overrides.entityId);
       } else if (qrOverride) {
-        target = this.resolveTarget(qrOverride);
+        target = this.resolveTarget(qrOverride, { qrMode: true });
       } else {
         target = this.selected;
       }
