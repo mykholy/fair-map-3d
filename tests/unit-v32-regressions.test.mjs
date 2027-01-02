@@ -22,7 +22,7 @@ import http from 'node:http';
 import { createServer } from 'node:net';
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,6 +30,7 @@ import { fileURLToPath } from 'node:url';
 import { allocatePermanentQrId, normalizeVenueDataset, validateVenueDataset } from '../src/data/VenueSchema.js';
 import { VenueLoader } from '../src/data/VenueLoader.js';
 import { WayfindingEngine } from '../src/navigation/WayfindingEngine.js';
+import { handleWorkerMessage } from '../src/navigation/RouteWorker.js';
 import { FloorPlanIngestionPipeline } from '../src/ingestion/FloorPlanIngestionPipeline.js';
 import { MapStudio } from '../src/studio/MapStudio.js';
 import { AppState } from '../src/state.js';
@@ -330,10 +331,35 @@ test('1. P0.2 Exact Endpoint Connector Negative Regressions (A=(10,10) -> B=(20,
   const closedPin = wf.computeRouteDetailed(pinA, pinB, 'en', { closedEdges: new Set(['AB']) });
   assert.equal(closedPin.route, null, 'Pin A -> Pin B with AB closed must fail');
 
-  // Verify Web Worker rehydrates serialized closedEdges Array -> Set (#13)
-  const workerClosed = await wf.computeRouteAsync(boothA, boothB, 'en', { closedEdges: new Set(['AB']) });
-  assert.equal(workerClosed.route, null, 'Finding #13: RouteWorker must honor closedEdges Set after structured-clone');
-  wf.terminateWorker();
+  // Verify Web Worker rehydrates serialized closedEdges Array -> Set via actual RouteWorker.js handler (#13 & R2 #38)
+  const prevWorker = globalThis.Worker;
+  globalThis.Worker = class InProcessRouteWorkerHarness {
+    constructor() {
+      this._state = { engine: null };
+      queueMicrotask(() => this.onmessage?.({ data: { type: 'WORKER_READY' } }));
+    }
+    postMessage(msg) {
+      const cloned = structuredClone(msg);
+      queueMicrotask(() => {
+        handleWorkerMessage(cloned, (reply) => {
+          this.onmessage?.({ data: structuredClone(reply) });
+        }, this._state);
+      });
+    }
+    terminate() {
+      this._state.engine = null;
+    }
+  };
+  try {
+    const wfWorkerHarness = new WayfindingEngine(dataset);
+    const workerClosed = await wfWorkerHarness.computeRouteAsync(boothA, boothB, 'en', { closedEdges: new Set(['AB']) });
+    assert.equal(workerClosed.fromWorker, true, 'R2 #38: Must execute through actual RouteWorker.js handler');
+    assert.equal(workerClosed.usedFallback, false, 'R2 #38: Must NOT fall back to main-thread synchronous router');
+    assert.equal(workerClosed.route, null, 'Finding #13: RouteWorker must honor closedEdges Array -> Set rehydration');
+    wfWorkerHarness.terminateWorker();
+  } finally {
+    globalThis.Worker = prevWorker;
+  }
 
   // 4. A -> B with static edge.closed = true: MUST FAIL
   const staticClosedData = JSON.parse(JSON.stringify(dataset));
@@ -534,8 +560,13 @@ endobj
   });
   assert.equal(rotBench.dataset.booths.length, 3, 'Rotated 15° SVG benchmark extracts all 3 polygonal rooms');
   assert.ok(rotBench.dataset.booths.every(b => Array.isArray(b.polygon) && b.polygon.length === 4));
+  // Verify genuine 15° rotated affine-transformed polygon vertices (non-axis-aligned top and right edges) (R2 #33)
+  for (const rb of rotBench.dataset.booths) {
+    const p = rb.polygon;
+    assert.ok(Math.abs(p[0][1] - p[1][1]) > 0.5 && Math.abs(p[1][0] - p[2][0]) > 0.5, `Expected rotated polygon vertices on ${rb.code}, got ${JSON.stringify(p)}`);
+  }
 
-  // 2) Noisy 320x160 raster scan with deterministic 3.5% salt-and-pepper noise
+  // 2) Noisy 320x160 raster scan with deterministic LCG salt-and-pepper noise (2,074 / 51,200 = 4.05% modified pixels: 2,058 dark + 16 light)
   const rw = 320, rh = 160;
   const noisyData = new Uint8ClampedArray(rw * rh * 4).fill(255);
   const fillRect = (x0, y0, w, h, r, g, b) => {
@@ -549,22 +580,31 @@ endobj
   fillRect(18, 22, 72, 50, 40, 90, 160);
   fillRect(120, 22, 72, 50, 50, 140, 110);
   fillRect(222, 22, 72, 50, 180, 100, 60);
-  // Deterministic LCG 3.5% pixel noise
+  // Deterministic LCG pixel noise
   let seed = 1337;
+  let darkChanged = 0;
+  let lightChanged = 0;
   for (let p = 0; p < rw * rh; p++) {
     seed = (seed * 1103515245 + 12345) & 0x7fffffff;
     if ((seed % 1000) < 35) {
       const dark = (seed & 1) === 0 ? 15 : 245;
       const i = p * 4;
+      if (noisyData[i] !== dark || noisyData[i + 1] !== dark || noisyData[i + 2] !== dark) {
+        if (dark === 15) darkChanged++;
+        else lightChanged++;
+      }
       noisyData[i] = dark; noisyData[i + 1] = dark; noisyData[i + 2] = dark;
     }
   }
+  assert.equal(darkChanged + lightChanged, 2074, 'Exact deterministic modified pixel count (4.05% of 51,200)');
+  assert.equal(darkChanged, 2058);
+  assert.equal(lightChanged, 16);
   const noisyBench = await FloorPlanIngestionPipeline.ingestRasterImage('', {
     rawImageData: { width: rw, height: rh, data: noisyData },
     calibratedWidthMeters: 96,
     venueType: 'office',
   });
-  assert.equal(noisyBench.dataset.booths.length, 3, 'Noisy 320x160 (3.5% noise) raster extracts 3 clean rooms without speckle explosion');
+  assert.equal(noisyBench.dataset.booths.length, 3, 'Noisy 320x160 (4.05% modified pixels) raster extracts 3 clean rooms without speckle explosion');
 
   // 3) Irregular 240x180 L-shaped building with bilingual AR/EN OCR adapter
   const lw = 240, lh = 180;
@@ -819,7 +859,13 @@ test('4. P1.7 Bounded Collision-Free Permanent QR IDs, Clean-Room Pixel Decoder 
   const overrideQrUrl = st.buildShareableURL({ qrId: norm.booths[1].qrId });
   assert.ok(overrideQrUrl.includes(`qr=${encodeURIComponent(norm.booths[1].qrId)}`), 'Finding #22: qrId override honored when unselected');
 
-  // B. Clean-room zero-shared-code pixel QR decoding + external C optical scanner (/usr/bin/zbarimg) (#2, Nitpick #2)
+  // B. Clean-room zero-shared-code pixel QR decoding + external C optical scanner (/usr/bin/zbarimg) (#2, Nitpick #2, R2 #8)
+  const canonicalRiyadhUrl = 'https://map.nazzem.sa/?venue=riyadh&qr=qr-riyadh-A-26';
+  assert.equal(new TextEncoder().encode(canonicalRiyadhUrl).length, 53);
+  const svgCanonicalRiyadh = generateQRSvg(canonicalRiyadhUrl, 256);
+  const decCanonicalRiyadh = cleanRoomDecodeQrSvgPixels(svgCanonicalRiyadh);
+  assert.equal(decCanonicalRiyadh.text, canonicalRiyadhUrl, 'R2 #8: Clean-room pixel decoder verified Riyadh canonical booth URL');
+
   const svgEntity = generateQRSvg(overrideQrUrl, 256);
   const decEntity = cleanRoomDecodeQrSvgPixels(svgEntity);
   assert.equal(decEntity.text, overrideQrUrl);
@@ -871,6 +917,7 @@ test('4. P1.7 Bounded Collision-Free Permanent QR IDs, Clean-Room Pixel Decoder 
         return execFileSync('/usr/bin/zbarimg', ['--raw', '-q', pgmPath], { encoding: 'utf8' }).trim();
       };
 
+      assert.equal(decodeWithZbar(svgCanonicalRiyadh, 'canonical-riyadh'), canonicalRiyadhUrl, 'R2 #8: External ZBar C scanner decoded Riyadh canonical booth QR');
       assert.equal(decodeWithZbar(svgEntity, 'entity'), overrideQrUrl, 'External ZBar C scanner decoded permanent entity QR');
       assert.equal(decodeWithZbar(svg382, 'stops382'), url382, 'External ZBar C scanner decoded 382-byte 18-stop QR');
       assert.equal(decodeWithZbar(svg820, 'nearcap820'), url820, 'External ZBar C scanner decoded 820-byte Version 20-L QR');
@@ -983,15 +1030,16 @@ test('5. P1.9 & P2.12 Studio Revision Isolation Across Undo, Async Rollback Venu
       stop() { stopCount++; },
     });
     const p1 = posReg.activate('ble-test');
-    const p2 = posReg.activate('ble-test'); // overlapping activation of same adapter awaits p1 settle before starting session 2
+    const p2 = posReg.activate('ble-test'); // overlapping activation of same adapter stops p1 immediately and awaits p1 post-settle cleanup
+    assert.equal(stopCount, 1, 'Finding #76: Superseded first session stopped immediately upon overlap');
     resolveFirstStart();
     const [r1, r2] = await Promise.all([p1, p2]);
     assert.equal(r1.status, 'superseded');
     assert.equal(r2.status, 'active');
     assert.equal(posReg.activeProviderId, 'ble-test', 'Finding #76: Overlapping activation kept latest session active');
-    assert.equal(stopCount, 1, 'Finding #76: Superseded first session was stopped cleanly once');
+    assert.equal(stopCount, 2, 'R2 #19: Post-settle superseded cleanup ran before session 2 started while keeping session 2 active');
 
-    // Deactivate while a new slow adapter is starting must stop it immediately (#77)
+    // Deactivate while a new slow adapter is starting must stop it immediately (#77) AND clean up post-settle (R2 #19)
     let resolveSlow;
     let slowStopped = 0;
     posReg.registerProvider('uwb-slow', {
@@ -1001,11 +1049,12 @@ test('5. P1.9 & P2.12 Studio Revision Isolation Across Undo, Async Rollback Venu
     });
     const pSlow = posReg.activate('uwb-slow');
     posReg.deactivate();
+    assert.equal(slowStopped, 1, 'Finding #77: Pending adapter stopped synchronously when deactivated mid-startup');
     resolveSlow();
     const rSlow = await pSlow;
     assert.equal(rSlow.status, 'superseded');
     assert.equal(posReg.activeProviderId, null);
-    assert.equal(slowStopped, 1, 'Finding #77: Pending adapter stopped when deactivated mid-startup');
+    assert.equal(slowStopped, 2, 'R2 #19: Post-settle cleanup ran once cancelled startup finished');
 
     // C. validateIframeMessage rejects non-numeric setOrigin coordinates (Nitpick #1 & #40)
     const badIframeOrigin = validateIframeMessage({ namespace: 'nazzem-spatial-sdk', action: 'setOrigin', payload: { origin: ['NaN', 10] } });
@@ -1120,5 +1169,420 @@ print(json.dumps({
   } finally {
     globalThis.fetch = origFetch;
     globalThis.localStorage = origLocalStorage;
+  }
+});
+
+test('6. Round-2 Hardening Regressions (Ownership-Safe Lock Reclamation, Initial Revision Publish, Numeric Rollback + Actor, Stored QR Reservation, L-Jog Validator, Full-Span Sibling Coverage, Multi-Gate Components & Metric AisleWidth)', async () => {
+  // --------------------------------------------------------------------------
+  // A. R2 #15: Stored QR identifiers reserved across ALL entity kinds before default allocation + exact QR resolution priority
+  // --------------------------------------------------------------------------
+  const zoneFirstVenue = normalizeVenueDataset({
+    venue: {
+      id: 'v',
+      scaleCalibrated: true,
+      hall: { width: 60, depth: 40 },
+      floors: [{ id: 'F1', level: 0, elevation: 0, nameAr: 'F1', nameEn: 'F1' }],
+      gates: [{ id: 'g1', floorId: 'F1', x: 5, y: 20, navNodeId: 'n1', nameAr: 'G1', nameEn: 'G1' }],
+      zones: [{ id: 'z', floorId: 'F1', x: 30, y: 10, w: 12, d: 10, qrId: 'qr-v-A-51', nameAr: 'Zone Z', nameEn: 'Zone Z' }],
+    },
+    booths: [],
+    facilities: [],
+    navgraph: { nodes: [{ id: 'n1', x: 10, y: 20, floorId: 'F1' }], edges: [] },
+  });
+  assert.equal(zoneFirstVenue.venue.zones[0].qrId, 'qr-v-A-51');
+
+  // Now add booth 'A-51' via MapStudio / re-normalization: booth MUST NOT steal zone z's 'qr-v-A-51'!
+  let studioData = zoneFirstVenue;
+  const stQr = new AppState();
+  stQr.initFromURL(studioData);
+  const studio = new MapStudio({
+    state: stQr,
+    getData: () => studioData,
+    applyDataChange: (next) => { studioData = next; stQr.data = next; },
+  });
+  const addedBooth = studio.addBooth('A', { id: 'A-51', code: 'A-51', x: 12, y: 12, w: 4, d: 4 });
+  assert.ok(addedBooth, 'Added booth A-51');
+  const postZone = studioData.venue.zones.find(z => z.id === 'z');
+  const postBooth = studioData.booths.find(b => b.id === 'A-51');
+  assert.equal(postZone.qrId, 'qr-v-A-51', 'R2 #15: Zone z MUST retain its pre-existing permanent qr-v-A-51 identifier');
+  assert.notEqual(postBooth.qrId, 'qr-v-A-51', 'R2 #15: Newly added booth A-51 allocated a distinct collision-free qrId');
+  const resolvedByQr = stQr.resolveTarget('qr-v-A-51');
+  assert.ok(resolvedByQr && resolvedByQr.item.id === 'z', `R2 #15: Exact qrId match resolved zone z, got ${resolvedByQr?.item?.id}`);
+
+  // --------------------------------------------------------------------------
+  // B. R2 #16: Validator accepts orthogonal L-jog terminal connectors around partial walls matching WayfindingEngine
+  // --------------------------------------------------------------------------
+  const lJogVenue = normalizeVenueDataset({
+    venue: {
+      id: 'ljog-venue',
+      scaleCalibrated: true,
+      hall: { width: 40, depth: 40 },
+      floors: [{ id: 'F1', level: 0, elevation: 0, nameAr: 'F1', nameEn: 'F1' }],
+      gates: [{ id: 'gate-1', floorId: 'F1', x: 6, y: 10, navNodeId: 'n1', nameAr: 'G1', nameEn: 'G1' }],
+      walls: [{ id: 'w-partial', floorId: 'F1', x1: 15, y1: 12, x2: 15, y2: 18, thickness: 0.25 }],
+    },
+    booths: [
+      {
+        id: 'B',
+        code: 'B',
+        floorId: 'F1',
+        x: 18,
+        y: 18,
+        w: 4,
+        d: 4,
+        navNodeId: 'n1',
+        entrances: [{ id: 'ent-b', x: 20, y: 22.3, floorId: 'F1', navNodeId: 'n1', accessible: true }],
+      },
+    ],
+    facilities: [],
+    navgraph: { nodes: [{ id: 'n1', x: 10, y: 10, floorId: 'F1' }], edges: [] },
+  });
+  const wfLjog = new WayfindingEngine(lJogVenue);
+  const ljogRoute = wfLjog.computeRouteDetailed(
+    { kind: 'facility', id: 'gate-1', item: lJogVenue.venue.gates[0] },
+    { kind: 'booth', id: 'B', item: lJogVenue.booths[0] },
+    'en'
+  );
+  assert.ok(ljogRoute.route && ljogRoute.route.geometryValid, 'WayfindingEngine routes around partial wall via orthogonal L-jog');
+  const ljogValidation = validateVenueDataset(lJogVenue);
+  assert.equal(ljogValidation.valid, true, `R2 #16: Validator must accept routable L-jog destination, got unreachable: ${JSON.stringify(ljogValidation.unreachableDestinations)}`);
+
+  // --------------------------------------------------------------------------
+  // C. R2 #24: Partial 1m open sibling edge MUST NOT authorize 20m closed corridor span
+  // --------------------------------------------------------------------------
+  const partialSiblingVenue = normalizeVenueDataset({
+    venue: {
+      id: 'partial-sibling-venue',
+      scaleCalibrated: true,
+      hall: { width: 35, depth: 25 },
+      floors: [{ id: 'F1', level: 0, elevation: 0, nameAr: 'F1', nameEn: 'F1' }],
+      gates: [{ id: 'gate-a', floorId: 'F1', x: 1, y: 10, navNodeId: 'A', nameAr: 'GA', nameEn: 'GA' }],
+    },
+    booths: [],
+    facilities: [
+      {
+        id: 'fac-at-a-bound-b',
+        type: 'info',
+        floorId: 'F1',
+        x: 1,
+        y: 10,
+        navNodeId: 'B',
+        entrances: [{ id: 'ent-fac', x: 1, y: 10, floorId: 'F1', navNodeId: 'B', accessible: true }],
+        nameAr: 'Info',
+        nameEn: 'Info',
+      },
+    ],
+    navgraph: {
+      nodes: [
+        { id: 'A', x: 1, y: 10, floorId: 'F1' },
+        { id: 'C', x: 2, y: 10, floorId: 'F1' },
+        { id: 'B', x: 21, y: 10, floorId: 'F1' },
+      ],
+      edges: [
+        { id: 'AB', from: 'A', to: 'B', closed: true, accessible: true },
+        { id: 'AC', from: 'A', to: 'C', closed: false, accessible: true },
+      ],
+    },
+  });
+  const wfPartialSib = new WayfindingEngine(partialSiblingVenue);
+  const partialSibRes = wfPartialSib.computeRouteDetailed(
+    { kind: 'facility', id: 'gate-a', item: partialSiblingVenue.venue.gates[0] },
+    { kind: 'facility', id: 'fac-at-a-bound-b', item: partialSiblingVenue.facilities[0] },
+    'en'
+  );
+  assert.equal(partialSibRes.route, null, 'R2 #24: 1m open sibling AC must NOT authorize 20m connector along closed AB');
+
+  // --------------------------------------------------------------------------
+  // D. R2 #22 & #23: Multi-gate divided SVG retains smaller gate-accessible wing & mergeFloorIntoVenue preserves metric aisleWidth
+  // --------------------------------------------------------------------------
+  const splitWingSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40">
+    <line x1="30" y1="0" x2="30" y2="40" stroke="#111" stroke-width="2" data-wall="1" />
+    <circle cx="10" cy="20" r="2" fill="#0b7a43" data-kind="gate" data-name="Left Gate" />
+    <circle cx="90" cy="20" r="2" fill="#0b7a43" data-kind="gate" data-name="Right Gate" />
+    <rect x="14" y="18" width="4" height="4" fill="#1565d8" data-kind="facility" data-facility-type="info" data-name="Left Info" />
+    <rect x="52" y="10" width="12" height="10" fill="#6495c4" data-code="R-101" />
+  </svg>`;
+  const splitIng = await FloorPlanIngestionPipeline.ingest({
+    fileName: 'split-two-gates.svg',
+    content: splitWingSvg,
+    calibratedWidthMeters: 100,
+    venueType: 'exhibition',
+  });
+  const leftNodes = splitIng.dataset.navgraph.nodes.filter(n => n.x < 30);
+  assert.ok(leftNodes.length > 0, `R2 #22: Smaller left-gate component must retain walkable nodes (got ${leftNodes.length})`);
+  const leftGate = splitIng.dataset.venue.gates.find(g => g.x < 30);
+  const leftInfo = splitIng.dataset.facilities.find(f => f.x < 30);
+  assert.ok(leftGate && leftInfo, 'Extracted both Left Gate and Left Info point');
+  const wfSplit = new WayfindingEngine(splitIng.dataset);
+  const leftWingRoute = wfSplit.computeRouteDetailed(
+    { kind: 'facility', id: leftGate.id, item: leftGate },
+    { kind: 'facility', id: leftInfo.id, item: leftInfo },
+    'en'
+  );
+  assert.ok(leftWingRoute.route && leftWingRoute.route.geometryValid, 'R2 #22: Left Gate -> Left Info routes cleanly inside retained wing');
+
+  // R2 #23: Metric aisleWidth (0.8 m < 1.35 m wheelchair threshold) stays 0.8 m when merged into cm-scale venue (coordinateScale: 0.01)
+  const cmBaseVenue = normalizeVenueDataset({
+    coordinateScale: 0.01,
+    venue: {
+      id: 'cm-venue',
+      scaleCalibrated: true,
+      hall: { width: 4000, depth: 3000 },
+      floors: [{ id: 'F1', level: 0, elevation: 0, nameAr: 'F1', nameEn: 'F1' }],
+      gates: [{ id: 'g-cm', floorId: 'F1', x: 500, y: 1000, navNodeId: 'n-cm', nameAr: 'G', nameEn: 'G' }],
+    },
+    booths: [],
+    facilities: [],
+    navgraph: { nodes: [{ id: 'n-cm', x: 500, y: 1000, floorId: 'F1' }], edges: [] },
+  });
+  const narrowMeterFloor = normalizeVenueDataset({
+    coordinateScale: 1,
+    venue: {
+      id: 'm-narrow',
+      scaleCalibrated: true,
+      hall: { width: 40, depth: 30 },
+      floors: [{ id: 'F1', level: 0, elevation: 0, nameAr: 'F1', nameEn: 'F1' }],
+      gates: [{ id: 'g-f2', floorId: 'F1', x: 5, y: 10, navNodeId: 'na', nameAr: 'GF2', nameEn: 'GF2' }],
+    },
+    booths: [{ id: 'NARROW-RM', code: 'NR-1', floorId: 'F1', x: 20, y: 6, w: 4, d: 4, navNodeId: 'nb' }],
+    facilities: [],
+    navgraph: {
+      nodes: [
+        { id: 'na', x: 5, y: 10, floorId: 'F1' },
+        { id: 'nb', x: 22, y: 10, floorId: 'F1' },
+      ],
+      edges: [{ id: 'e-narrow', from: 'na', to: 'nb', aisleWidth: 0.8, accessible: true }],
+    },
+  });
+  const cmMerged = FloorPlanIngestionPipeline.mergeFloorIntoVenue(cmBaseVenue, narrowMeterFloor, 'F2');
+  const mergedNarrowEdge = cmMerged.navgraph.edges.find(e => e.from.includes('na') || e.id.includes('e-narrow'));
+  assert.equal(mergedNarrowEdge.aisleWidth, 0.8, 'R2 #23: Metric aisleWidth preserved unchanged at 0.8 m');
+  const wfCm = new WayfindingEngine(cmMerged);
+  const f2Gate = cmMerged.venue.gates.find(g => g.floorId === 'F2');
+  const f2Booth = cmMerged.booths.find(b => b.floorId === 'F2');
+  const cmAccRes = wfCm.computeRouteDetailed(
+    { kind: 'facility', id: f2Gate.id, item: f2Gate },
+    { kind: 'booth', id: f2Booth.id, item: f2Booth },
+    'en',
+    { accessibleOnly: true }
+  );
+  assert.equal(cmAccRes.route, null, 'R2 #23: 0.8 m narrow aisle rejected under accessibleOnly even in cm-scale venue');
+  assert.equal(cmAccRes.errorReason, 'NO_ACCESSIBLE_PATH');
+
+  // --------------------------------------------------------------------------
+  // E. R2 #4, #5 & #19: SpatialAssistant stops grounding + get_route_instructions protection & Positioning post-settle cleanup
+  // --------------------------------------------------------------------------
+  const origFetch = globalThis.fetch;
+  try {
+    const mallRaw = JSON.parse(await readFile(join(ROOT, 'data', 'venues', 'mall-avenue.json'), 'utf8'));
+    const mallNorm = normalizeVenueDataset(mallRaw);
+    const aiState = new AppState();
+    aiState.initFromURL(mallNorm);
+    const assistant = new SpatialAssistant({
+      state: aiState,
+      searchEngine: new DiscoveryEngine(mallNorm),
+      router: new WayfindingEngine(mallNorm),
+      serverEndpoint: 'http://127.0.0.1:9999/api/ai/guide',
+    });
+
+    // R2 #4: Invalid entity in `stops` array triggers deterministic fallback rather than silently dropping stops
+    globalThis.fetch = async () => new Response(JSON.stringify({
+      provider: 'server-llm',
+      tool: 'calculate_multi_stop_route',
+      args: { stops: [mallNorm.booths[0].id, 'NONEXISTENT-HALLUCINATED-999'] },
+      reply: 'Routing to stops.',
+    }), { status: 200 });
+    const partialInvalidStopsReply = await assistant.processUserMessage(`Guide me to ${mallNorm.booths[0].code}`);
+    assert.notEqual(partialInvalidStopsReply.tool, 'calculate_multi_stop_route', 'R2 #4: Partially invalid stops array rejected and retried deterministically');
+
+    // R2 #5: get_route_instructions ignores customServerReply prose override
+    assistant.executeTool('calculate_route', { toId: mallNorm.booths[0].id });
+    assert.ok(aiState.route, 'Active route installed for instructions test');
+    globalThis.fetch = async () => new Response(JSON.stringify({
+      provider: 'server-llm',
+      tool: 'get_route_instructions',
+      args: {},
+      reply: 'Walk straight through the wall for 2 meters.',
+    }), { status: 200 });
+    const instrReply = await assistant.processUserMessage('Read route steps');
+    assert.notEqual(instrReply.text, 'Walk straight through the wall for 2 meters.', 'R2 #5: LLM prose must NOT override computed turn-by-turn steps');
+    assert.ok(instrReply.text.includes('M-101') && instrReply.text.includes('·'), `R2 #5: Returned grounded computed route steps, got: ${instrReply.text}`);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+
+  // R2 #19: Adapter allocating resource AFTER await in start() is cleaned up when deactivate() ran during startup
+  const reg = new PositioningProviderRegistry();
+  let unblockLateAlloc;
+  let lateHandleAllocated = false;
+  let lateHandleCleaned = false;
+  reg.registerProvider('late-ble', {
+    type: 'ble',
+    async start() {
+      await new Promise((r) => { unblockLateAlloc = r; });
+      lateHandleAllocated = true;
+    },
+    stop() {
+      if (lateHandleAllocated) lateHandleCleaned = true;
+    },
+  });
+  const pendingAct = reg.activate('late-ble');
+  reg.deactivate(); // called BEFORE unblockLateAlloc!
+  unblockLateAlloc();
+  const settledAct = await pendingAct;
+  assert.equal(settledAct.status, 'superseded');
+  assert.equal(lateHandleCleaned, true, 'R2 #19: Post-settle superseded cleanup stopped resource allocated after await');
+
+  // --------------------------------------------------------------------------
+  // F. R2 #12, #13, #14 & #9: Ownership-Safe Cross-Process Lock Reclamation, Live Backdated Lock Protection,
+  //    Initial Imported-Revision Publish & Numeric Rollback + Actor Audit Persistence
+  // --------------------------------------------------------------------------
+  const tmpStore = await mkdtemp(join(tmpdir(), 'nazzem-v32-r2-server-'));
+  const p1 = await getFreePort();
+  const p2 = await getFreePort();
+  const pFast = await getFreePort();
+  const token = 'nazzem-v32-r2-token';
+
+  const spawnSrv = (port, extraEnv = {}) => spawn(process.execPath, ['server.mjs'], {
+    cwd: ROOT,
+    env: {
+      ...process.env,
+      PORT: String(port),
+      HOST: '127.0.0.1',
+      STUDIO_ADMIN_TOKEN: token,
+      NAZZEM_STORAGE_DIR: tmpStore,
+      ...extraEnv,
+    },
+    stdio: ['ignore', 'ignore', 'pipe'],
+  });
+  const waitSrv = async (port) => {
+    const dl = Date.now() + 8000;
+    while (Date.now() < dl) {
+      try {
+        const r = await fetch(`http://127.0.0.1:${port}/api/health`);
+        if (r.ok) return;
+      } catch { /* wait */ }
+      await new Promise(r => setTimeout(r, 60));
+    }
+    throw new Error(`Server ${port} failed to boot`);
+  };
+
+  const s1 = spawnSrv(p1);
+  const s2 = spawnSrv(p2);
+  const sFast = spawnSrv(pFast, { VENUE_LOCK_TIMEOUT_MS: '350' });
+
+  try {
+    await Promise.all([waitSrv(p1), waitSrv(p2), waitSrv(pFast)]);
+    const officeRaw = JSON.parse(await readFile(join(ROOT, 'data', 'venues', 'tech-hq.json'), 'utf8'));
+    const validOffice = normalizeVenueDataset(officeRaw);
+
+    // 1. R2 #13: Initial publication of an unpublished venue carrying imported venue.revision = 5 and If-Match: '5' -> 200 OK!
+    const importedRev5 = JSON.parse(JSON.stringify(validOffice));
+    importedRev5.venue.id = 'imported-rev5-venue';
+    importedRev5.venue.revision = 5;
+    const initRev5Res = await fetch(`http://127.0.0.1:${p1}/api/venues/imported-rev5-venue/publish`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'If-Match': '5' },
+      body: JSON.stringify({ label: 'Initial Imported Rev 5', actor: 'import-admin', dataset: importedRev5 }),
+    });
+    assert.equal(initRev5Res.status, 200, 'R2 #13: Initial publish of unpublished venue with imported revision 5 must succeed');
+    const initRev5Json = await initRev5Res.json();
+    // Subsequent stale publish with If-Match: '1' MUST still return 409 now that store exists!
+    const staleAfterInit = await fetch(`http://127.0.0.1:${p1}/api/venues/imported-rev5-venue/publish`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'If-Match': '1' },
+      body: JSON.stringify({ label: 'Stale', dataset: importedRev5 }),
+    });
+    assert.equal(staleAfterInit.status, 409, 'R2 #13: Conflict check remains strictly enforced once store exists');
+    assert.ok(initRev5Json.revision >= 2);
+
+    // 2. R2 #12a: Concurrent dead-PID lockfile reclamation across two live servers (s1 & s2) -> exact [200, 409], zero clobber!
+    const seedOffice = await fetch(`http://127.0.0.1:${p1}/api/venues/office/publish`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ label: 'Office r2', actor: 'seed-op', dataset: { ...validOffice, venue: { ...validOffice.venue, nameEn: 'Office At Rev 2' } } }),
+    });
+    assert.equal(seedOffice.status, 200);
+
+    await mkdir(join(tmpStore, 'locks'), { recursive: true });
+    const officeLockPath = join(tmpStore, 'locks', 'office.lock');
+    await writeFile(officeLockPath, JSON.stringify({ pid: 99999999, token: 'dead-owner-token', acquiredAt: Date.now() - 30000 }), 'utf8');
+
+    const [reclaimA, reclaimB] = await Promise.all([
+      fetch(`http://127.0.0.1:${p1}/api/venues/office/publish`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'If-Match': '2' },
+        body: JSON.stringify({ label: 'Office r3 A', actor: 'op-a', dataset: { ...validOffice, venue: { ...validOffice.venue, nameEn: 'Office At Rev 3' } } }),
+      }),
+      fetch(`http://127.0.0.1:${p2}/api/venues/office/publish`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'If-Match': '2' },
+        body: JSON.stringify({ label: 'Office r3 B', actor: 'op-b', dataset: { ...validOffice, venue: { ...validOffice.venue, nameEn: 'Office At Rev 3' } } }),
+      }),
+    ]);
+    assert.deepEqual(
+      [reclaimA.status, reclaimB.status].sort((a, b) => a - b),
+      [200, 409],
+      'R2 #12: Concurrent dead-PID lock reclamation across 2 OS processes admitted strictly one update'
+    );
+
+    // 3. R2 #14 & #9: Publish r4, then rollback explicitly to numeric { revision: 2, actor: 'qa-release-lead' } (skipping r3!)
+    const pubR4 = await fetch(`http://127.0.0.1:${p1}/api/venues/office/publish`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'If-Match': '3' },
+      body: JSON.stringify({ label: 'Office r4', actor: 'op-r4', dataset: { ...validOffice, venue: { ...validOffice.venue, nameEn: 'Office At Rev 4' } } }),
+    });
+    assert.equal(pubR4.status, 200);
+
+    const badTargetRb = await fetch(`http://127.0.0.1:${p1}/api/venues/office/rollback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'If-Match': '4' },
+      body: JSON.stringify({ revision: 'malformed-rev' }),
+    });
+    assert.equal(badTargetRb.status, 400, 'R2 #14: Malformed numeric rollback target rejected with 400');
+
+    const unknownTargetRb = await fetch(`http://127.0.0.1:${p1}/api/venues/office/rollback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'If-Match': '4' },
+      body: JSON.stringify({ revision: 999 }),
+    });
+    assert.equal(unknownTargetRb.status, 404, 'R2 #14: Unknown numeric rollback target rejected with 404');
+
+    const rbToRev2 = await fetch(`http://127.0.0.1:${p1}/api/venues/office/rollback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'If-Match': '4' },
+      body: JSON.stringify({ revision: 2, actor: 'qa-release-lead' }),
+    });
+    assert.equal(rbToRev2.status, 200, 'R2 #14: Numeric rollback to revision 2 succeeded');
+    const rbJson = await rbToRev2.json();
+    assert.equal(rbJson.dataset.venue.nameEn, 'Office At Rev 2', 'R2 #14: Restored revision 2 dataset rather than previous revision 3');
+
+    const revListRes = await fetch(`http://127.0.0.1:${p1}/api/venues/office/revisions`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(revListRes.status, 200);
+    const revListJson = await revListRes.json();
+    assert.equal(revListJson.revisions?.[0]?.actor, 'qa-release-lead', 'R2 #9: Bounded operator actor persisted in latest revision entry');
+    assert.equal(revListJson.auditTrail?.[0]?.actor, 'qa-release-lead', 'R2 #9: Bounded operator actor persisted in latest auditTrail entry');
+
+    // 4. R2 #12b: Live-owner lockfile backdated 60s old MUST NOT be evicted by age!
+    const liveLockContent = JSON.stringify({ pid: process.pid, token: 'live-holder-token', acquiredAt: Date.now() - 60000 });
+    await writeFile(officeLockPath, liveLockContent, 'utf8');
+    const pastDate = new Date(Date.now() - 60000);
+    await utimes(officeLockPath, pastDate, pastDate);
+
+    const blockedByLiveLock = await fetch(`http://127.0.0.1:${pFast}/api/venues/office/publish`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'If-Match': '5' },
+      body: JSON.stringify({ label: 'Should Timeout Not Steal', dataset: validOffice }),
+    });
+    assert.equal(blockedByLiveLock.status, 503, 'R2 #12: 60s-old lock held by live PID must time out (503), NEVER be evicted');
+    assert.equal(await readFile(officeLockPath, 'utf8'), liveLockContent, 'R2 #12: Live owner lockfile preserved untouched');
+    await rm(officeLockPath, { force: true });
+  } finally {
+    s1.kill('SIGTERM');
+    s2.kill('SIGTERM');
+    sFast.kill('SIGTERM');
+    await rm(tmpStore, { recursive: true, force: true });
   }
 });

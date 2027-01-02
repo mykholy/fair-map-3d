@@ -753,9 +753,20 @@ test.describe('Nazzem Spatial Engine v3.1 — Cross-Browser Production Hardening
         window.nazzemSpatialEngine.state.routeToId === 'A-26',
       null, { timeout: 10000 });
 
-      // D. Real Mouse Pan Gesture rAF Pacing & Input-to-Render Measurement (P2.14)
+      // D. Real Mouse Pan Gesture rAF Pacing & Input-to-Render Measurement (P2.14, Finding #36)
       await navPage.evaluate(() => {
-        window.__gestureMetrics = { rafIntervals: [], longTasks: 0, firstInputTs: null, firstRenderAfterInputMs: null };
+        const initialVp = window.nazzemSpatialEngine.map2d.getViewportState();
+        window.__gestureMetrics = {
+          rafIntervals: [],
+          longTasks: 0,
+          firstInputTs: null,
+          firstRenderAfterInputMs: null,
+          viewportChanged: false,
+          initialCenterX: initialVp.centerX,
+          initialCenterY: initialVp.centerY,
+          finalCenterX: initialVp.centerX,
+          finalCenterY: initialVp.centerY,
+        };
         if (typeof PerformanceObserver !== 'undefined') {
           try {
             const po = new PerformanceObserver((l) => { window.__gestureMetrics.longTasks += l.getEntries().length; });
@@ -763,12 +774,27 @@ test.describe('Nazzem Spatial Engine v3.1 — Cross-Browser Production Hardening
             window.__gesturePo = po;
           } catch { /* ignore */ }
         }
-        document.getElementById('map2d')?.addEventListener('pointermove', () => {
+        document.getElementById('map2d')?.addEventListener('pointermove', (e) => {
+          // Ignore hover pointer movements before mouse.down
+          if (((e.buttons || 0) & 1) !== 1) return;
           if (window.__gestureMetrics.firstInputTs === null) {
             window.__gestureMetrics.firstInputTs = performance.now();
-            requestAnimationFrame(() => {
-              window.__gestureMetrics.firstRenderAfterInputMs = +(performance.now() - window.__gestureMetrics.firstInputTs).toFixed(2);
-            });
+            const checkViewportRender = () => {
+              const curVp = window.nazzemSpatialEngine.map2d.getViewportState();
+              const moved = (
+                Math.abs(curVp.centerX - window.__gestureMetrics.initialCenterX) > 1e-4 ||
+                Math.abs(curVp.centerY - window.__gestureMetrics.initialCenterY) > 1e-4
+              );
+              if (moved) {
+                window.__gestureMetrics.viewportChanged = true;
+                window.__gestureMetrics.finalCenterX = curVp.centerX;
+                window.__gestureMetrics.finalCenterY = curVp.centerY;
+                window.__gestureMetrics.firstRenderAfterInputMs = +(performance.now() - window.__gestureMetrics.firstInputTs).toFixed(2);
+              } else if (window.__gestureSampling) {
+                requestAnimationFrame(checkViewportRender);
+              }
+            };
+            requestAnimationFrame(checkViewportRender);
           }
         }, { passive: true });
         let prev = null;
@@ -791,9 +817,13 @@ test.describe('Nazzem Spatial Engine v3.1 — Cross-Browser Production Hardening
       const gestureStats = await navPage.evaluate(() => {
         window.__gestureSampling = false;
         window.__gesturePo?.disconnect?.();
+        const endVp = window.nazzemSpatialEngine.map2d.getViewportState();
+        window.__gestureMetrics.finalCenterX = endVp.centerX;
+        window.__gestureMetrics.finalCenterY = endVp.centerY;
         return window.__gestureMetrics;
       });
       expect(gestureStats.rafIntervals.length).toBeGreaterThan(0);
+      expect(gestureStats.viewportChanged).toBe(true);
       expect(gestureStats.firstRenderAfterInputMs).not.toBeNull();
 
       await navCtx.close();

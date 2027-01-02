@@ -117,20 +117,51 @@ function sanitizeQrTokenRaw(value) {
   return str.replace(/[^\w\u0600-\u06FF.:-]+/g, '-');
 }
 
+export function reserveStoredQrId(usedQrIds, kind, entityId, existingQrId = '', ownerToken = '') {
+  if (!usedQrIds) return;
+  const rawExisting = sanitizeQrTokenRaw(existingQrId);
+  if (!rawExisting || rawExisting.length > MAX_QR_ID_LENGTH) return;
+  const ownerKey = ownerToken || `${kind}:${entityId}`;
+  if (usedQrIds instanceof Map) {
+    const upper = rawExisting.toUpperCase();
+    if (!usedQrIds.has(upper)) usedQrIds.set(upper, ownerKey);
+  } else if (typeof usedQrIds.add === 'function') {
+    usedQrIds.add(rawExisting);
+  }
+}
+
 /**
  * Allocates a permanent, collision-free QR identifier bounded strictly to `<= 64` chars
  * (well below the 80-char URL parameter sanitizer limit) and idempotent across repeated normalizations.
  */
-export function allocatePermanentQrId(venueId, kind, entityId, existingQrId = '', usedQrIds = null) {
+export function allocatePermanentQrId(venueId, kind, entityId, existingQrId = '', usedQrIds = null, ownerToken = '') {
+  const ownerKey = ownerToken || `${kind}:${entityId}`;
+  const isTakenByOther = (token) => {
+    if (!usedQrIds) return false;
+    if (usedQrIds instanceof Map) {
+      const curOwner = usedQrIds.get(token.toUpperCase());
+      return curOwner !== undefined && curOwner !== ownerKey;
+    }
+    return usedQrIds.has(token) || usedQrIds.has(token.toUpperCase());
+  };
+  const claimToken = (token) => {
+    if (!usedQrIds) return;
+    if (usedQrIds instanceof Map) {
+      usedQrIds.set(token.toUpperCase(), ownerKey);
+    } else {
+      usedQrIds.add(token);
+    }
+  };
+
   const rawExisting = sanitizeQrTokenRaw(existingQrId);
-  if (rawExisting && rawExisting.length <= MAX_QR_ID_LENGTH && (!usedQrIds || !usedQrIds.has(rawExisting))) {
-    if (usedQrIds) usedQrIds.add(rawExisting);
+  if (rawExisting && rawExisting.length <= MAX_QR_ID_LENGTH && !isTakenByOther(rawExisting)) {
+    claimToken(rawExisting);
     return rawExisting;
   }
 
   const rawDefault = sanitizeQrTokenRaw(`qr-${venueId || 'venue'}-${entityId || kind || 'item'}`);
-  if (rawDefault && rawDefault.length <= MAX_QR_ID_LENGTH && (!usedQrIds || !usedQrIds.has(rawDefault))) {
-    if (usedQrIds) usedQrIds.add(rawDefault);
+  if (rawDefault && rawDefault.length <= MAX_QR_ID_LENGTH && !isTakenByOther(rawDefault)) {
+    claimToken(rawDefault);
     return rawDefault;
   }
 
@@ -138,12 +169,12 @@ export function allocatePermanentQrId(venueId, kind, entityId, existingQrId = ''
   const prefixBase = (rawExisting || rawDefault || 'qr-item').slice(0, MAX_QR_ID_LENGTH - 1 - digest.length).replace(/[-:.]+$/, '') || 'qr';
   let cand = `${prefixBase}-${digest}`;
   let collisionIdx = 2;
-  while (usedQrIds && usedQrIds.has(cand)) {
+  while (isTakenByOther(cand)) {
     const sfx = `-${collisionIdx++}`;
     const trimmed = prefixBase.slice(0, Math.max(2, MAX_QR_ID_LENGTH - 1 - digest.length - sfx.length)).replace(/[-:.]+$/, '') || 'qr';
     cand = `${trimmed}-${digest}${sfx}`;
   }
-  if (usedQrIds) usedQrIds.add(cand);
+  claimToken(cand);
   return cand;
 }
 
@@ -333,8 +364,31 @@ export function normalizeVenueDataset(rawInput) {
     ? 'shop'
     : (venueType === 'hospital' ? 'clinic' : (venueType === 'office' ? 'office' : 'booth'));
 
-  const usedQrIds = new Set();
+  const usedQrIds = new Map();
   const rawUnits = raw.booths || raw.units || venueMeta.booths || venueMeta.units || [];
+  const rawZones = venueMeta.zones || [];
+  const rawGates = venueMeta.gates || [];
+  const rawFacilities = raw.facilities || venueMeta.facilities || [];
+  const rawGateIdSet = new Set(rawGates.map((g, idx) => sanitizeId(g.id, `gate-${idx + 1}`)));
+
+  rawUnits.forEach((b, idx) => {
+    const bId = sanitizeId(b.id || b.code, `U-${idx + 1}`);
+    reserveStoredQrId(usedQrIds, 'booth', bId, b.qrId, `booth#${idx}:${bId}`);
+  });
+  rawZones.forEach((z, idx) => {
+    const zId = sanitizeId(z.id, `zone-${idx + 1}`);
+    reserveStoredQrId(usedQrIds, 'zone', zId, z.qrId, `zone#${idx}:${zId}`);
+  });
+  rawGates.forEach((g, idx) => {
+    const gId = sanitizeId(g.id, `gate-${idx + 1}`);
+    reserveStoredQrId(usedQrIds, 'gate', gId, g.qrId, `gate#${idx}:${gId}`);
+  });
+  rawFacilities.forEach((f, idx) => {
+    const fId = sanitizeId(f.id, `fac-${idx + 1}`);
+    if (f.type === 'gate' && rawGateIdSet.has(fId)) return;
+    reserveStoredQrId(usedQrIds, 'facility', fId, f.qrId, `facility#${idx}:${fId}`);
+  });
+
   const booths = rawUnits.map((b, idx) => {
     const id = sanitizeId(b.id || b.code, `U-${idx + 1}`);
     const code = String(b.code || id).trim();
@@ -358,7 +412,7 @@ export function normalizeVenueDataset(rawInput) {
     return {
       ...b,
       id,
-      qrId: allocatePermanentQrId(venueId, 'booth', id, b.qrId, usedQrIds),
+      qrId: allocatePermanentQrId(venueId, 'booth', id, b.qrId, usedQrIds, `booth#${idx}:${id}`),
       code,
       index: idx,
       entityType: b.entityType || defaultUnitKind,
@@ -458,7 +512,7 @@ export function normalizeVenueDataset(rawInput) {
     return {
       ...z,
       id,
-      qrId: allocatePermanentQrId(venueId, 'zone', id, z.qrId, usedQrIds),
+      qrId: allocatePermanentQrId(venueId, 'zone', id, z.qrId, usedQrIds, `zone#${idx}:${id}`),
       code: String(z.code || id.toUpperCase()),
       entityType: z.entityType || 'room',
       floorId: ensureFloor(z.floorId),
@@ -487,7 +541,7 @@ export function normalizeVenueDataset(rawInput) {
     return {
       ...g,
       id,
-      qrId: allocatePermanentQrId(venueId, 'gate', id, g.qrId, usedQrIds),
+      qrId: allocatePermanentQrId(venueId, 'gate', id, g.qrId, usedQrIds, `gate#${idx}:${id}`),
       code: String(g.code || `G${g.number || idx + 1}`),
       number: String(g.number || idx + 1),
       entityType: gateKind === 'emergency' ? 'exit' : 'entrance',
@@ -504,7 +558,7 @@ export function normalizeVenueDataset(rawInput) {
   const facilities = (raw.facilities || venueMeta.facilities || []).map((f, idx) => {
     const id = sanitizeId(f.id, `fac-${idx + 1}`);
     const mirroredGateQr = (f.type === 'gate' || !f.qrId || f.qrId === gateQrById.get(id)) ? gateQrById.get(id) : null;
-    const qrId = mirroredGateQr || allocatePermanentQrId(venueId, 'facility', id, f.qrId, usedQrIds);
+    const qrId = mirroredGateQr || allocatePermanentQrId(venueId, 'facility', id, f.qrId, usedQrIds, `facility#${idx}:${id}`);
     return {
       ...f,
       id,
@@ -908,23 +962,129 @@ export function validateVenueDataset(dataset, options = {}) {
       if (!visited.has(n.id)) disconnectedNodes.push(n.id);
     }
 
-    const connectorBlockedByWall = (x1, y1, x2, y2, floorId) => {
-      for (const wBox of (wallsByFloor.get(floorId || 'F1') || [])) {
+    const safeScale = (Number.isFinite(dataset.coordinateScale) && dataset.coordinateScale > 0) ? dataset.coordinateScale : 1.0;
+    const floorEdgesMap = new Map();
+    for (const e of dataset.navgraph.edges) {
+      if (e.transitionType) continue;
+      const nA = nodeMap.get(e.from);
+      const nB = nodeMap.get(e.to);
+      if (!nA || !nB || nA.floorId !== nB.floorId) continue;
+      const fl = nA.floorId || 'F1';
+      if (!floorEdgesMap.has(fl)) floorEdgesMap.set(fl, []);
+      floorEdgesMap.get(fl).push({ ...e, nA, nB });
+    }
+
+    const segmentBlockedForConnector = (x1, y1, x2, y2, floorId, excludeBoothId) => {
+      if (Math.hypot(x2 - x1, y2 - y1) * safeScale <= 0.02) return false;
+      const fl = floorId || 'F1';
+      for (const wBox of (wallsByFloor.get(fl) || [])) {
         if (segmentCrossesBox(x1, y1, x2, y2, wBox.minX, wBox.minY, wBox.maxX, wBox.maxY)) {
           return true;
+        }
+      }
+      for (const ob of (boothsByFloor.get(fl) || [])) {
+        if (ob.id === excludeBoothId) continue;
+        const inset = 0.02 / safeScale;
+        const minX = ob.x + inset;
+        const minY = ob.y + inset;
+        const maxX = ob.x + ob.w - inset;
+        const maxY = ob.y + ob.d - inset;
+        if (maxX > minX && maxY > minY && segmentCrossesBox(x1, y1, x2, y2, minX, minY, maxX, maxY)) {
+          return true;
+        }
+      }
+      // Enforce closed / one-way / restricted corridor edges along connector span (node -> doorway)
+      const fEdges = floorEdgesMap.get(fl) || [];
+      const sdx = x2 - x1, sdy = y2 - y1;
+      const segLen = Math.hypot(sdx, sdy);
+      const minOv = 0.25 / safeScale;
+      if (segLen > minOv && fEdges.length > 0) {
+        const edgeAllows = (ge, cosT) => {
+          if (ge.closed || ge.restricted) return false;
+          if (ge.oneWay) {
+            if (ge.direction === 'reverse' && cosT > 0) return false;
+            if (ge.direction !== 'reverse' && cosT < 0) return false;
+          }
+          return true;
+        };
+        const overlapOnSeg = (ge) => {
+          const edx = ge.nB.x - ge.nA.x, edy = ge.nB.y - ge.nA.y;
+          const eLen = Math.hypot(edx, edy);
+          if (eLen < 1e-6) return null;
+          const eux = edx / eLen, euy = edy / eLen;
+          const cosT = (sdx * eux + sdy * euy) / segLen;
+          if (Math.abs(cosT) < 0.90) return null;
+          const halfW = Math.min(1.5 / safeScale, Math.max(0.6 / safeScale, (ge.aisleWidth || 4) * 0.3));
+          if (Math.abs((x1 - ge.nA.x) * euy - (y1 - ge.nA.y) * eux) > halfW) return null;
+          if (Math.abs((x2 - ge.nA.x) * euy - (y2 - ge.nA.y) * eux) > halfW) return null;
+          const sux = sdx / segLen, suy = sdy / segLen;
+          const sA = (ge.nA.x - x1) * sux + (ge.nA.y - y1) * suy;
+          const sB = (ge.nB.x - x1) * sux + (ge.nB.y - y1) * suy;
+          const spanStart = Math.max(0, Math.min(sA, sB));
+          const spanEnd = Math.min(segLen, Math.max(sA, sB));
+          if (spanEnd - spanStart <= minOv) return null;
+          return { cosT, spanStart, spanEnd };
+        };
+        const eps = Math.max(1e-4, 0.02 / safeScale);
+        for (let i = 0; i < fEdges.length; i++) {
+          const ge = fEdges[i];
+          if (!ge.closed && !ge.oneWay && !ge.restricted) continue;
+          const ov = overlapOnSeg(ge);
+          if (!ov || edgeAllows(ge, ov.cosT)) continue;
+          const spans = [];
+          for (let j = 0; j < fEdges.length; j++) {
+            if (j === i) continue;
+            const sOv = overlapOnSeg(fEdges[j]);
+            if (sOv && edgeAllows(fEdges[j], sOv.cosT)) spans.push([sOv.spanStart, sOv.spanEnd]);
+          }
+          const sorted = spans
+            .map(([a, b]) => [Math.max(ov.spanStart, a), Math.min(ov.spanEnd, b)])
+            .filter(([a, b]) => b > a)
+            .sort((u, v) => u[0] - v[0]);
+          let covered = sorted.length > 0 && sorted[0][0] <= ov.spanStart + eps ? sorted[0][1] : -1;
+          for (let k = 1; covered >= 0 && k < sorted.length; k++) {
+            if (sorted[k][0] > covered + eps) { covered = -1; break; }
+            if (sorted[k][1] > covered) covered = sorted[k][1];
+          }
+          if (covered < ov.spanEnd - eps) return true;
         }
       }
       return false;
     };
 
-    const findClosest = (x, y, floorId) => {
-      let best = null, bestD = Infinity;
+    const connectorReachableFromNode = (nodeX, nodeY, doorX, doorY, floorId, boothId) => {
+      const distMeters = Math.hypot(doorX - nodeX, doorY - nodeY) * safeScale;
+      if (distMeters <= 0.3) return true;
+      if (distMeters > 28) return false;
+      if (!segmentBlockedForConnector(nodeX, nodeY, doorX, doorY, floorId, boothId)) {
+        return true;
+      }
+      // Orthogonal L-jog 1: (nodeX, nodeY) -> (doorX, nodeY) -> (doorX, doorY)
+      if (!segmentBlockedForConnector(nodeX, nodeY, doorX, nodeY, floorId, boothId) &&
+          !segmentBlockedForConnector(doorX, nodeY, doorX, doorY, floorId, boothId)) {
+        return true;
+      }
+      // Orthogonal L-jog 2: (nodeX, nodeY) -> (nodeX, doorY) -> (doorX, doorY)
+      if (!segmentBlockedForConnector(nodeX, nodeY, nodeX, doorY, floorId, boothId) &&
+          !segmentBlockedForConnector(nodeX, doorY, doorX, doorY, floorId, boothId)) {
+        return true;
+      }
+      return false;
+    };
+
+    const findClosestReachable = (x, y, floorId, boothId) => {
+      let bestReachable = null, bestReachableD = Infinity;
+      let bestAny = null, bestAnyD = Infinity;
       for (const n of dataset.navgraph.nodes) {
         if (n.floorId !== floorId) continue;
         const dist = Math.hypot(n.x - x, n.y - y);
-        if (dist < bestD) { bestD = dist; best = n; }
+        if (dist < bestAnyD) { bestAnyD = dist; bestAny = n; }
+        if (dist < bestReachableD && visited.has(n.id) && connectorReachableFromNode(n.x, n.y, x, y, floorId, boothId)) {
+          bestReachableD = dist;
+          bestReachable = n;
+        }
       }
-      return best?.id || null;
+      return (bestReachable || bestAny)?.id || null;
     };
 
     for (const b of dataset.booths) {
@@ -935,9 +1095,9 @@ export function validateVenueDataset(dataset, options = {}) {
       for (const ent of entList) {
         const nid = (ent.navNodeId && nodeMap.has(ent.navNodeId))
           ? ent.navNodeId
-          : ((b.navNodeId && nodeMap.has(b.navNodeId)) ? b.navNodeId : findClosest(ent.x, ent.y, b.floorId));
+          : ((b.navNodeId && nodeMap.has(b.navNodeId)) ? b.navNodeId : findClosestReachable(ent.x, ent.y, b.floorId, b.id));
         const nObj = nid ? nodeMap.get(nid) : null;
-        if (nObj && visited.has(nid) && !connectorBlockedByWall(ent.x, ent.y, nObj.x, nObj.y, b.floorId)) {
+        if (nObj && visited.has(nid) && connectorReachableFromNode(nObj.x, nObj.y, ent.x, ent.y, b.floorId, b.id)) {
           hasReachableDoor = true;
           break;
         }

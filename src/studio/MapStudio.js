@@ -16,7 +16,7 @@
  * - Versioned Draft → Validate → Publish → Rollback workflow (honestly scoped to versioned browser draft storage
  *   unless an authenticated backend endpoint + admin token are configured).
  */
-import { BOOTH_TEMPLATES, VENUE_TYPES, allocatePermanentQrId, normalizeVenueDataset, validateVenueDataset } from '../data/VenueSchema.js';
+import { BOOTH_TEMPLATES, VENUE_TYPES, allocatePermanentQrId, normalizeVenueDataset, reserveStoredQrId, validateVenueDataset } from '../data/VenueSchema.js';
 import { VenueLoader } from '../data/VenueLoader.js';
 import { generateBulkQRPrintableHtml, generateBulkQRZipBytes } from '../qr.js';
 
@@ -1458,7 +1458,20 @@ export class MapStudio {
     const floorNames = new Map((data.venue.floors || []).map(f => [f.id, `${f.nameAr} / ${f.nameEn}`]));
     const items = [];
     const gateIds = new Set();
-    const usedQrIds = new Set();
+    const usedQrIds = new Map();
+    for (const g of (data.venue.gates || [])) {
+      reserveStoredQrId(usedQrIds, 'gate', g.id, g.qrId);
+    }
+    for (const z of (data.venue.zones || [])) {
+      reserveStoredQrId(usedQrIds, 'zone', z.id, z.qrId);
+    }
+    for (const b of data.booths) {
+      reserveStoredQrId(usedQrIds, 'booth', b.id, b.qrId);
+    }
+    for (const f of data.facilities) {
+      if (f.type === 'gate') continue;
+      reserveStoredQrId(usedQrIds, 'facility', f.id, f.qrId);
+    }
 
     for (const g of (data.venue.gates || [])) {
       gateIds.add(g.id);

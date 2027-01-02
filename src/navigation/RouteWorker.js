@@ -20,45 +20,50 @@ function normalizeWorkerOptions(rawOpts = {}) {
   };
 }
 
-self.onmessage = (event) => {
-  const msg = event.data || {};
+export function handleWorkerMessage(msg = {}, postReply = (m) => self.postMessage(m), stateHolder = null) {
   try {
     if (msg.type === 'SET_DATA' && msg.data) {
-      engine = new WayfindingEngine(msg.data, { disableWorker: true });
-      self.postMessage({ type: 'DATA_READY', reqId: msg.reqId || null, ok: true, result: { ready: true } });
+      const nextEngine = new WayfindingEngine(msg.data, { disableWorker: true });
+      if (stateHolder) stateHolder.engine = nextEngine;
+      else engine = nextEngine;
+      postReply({ type: 'DATA_READY', reqId: msg.reqId || null, ok: true, result: { ready: true } });
       return;
     }
 
-    if (!engine) {
-      if (msg.reqId) self.postMessage({ reqId: msg.reqId, ok: false, error: 'WORKER_UNINITIALIZED' });
+    const activeEngine = stateHolder ? stateHolder.engine : engine;
+    if (!activeEngine) {
+      if (msg.reqId) postReply({ reqId: msg.reqId, ok: false, error: 'WORKER_UNINITIALIZED' });
       return;
     }
 
     const options = normalizeWorkerOptions(msg.options);
 
     if (msg.type === 'COMPUTE_ROUTE') {
-      const result = engine.computeRouteDetailed(msg.fromTarget, msg.toTarget, msg.lang || 'ar', options);
-      self.postMessage({ reqId: msg.reqId, ok: true, result });
+      const result = activeEngine.computeRouteDetailed(msg.fromTarget, msg.toTarget, msg.lang || 'ar', options);
+      postReply({ reqId: msg.reqId, ok: true, result });
       return;
     }
 
     if (msg.type === 'COMPUTE_ALTERNATIVES') {
-      const result = engine.computeAlternativeRoutes(msg.fromTarget, msg.toTarget, msg.lang || 'ar', options);
-      self.postMessage({ reqId: msg.reqId, ok: true, result });
+      const result = activeEngine.computeAlternativeRoutes(msg.fromTarget, msg.toTarget, msg.lang || 'ar', options);
+      postReply({ reqId: msg.reqId, ok: true, result });
       return;
     }
 
     if (msg.type === 'COMPUTE_MULTI_STOP') {
-      const result = engine.computeMultiStopRoute(msg.startTarget, msg.stopTargets, msg.roundTrip, msg.lang || 'ar', options);
-      self.postMessage({ reqId: msg.reqId, ok: true, result });
+      const result = activeEngine.computeMultiStopRoute(msg.startTarget, msg.stopTargets, msg.roundTrip, msg.lang || 'ar', options);
+      postReply({ reqId: msg.reqId, ok: true, result });
       return;
     }
   } catch (err) {
     if (msg.reqId) {
-      self.postMessage({ reqId: msg.reqId, ok: false, error: err?.message || 'WORKER_EXCEPTION' });
+      postReply({ reqId: msg.reqId, ok: false, error: err?.message || 'WORKER_EXCEPTION' });
     }
   }
-};
+}
 
-// Signal to main thread that ES module imports have evaluated and self.onmessage is attached
-self.postMessage({ type: 'WORKER_READY' });
+if (typeof self !== 'undefined' && typeof self.postMessage === 'function') {
+  self.onmessage = (event) => handleWorkerMessage(event?.data || {}, (m) => self.postMessage(m));
+  // Signal to main thread that ES module imports have evaluated and self.onmessage is attached
+  self.postMessage({ type: 'WORKER_READY' });
+}

@@ -19,7 +19,7 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { appendFile, mkdir, mkdtemp, open, readdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
+import { appendFile, link, mkdir, mkdtemp, open, readdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -294,59 +294,151 @@ function isPidAlive(pid) {
   }
 }
 
-async function acquireCrossProcessVenueLock(venueId, timeoutMs = 8000) {
+const VENUE_LOCK_TIMEOUT_MS = Math.max(150, Number(process.env.VENUE_LOCK_TIMEOUT_MS) || 8000);
+
+async function acquireCrossProcessVenueLock(venueId, timeoutMs = VENUE_LOCK_TIMEOUT_MS) {
   const lockPath = venueLockFile(venueId);
   const token = `${process.pid}:${Date.now()}:${crypto.randomBytes(6).toString('hex')}`;
+  const prepPath = `${lockPath}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.prep`;
+  const ownerJson = JSON.stringify({ pid: process.pid, token, acquiredAt: Date.now() });
   const deadline = Date.now() + timeoutMs;
 
-  while (Date.now() < deadline) {
-    try {
-      const fh = await open(lockPath, 'wx');
+  await writeFile(prepPath, ownerJson, 'utf8');
+  const prepStat = await stat(prepPath);
+  const myIno = prepStat.ino;
+  let linked = false;
+
+  try {
+    while (Date.now() < deadline) {
       try {
-        await fh.writeFile(JSON.stringify({ pid: process.pid, token, acquiredAt: Date.now() }), 'utf8');
-      } finally {
-        await fh.close();
-      }
-      return async () => {
-        try {
-          const curRaw = await readFile(lockPath, 'utf8').catch(() => '');
-          if (!curRaw || curRaw.includes(token)) {
-            await unlink(lockPath).catch(() => {});
+        await link(prepPath, lockPath);
+        linked = true;
+        await unlink(prepPath).catch(() => {});
+
+        const assertHeld = async () => {
+          const curSt = await stat(lockPath).catch(() => null);
+          const curRaw = curSt ? await readFile(lockPath, 'utf8').catch(() => '') : '';
+          if (!curSt || curSt.ino !== myIno || !curRaw.includes(token)) {
+            const lostErr = new Error(`VENUE_LOCK_LOST: Lock ownership changed before commit for "${venueId}".`);
+            lostErr.statusCode = 409;
+            lostErr.errorCode = 'VENUE_LOCK_LOST';
+            throw lostErr;
           }
-        } catch {
-          // Ignore lock cleanup errors
-        }
-      };
-    } catch (err) {
-      if (err?.code !== 'EEXIST') {
-        const lockErr = new Error(`STORAGE_LOCK_FAILED: Unable to acquire lock for venue "${venueId}".`);
-        lockErr.statusCode = 500;
-        lockErr.errorCode = 'STORAGE_LOCK_FAILED';
-        throw lockErr;
-      }
-      // Recover stale lock left behind by a crashed worker process
-      try {
-        const st = await stat(lockPath);
-        const ageMs = Date.now() - st.mtimeMs;
-        let deadOwner = false;
-        if (ageMs > 1200) {
-          const rawMeta = await readFile(lockPath, 'utf8').catch(() => '');
+        };
+
+        const release = async () => {
           try {
-            const meta = JSON.parse(rawMeta);
-            if (meta?.pid && !isPidAlive(Number(meta.pid))) deadOwner = true;
+            const curSt = await stat(lockPath).catch(() => null);
+            if (curSt && curSt.ino === myIno) {
+              await unlink(lockPath).catch(() => {});
+            }
           } catch {
-            if (ageMs > 3000) deadOwner = true;
+            // Ignore lock cleanup errors
           }
+        };
+
+        return { assertHeld, release };
+      } catch (err) {
+        if (err?.code !== 'EEXIST') {
+          const lockErr = new Error(`STORAGE_LOCK_FAILED: Unable to acquire lock for venue "${venueId}".`);
+          lockErr.statusCode = 500;
+          lockErr.errorCode = 'STORAGE_LOCK_FAILED';
+          throw lockErr;
         }
-        if (deadOwner || ageMs > 15_000) {
-          await unlink(lockPath).catch(() => {});
+
+        // Inspect existing lock owner without EVER evicting a live process based on lock age
+        try {
+          const st = await stat(lockPath);
+          const rawMeta = await readFile(lockPath, 'utf8').catch(() => '');
+          let deadOwner = false;
+          let parsedMeta = null;
+          try {
+            parsedMeta = rawMeta ? JSON.parse(rawMeta) : null;
+          } catch {
+            parsedMeta = null;
+          }
+
+          if (parsedMeta && Number.isInteger(Number(parsedMeta.pid)) && Number(parsedMeta.pid) > 0) {
+            deadOwner = !isPidAlive(Number(parsedMeta.pid));
+          } else if ((Date.now() - st.mtimeMs) > 5000) {
+            // Unparseable/corrupted non-JSON file with no valid owner PID after 5s grace window
+            const reRead = await readFile(lockPath, 'utf8').catch(() => null);
+            if (reRead === rawMeta) deadOwner = true;
+          }
+
+          if (deadOwner) {
+            // Exclusive per-inode reclaim directory guarantees at most ONE process unlinks st.ino
+            const reclaimDir = `${lockPath}.reclaim.${st.ino}`;
+            const reclaimMetaFile = join(reclaimDir, 'reclaimer.json');
+            let wonReclaim = false;
+            try {
+              await mkdir(reclaimDir);
+              wonReclaim = true;
+            } catch (mkErr) {
+              if (mkErr?.code === 'EEXIST') {
+                // Only clean up reclaimDir if the previous reclaimer process itself died
+                const recRaw = await readFile(reclaimMetaFile, 'utf8').catch(() => '');
+                try {
+                  const recMeta = recRaw ? JSON.parse(recRaw) : null;
+                  if (recMeta?.pid && !isPidAlive(Number(recMeta.pid))) {
+                    await rm(reclaimDir, { recursive: true, force: true }).catch(() => {});
+                  }
+                } catch {
+                  // Reclaimer still writing metadata; wait safely
+                }
+              }
+            }
+
+            if (wonReclaim) {
+              await writeFile(reclaimMetaFile, JSON.stringify({ pid: process.pid, token }), 'utf8').catch(() => {});
+              const verifySt = await stat(lockPath).catch(() => null);
+              if (verifySt && verifySt.ino === st.ino) {
+                await unlink(lockPath).catch(() => {});
+              }
+              // Retry immediately to link our prepared inode before cleaning up the inode-specific reclaim marker
+              try {
+                await link(prepPath, lockPath);
+                linked = true;
+                await unlink(prepPath).catch(() => {});
+                await rm(reclaimDir, { recursive: true, force: true }).catch(() => {});
+                const assertHeld = async () => {
+                  const curSt = await stat(lockPath).catch(() => null);
+                  const curRaw = curSt ? await readFile(lockPath, 'utf8').catch(() => '') : '';
+                  if (!curSt || curSt.ino !== myIno || !curRaw.includes(token)) {
+                    const lostErr = new Error(`VENUE_LOCK_LOST: Lock ownership changed before commit for "${venueId}".`);
+                    lostErr.statusCode = 409;
+                    lostErr.errorCode = 'VENUE_LOCK_LOST';
+                    throw lostErr;
+                  }
+                };
+                const release = async () => {
+                  try {
+                    const curSt = await stat(lockPath).catch(() => null);
+                    if (curSt && curSt.ino === myIno) {
+                      await unlink(lockPath).catch(() => {});
+                    }
+                  } catch {
+                    // Ignore lock cleanup errors
+                  }
+                };
+                return { assertHeld, release };
+              } catch (reLinkErr) {
+                await rm(reclaimDir, { recursive: true, force: true }).catch(() => {});
+                if (reLinkErr?.code !== 'EEXIST') throw reLinkErr;
+              }
+            }
+          }
+        } catch (inspectErr) {
+          if (inspectErr?.statusCode) throw inspectErr;
+          // Lock was just released; retry immediately
           continue;
         }
-      } catch {
-        // Lock was just released by another holder; retry immediately
-        continue;
+        await new Promise(r => setTimeout(r, 15 + Math.floor(Math.random() * 20)));
       }
-      await new Promise(r => setTimeout(r, 15 + Math.floor(Math.random() * 20)));
+    }
+  } finally {
+    if (!linked) {
+      await unlink(prepPath).catch(() => {});
     }
   }
 
@@ -364,12 +456,13 @@ async function withVenueLock(venueId, taskFn) {
   inProcessVenueQueues.set(venueId, tail);
 
   await prev.catch(() => {});
-  let releaseFileLock = null;
+  let lockHandle = null;
   try {
-    releaseFileLock = await acquireCrossProcessVenueLock(venueId);
-    return await taskFn();
+    lockHandle = await acquireCrossProcessVenueLock(venueId);
+    return await taskFn(lockHandle);
   } finally {
-    if (releaseFileLock) await releaseFileLock();
+    if (lockHandle?.release) await lockHandle.release();
+    else if (typeof lockHandle === 'function') await lockHandle();
     releaseInProcess();
     if (inProcessVenueQueues.get(venueId) === tail) {
       inProcessVenueQueues.delete(venueId);
@@ -398,16 +491,31 @@ async function readVenueStore(venueId) {
   }
 }
 
-async function writeVenueStoreAtomic(venueId, payload) {
+async function writeVenueStoreAtomic(venueId, payload, lockHandle = null) {
   const target = venueStoreFile(venueId);
   const tmp = `${target}.${process.pid}.${Date.now()}.${crypto.randomBytes(4).toString('hex')}.tmp`;
   await writeFile(tmp, JSON.stringify(payload, null, 2), 'utf8');
-  await rename(tmp, target);
+  try {
+    if (lockHandle?.assertHeld) {
+      await lockHandle.assertHeld();
+    }
+    await rename(tmp, target);
+  } catch (err) {
+    await unlink(tmp).catch(() => {});
+    throw err;
+  }
 }
 
 async function appendAuditEntry(venueId, entry) {
   const line = JSON.stringify({ venueId, ...entry }) + '\n';
   await appendFile(venueAuditFile(venueId), line, 'utf8');
+}
+
+function sanitizeActorLabel(rawActor) {
+  if (typeof rawActor === 'string' && rawActor.trim()) {
+    return rawActor.trim().slice(0, 64);
+  }
+  return 'studio-admin';
 }
 
 function checkRevisionPrecondition(req, body, existing) {
@@ -438,13 +546,14 @@ function checkRevisionPrecondition(req, body, existing) {
       payload: {
         ok: false,
         error: 'INVALID_REVISION_PRECONDITION',
-        currentRevision,
+        ...(existing ? { currentRevision } : {}),
       },
     };
   }
 
   const expectedRev = Number(cleaned);
-  if (expectedRev !== currentRevision) {
+  // Compare against stored head ONLY when a published store already exists for this venue
+  if (existing && expectedRev !== currentRevision) {
     return {
       ok: false,
       status: 409,
@@ -486,7 +595,7 @@ async function handlePublishVenue(req, res, explicitVenueId = null) {
     return;
   }
 
-  const outcome = await withVenueLock(venueId, async () => {
+  const outcome = await withVenueLock(venueId, async (lockHandle) => {
     const existing = await readVenueStore(venueId);
     const precond = checkRevisionPrecondition(req, body, existing);
     if (!precond.ok) return precond;
@@ -499,6 +608,7 @@ async function handlePublishVenue(req, res, explicitVenueId = null) {
     const publishedAt = new Date().toISOString();
     const versionId = `srv-r${nextRevision}-${Date.now()}`;
     const label = String(body.label || `Revision ${nextRevision}`).slice(0, 120);
+    const actor = sanitizeActorLabel(body.actor);
     const datasetJson = JSON.stringify(normalized);
     const sha256 = crypto.createHash('sha256').update(datasetJson).digest('hex');
 
@@ -506,6 +616,7 @@ async function handlePublishVenue(req, res, explicitVenueId = null) {
       versionId,
       revision: nextRevision,
       label,
+      actor,
       publishedAt,
       sha256,
       entityCount: normalized.booths.length + normalized.facilities.length,
@@ -515,6 +626,7 @@ async function handlePublishVenue(req, res, explicitVenueId = null) {
     const auditRecord = {
       timestamp: publishedAt,
       action: 'publish',
+      actor,
       versionId,
       revision: nextRevision,
       label,
@@ -534,7 +646,7 @@ async function handlePublishVenue(req, res, explicitVenueId = null) {
       auditTrail,
     };
 
-    await writeVenueStoreAtomic(venueId, storePayload);
+    await writeVenueStoreAtomic(venueId, storePayload, lockHandle);
 
     let auditSynced = true;
     let auditWarning = null;
@@ -559,6 +671,7 @@ async function handlePublishVenue(req, res, explicitVenueId = null) {
           versionId,
           revision: nextRevision,
           label,
+          actor,
           publishedAt,
           sha256,
           entityCount: revisionEntry.entityCount,
@@ -577,7 +690,7 @@ async function handleRollbackVenue(req, res, venueId) {
   }
   const body = await readJsonBody(req, res, 64 * 1024);
 
-  const outcome = await withVenueLock(venueId, async () => {
+  const outcome = await withVenueLock(venueId, async (lockHandle) => {
     const existing = await readVenueStore(venueId);
     if (!existing || !Array.isArray(existing.revisions) || existing.revisions.length === 0) {
       return { ok: false, status: 404, payload: { ok: false, error: 'NO_PUBLISHED_REVISIONS' } };
@@ -586,9 +699,40 @@ async function handleRollbackVenue(req, res, venueId) {
     const precond = checkRevisionPrecondition(req, body, existing);
     if (!precond.ok) return precond;
 
-    const targetRev = body.versionId
-      ? existing.revisions.find(r => r.versionId === body.versionId || Number(r.revision) === Number(body.versionId))
-      : (existing.revisions[1] || existing.revisions[0]);
+    const hasRevParam = body?.revision !== undefined && body?.revision !== null && body?.revision !== '';
+    const hasVerParam = body?.versionId !== undefined && body?.versionId !== null && body?.versionId !== '';
+    let targetRev = null;
+
+    if (hasRevParam) {
+      const parsedRev = typeof body.revision === 'boolean' || typeof body.revision === 'object'
+        ? NaN
+        : Number(String(body.revision).trim());
+      if (!Number.isInteger(parsedRev) || parsedRev < 1) {
+        return { ok: false, status: 400, payload: { ok: false, error: 'INVALID_ROLLBACK_TARGET' } };
+      }
+      if (hasVerParam && typeof body.versionId !== 'string' && typeof body.versionId !== 'number') {
+        return { ok: false, status: 400, payload: { ok: false, error: 'INVALID_ROLLBACK_TARGET' } };
+      }
+      targetRev = existing.revisions.find(r => (
+        Number(r.revision) === parsedRev &&
+        (!hasVerParam || r.versionId === String(body.versionId).trim() || Number(r.revision) === Number(body.versionId))
+      ));
+    } else if (hasVerParam) {
+      const validVerScalar = (
+        (typeof body.versionId === 'string' && body.versionId.trim().length > 0) ||
+        (typeof body.versionId === 'number' && Number.isInteger(body.versionId) && body.versionId >= 1)
+      );
+      if (!validVerScalar) {
+        return { ok: false, status: 400, payload: { ok: false, error: 'INVALID_ROLLBACK_TARGET' } };
+      }
+      const verStr = String(body.versionId).trim();
+      targetRev = existing.revisions.find(r => (
+        r.versionId === verStr ||
+        (/^\d+$/.test(verStr) && Number(r.revision) === Number(verStr))
+      ));
+    } else {
+      targetRev = existing.revisions[1] || existing.revisions[0];
+    }
 
     if (!targetRev?.dataset) {
       return { ok: false, status: 404, payload: { ok: false, error: 'TARGET_REVISION_NOT_FOUND' } };
@@ -603,6 +747,7 @@ async function handleRollbackVenue(req, res, venueId) {
     const publishedAt = new Date().toISOString();
     const versionId = `srv-rb${nextRevision}-${Date.now()}`;
     const label = `Rollback to ${targetRev.versionId} (r${targetRev.revision})`;
+    const actor = sanitizeActorLabel(body?.actor);
     const sha256 = crypto.createHash('sha256').update(JSON.stringify(restoredDataset)).digest('hex');
 
     const revisionEntry = {
@@ -610,6 +755,7 @@ async function handleRollbackVenue(req, res, venueId) {
       revision: nextRevision,
       rolledBackFrom: targetRev.versionId,
       label,
+      actor,
       publishedAt,
       sha256,
       entityCount: restoredDataset.booths.length + restoredDataset.facilities.length,
@@ -619,6 +765,7 @@ async function handleRollbackVenue(req, res, venueId) {
     const auditRecord = {
       timestamp: publishedAt,
       action: 'rollback',
+      actor,
       versionId,
       rolledBackTo: targetRev.versionId,
       revision: nextRevision,
@@ -637,7 +784,7 @@ async function handleRollbackVenue(req, res, venueId) {
       auditTrail,
     };
 
-    await writeVenueStoreAtomic(venueId, storePayload);
+    await writeVenueStoreAtomic(venueId, storePayload, lockHandle);
 
     let auditSynced = true;
     let auditWarning = null;
@@ -722,8 +869,18 @@ function validateAndGroundLLMIntent(parsed, ctx) {
         return null; // Reject hallucinated / non-existent entity reference
       }
     }
-    if (Array.isArray(rawArgs.stopIds) && rawArgs.stopIds.some(id => !checkEntityRef(id))) {
-      return null;
+    for (const listField of ['stopIds', 'stops']) {
+      if (rawArgs[listField] !== undefined) {
+        if (!Array.isArray(rawArgs[listField]) || rawArgs[listField].some(id => !id || !checkEntityRef(id))) {
+          return null;
+        }
+      }
+    }
+    if (tool === 'calculate_multi_stop_route') {
+      const explicitStops = Array.isArray(rawArgs.stopIds)
+        ? rawArgs.stopIds
+        : (Array.isArray(rawArgs.stops) ? rawArgs.stops : null);
+      if (explicitStops && explicitStops.length === 0) return null;
     }
   }
 
@@ -1020,6 +1177,7 @@ const server = http.createServer(async (req, res) => {
           venueId,
           currentRevision: store?.currentRevision || 1,
           revisions,
+          auditTrail: store?.auditTrail || [],
         });
       } catch (err) {
         sendJson(res, err.statusCode || 500, {

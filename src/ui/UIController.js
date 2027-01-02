@@ -106,9 +106,11 @@ export class UIController {
     this._altClosedEdgesOverride = null;
     this._uiRouteReqSeq = 0;
     this._uiRouteAbortCtrl = null;
+    this._pendingRouteRequest = null;
     this.routeComputing = false;
     this._lastAsyncRouteMeta = { fromWorker: false, seq: 0 };
-    this._visitPreviewCache = { key: null, route: null, computing: false };
+    this._visitPreviewCache = { key: null, route: null, computing: false, seq: 0 };
+    this._venueSwitchGen = 0;
     this.activeResultIdx = -1;
     this.stepsExpanded = false;
     this.studioValidation = null;
@@ -227,6 +229,10 @@ export class UIController {
       this._uiRouteAbortCtrl.abort();
       this._uiRouteAbortCtrl = null;
     }
+    if (this._visitPreviewCache?.computing) {
+      this._visitPreviewCache = { key: null, route: null, computing: false, seq: 0 };
+    }
+    this._pendingRouteRequest = null;
     this.routeComputing = false;
   }
 
@@ -235,6 +241,9 @@ export class UIController {
       this._uiRouteAbortCtrl.abort();
     }
     const seq = ++this._uiRouteReqSeq;
+    if (this._visitPreviewCache?.computing && this._visitPreviewCache.seq !== seq) {
+      this._visitPreviewCache = { key: null, route: null, computing: false, seq: 0 };
+    }
     this._uiRouteAbortCtrl = new AbortController();
     return { seq, signal: this._uiRouteAbortCtrl.signal };
   }
@@ -299,8 +308,10 @@ export class UIController {
 
   recomputeActiveRoute() {
     const route = this.state.route;
-    if (!route && !this.state.routeToId) return;
-    if (route?.isMultiStop) {
+    const pendingReq = this._pendingRouteRequest;
+    if (!route && !this.state.routeToId && !pendingReq) return;
+
+    if (route?.isMultiStop || (!route && !this.state.routeToId && pendingReq?.kind === 'multi')) {
       const startT = this.state.resolveTarget(this.state.visitStartId) || this.state.getDefaultOriginTarget();
       const stopsT = this.state.visitList.map(id => this.state.resolveTarget(id));
       const allValid = Boolean(startT) && stopsT.length > 0 && stopsT.every(Boolean);
@@ -313,10 +324,12 @@ export class UIController {
       }
       if (typeof this.router.computeMultiStopRouteAsync === 'function') {
         const { seq, signal } = this._beginAsyncRouteRequest();
+        this._pendingRouteRequest = { kind: 'multi', seq };
         this.routeComputing = true;
         this.router.computeMultiStopRouteAsync(startT, stopsT, this.state.visitRoundTrip, this.state.lang, this.routeOptions(), { signal })
           .then((res) => {
             if (res?.cancelled || seq !== this._uiRouteReqSeq) return;
+            if (this._pendingRouteRequest?.seq === seq) this._pendingRouteRequest = null;
             this.routeComputing = false;
             this._lastAsyncRouteMeta = { fromWorker: Boolean(res?.fromWorker), seq };
             this.state.setRoute(res?.route || null);
@@ -325,10 +338,15 @@ export class UIController {
         this.state.setRoute(this.router.computeMultiStopRoute(startT, stopsT, this.state.visitRoundTrip, this.state.lang, this.routeOptions()));
       }
     } else {
-      const f = this.state.resolveTarget(this.state.routeFromId || route?.from?.id) || this.state.userLocation || this.state.getDefaultOriginTarget();
-      const dest = this.state.resolveTarget(this.state.routeToId || route?.to?.id);
+      const fId = this.state.routeFromId || route?.from?.id || pendingReq?.fromId;
+      const dId = this.state.routeToId || route?.to?.id || pendingReq?.toId;
+      const f = this.state.resolveTarget(fId) || this.state.userLocation || this.state.getDefaultOriginTarget();
+      const dest = this.state.resolveTarget(dId);
       if (f && dest) {
-        this.computeAndSetSingleRoute(f, dest, { pushHistory: false });
+        this.computeAndSetSingleRoute(f, dest, {
+          pushHistory: Boolean(pendingReq?.pushHistory),
+          closedEdges: pendingReq?.closedEdges,
+        });
       } else {
         this._cancelPendingUiRoute();
         this.state.setRoute(null);
@@ -397,6 +415,14 @@ export class UIController {
     walkingSpeedMpm = undefined,
   } = {}) {
     const { seq, signal } = this._beginAsyncRouteRequest();
+    this._pendingRouteRequest = {
+      kind: 'single',
+      seq,
+      fromId: fromTarget.id,
+      toId: toTarget.id,
+      pushHistory,
+      closedEdges,
+    };
     const opts = this.routeOptions({ closedEdges, accessibleOnly, walkingSpeedMpm });
     const lang = this.state.lang;
     this.routeComputing = true;
@@ -411,6 +437,7 @@ export class UIController {
     }
 
     if (!detailed?.route) {
+      if (this._pendingRouteRequest?.seq === seq) this._pendingRouteRequest = null;
       this.routeComputing = false;
       this._lastAsyncRouteMeta = { fromWorker: Boolean(detailed?.fromWorker), seq };
       this.state.lastRouteError = detailed?.errorReason || 'UNREACHABLE_DESTINATION';
@@ -435,6 +462,7 @@ export class UIController {
       return null;
     }
 
+    if (this._pendingRouteRequest?.seq === seq) this._pendingRouteRequest = null;
     this.routeComputing = false;
     this._lastAsyncRouteMeta = { fromWorker: Boolean(detailed.fromWorker), seq };
     this.state.lastRouteError = null;
@@ -459,8 +487,11 @@ export class UIController {
   }
 
   setData(newData) {
+    if (newData?.venue?.id && this.data?.venue?.id && newData.venue.id !== this.data.venue.id) {
+      this._venueSwitchGen++;
+    }
     this._cancelPendingUiRoute();
-    this._visitPreviewCache = { key: null, route: null, computing: false };
+    this._visitPreviewCache = { key: null, route: null, computing: false, seq: 0 };
     this.data = newData;
     this.refreshSectionColors();
     this.applyVenueBranding();
@@ -928,7 +959,7 @@ export class UIController {
       this.renderFloorSwitcher();
       this.map2d.updateLanguage();
       this.map3d?.updateLanguage();
-      if (this.state.route && !this.state.route.isMultiStop) {
+      if (this.state.route || this.state.routeToId || this._pendingRouteRequest) {
         this.recomputeActiveRoute();
       }
       this.renderPanel();
@@ -965,6 +996,10 @@ export class UIController {
     });
 
     this.state.addEventListener('routechange', () => {
+      // Finding #26: Shared route-clear path (e.g. SDK clearRoute) invalidates any in-flight UI route request
+      if (!this.state.route && !this.state.routeFromId && !this.state.routeToId && !this.state.routeErrorReason) {
+        this._cancelPendingUiRoute();
+      }
       // Findings #11 & #12: Always synchronize Voice TTS steps and alternativeRoutes with the active route!
       this.voice?.setRouteSteps(this.state.route?.steps || []);
       this.syncAlternativeRoutesWithActiveRoute();
@@ -2494,13 +2529,18 @@ export class UIController {
         previewRoute = this._visitPreviewCache.route;
       } else if (typeof this.router.computeMultiStopRouteAsync === 'function') {
         if (this._visitPreviewCache.key !== visitKey || !this._visitPreviewCache.computing) {
-          this._visitPreviewCache = { key: visitKey, route: null, computing: true };
           const { seq, signal } = this._beginAsyncRouteRequest();
+          this._visitPreviewCache = { key: visitKey, route: null, computing: true, seq };
           this.router.computeMultiStopRouteAsync(startTarget, stopTargets, this.state.visitRoundTrip, lang, rOpts, { signal })
             .then((res) => {
-              if (res?.cancelled || seq !== this._uiRouteReqSeq) return;
+              if (res?.cancelled || seq !== this._uiRouteReqSeq) {
+                if (this._visitPreviewCache?.seq === seq) {
+                  this._visitPreviewCache = { key: null, route: null, computing: false, seq: 0 };
+                }
+                return;
+              }
               this._lastAsyncRouteMeta = { fromWorker: Boolean(res?.fromWorker), seq };
-              this._visitPreviewCache = { key: visitKey, route: res?.route || null, computing: false };
+              this._visitPreviewCache = { key: visitKey, route: res?.route || null, computing: false, seq };
               if (this.state.panelMode === 'visit') {
                 this.renderVisitView();
               }
@@ -2508,10 +2548,10 @@ export class UIController {
         }
       } else {
         previewRoute = this.router.computeMultiStopRoute(startTarget, stopTargets, this.state.visitRoundTrip, lang, rOpts);
-        this._visitPreviewCache = { key: visitKey, route: previewRoute, computing: false };
+        this._visitPreviewCache = { key: visitKey, route: previewRoute, computing: false, seq: 0 };
       }
     } else {
-      this._visitPreviewCache = { key: null, route: null, computing: false };
+      this._visitPreviewCache = { key: null, route: null, computing: false, seq: 0 };
     }
 
     this.els.panelBody.innerHTML = `
@@ -2588,8 +2628,10 @@ export class UIController {
       }
       if (typeof this.router.computeMultiStopRouteAsync === 'function' && stopTargets.length > 0) {
         const { seq, signal } = this._beginAsyncRouteRequest();
+        this._pendingRouteRequest = { kind: 'multi', seq };
         const res = await this.router.computeMultiStopRouteAsync(startTarget, stopTargets, this.state.visitRoundTrip, lang, rOpts, { signal });
         if (res?.cancelled || seq !== this._uiRouteReqSeq) return;
+        if (this._pendingRouteRequest?.seq === seq) this._pendingRouteRequest = null;
         this._lastAsyncRouteMeta = { fromWorker: Boolean(res?.fromWorker), seq };
         if (res?.route) {
           this.state.panelMode = 'route';
@@ -2604,11 +2646,16 @@ export class UIController {
     });
     this.els.panelBody.querySelector('#removeVisitedBtn')?.addEventListener('click', () => {
       this.state.removeVisitedStops();
+      if (this.state.visitList.length === 0) {
+        this._cancelPendingUiRoute();
+        if (this.state.route?.isMultiStop) this.state.setRoute(null);
+      }
     });
     this.els.panelBody.querySelector('#visitQrBtn')?.addEventListener('click', () => {
       this.openQRDialog(this.els.visitQrDialog, t(lang, 'visitQRTitle'), t(lang, 'visitQRDesc'), this.state.buildShareableURL());
     });
     this.els.panelBody.querySelector('#clearVisitBtn')?.addEventListener('click', () => {
+      this._cancelPendingUiRoute();
       this.state.clearVisit();
       if (this.state.route?.isMultiStop) this.state.setRoute(null);
     });
@@ -3332,6 +3379,10 @@ export class UIController {
       const ext = file.name.split('.').pop().toLowerCase();
       const venueType = dlg.querySelector('#impVenueTypeSel')?.value || 'exhibition';
       const calibratedWidthMeters = Number(dlg.querySelector('#impWidthMeters')?.value) || null;
+      const originVenueGen = this._venueSwitchGen;
+      const originVenueId = this.data?.venue?.id;
+      const originFloorId = this.state.activeFloor || 'F1';
+      const originHall = { ...(this.data?.venue?.hall || { width: 120, depth: 80 }) };
       try {
         let content;
         if (['png', 'jpg', 'jpeg'].includes(ext)) {
@@ -3357,14 +3408,17 @@ export class UIController {
           if (ext === 'glb' && this.map3d?.assets?.parseGLTFBuffer && this.map3d?.attachImportedGLB) {
             const glbScene = await this.map3d.assets.parseGLTFBuffer(content, './', { trackResources: false });
             if (glbScene) {
-              const hall = this.data?.venue?.hall || { width: 120, depth: 80 };
-              const cx = (hall.width || 120) * 0.5;
-              const cy = (hall.depth || 80) * 0.5;
+              if (originVenueGen !== this._venueSwitchGen || this.data?.venue?.id !== originVenueId) {
+                this.map3d._disposeImportedGLBSpec?.({ scene: glbScene });
+                return;
+              }
+              const cx = (originHall.width || 120) * 0.5;
+              const cy = (originHall.depth || 80) * 0.5;
               const assetId = ingested.assetId || file.name.replace(/\.glb$/i, '');
               this.map3d.attachImportedGLB({
                 id: assetId,
                 scene: glbScene,
-                floorId: this.state.activeFloor || 'F1',
+                floorId: originFloorId,
                 x: cx,
                 y: cy,
               });

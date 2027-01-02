@@ -258,12 +258,14 @@ export class Map3DEngine {
   _syncImportedGLBGroup() {
     if (!this.importedGroup) return;
     this.importedGroup.clear();
-    const defaultFloorId = this.data.venue?.floors?.[0]?.id || 'F1';
+    const floors = this.data.venue?.floors || [];
+    const defaultFloorId = floors[0]?.id || 'F1';
+    const baseFloorId = floors.some(f => f.id === 'F1') ? 'F1' : defaultFloorId;
     const activeFloor = this.state.activeFloor || defaultFloorId;
     for (const spec of this.importedModels) {
       if (!spec?.scene) continue;
       const specFloor = spec.floorId || defaultFloorId;
-      const onUpper = specFloor !== defaultFloorId;
+      const onUpper = specFloor !== baseFloorId;
       const baseElev = this.getFloorElevation(specFloor);
       const extra = (this.explodedView && onUpper) ? 8.0 : 0;
       spec.scene.position.set(spec.x || 0, baseElev + extra, spec.y || 0);
@@ -712,7 +714,7 @@ export class Map3DEngine {
     this.scene.traverseVisible(() => { visibleObjects++; });
     const chunks = this.booths?.spatialChunks || [];
     const totalFurnitureChunks = chunks.length;
-    const visibleFurnitureChunks = this.booths?.lod3Group?.visible
+    const visibleFurnitureChunks = (this.booths?.root?.visible && this.booths?.lod3Group?.visible)
       ? chunks.filter(c => c.group.visible).length
       : 0;
     return {

@@ -2,53 +2,54 @@
 
 **Repository:** [`mykholy/fair-map-3d`](https://github.com/mykholy/fair-map-3d)  
 **Pull Request:** [PR #2](https://github.com/mykholy/fair-map-3d/pull/2) (`feature/nazzem-spatial-engine-v3`)  
-**Reviewed Baseline:** `858d86a1d467fe6540957ebffd44c926bcff8acb`  
+**Reviewed Baselines:** Round-1 `858d86a1d467fe6540957ebffd44c926bcff8acb` + Round-2 `785e99ab9ce08c38a34ee3f66971be0b5f10d024`  
 **Release Candidate Version:** `3.2.0`
 
 ---
 
 ## 1. Executive Release Summary
 
-Nazzem Spatial Engine `v3.2.0` resolves all **89 actionable inline CodeRabbit findings (`19 Major`, `70 Minor`)** and all **3 review-body findings** from review `#pullrequestreview-6583886830` (and overflow batches `6583891575`, `6583896524`, `6583905277`) without rebuilding working features or expanding scope unnecessarily.
+Nazzem Spatial Engine `v3.2.0` resolves **all 131 actionable CodeRabbit findings (`30 Major`, `97 Minor`, `4 Review-Body`)** across Round-1 (`#pullrequestreview-6583886830` + overflow batches) and Round-2 (`#pullrequestreview-6586965142` + `6586970054`) without rebuilding working features or expanding scope unnecessarily.
 
-Every P0, P1, and P2 requirement has been implemented and verified with automated negative regressions, multi-process concurrency races, clean-room + external C optical QR decoding (`/usr/bin/zbarimg`), live `/usr/sbin/nginx` + `deploy/forge-deploy.sh` automatic failure rollback, `requestAnimationFrame` vs. CPU render microbenchmarks, and cross-browser Playwright E2E testing across **Chromium, Firefox, and WebKit**.
+Every P0, P1, and P2 requirement has been implemented and verified with automated negative regressions, multi-process concurrency and stale-lock reclamation races, clean-room + external C optical QR decoding (`/usr/bin/zbarimg`), live `/usr/sbin/nginx` + `deploy/forge-deploy.sh` private-backend & static automatic failure rollback, `requestAnimationFrame` vs. CPU render microbenchmarks, and cross-browser Playwright E2E testing across **Chromium, Firefox, and WebKit**.
 
 ---
 
 ## 2. P0 — Release Blockers Resolution & Negative Regression Evidence
 
-### P0.1 — All 89 CodeRabbit Findings Verified & Resolved
-- Full finding-by-finding resolution table: [`docs/v3.2/FINDINGS_RESOLUTION_MATRIX.md`](./FINDINGS_RESOLUTION_MATRIX.md) (`19 / 19 Major`, `70 / 70 Minor`, `3 / 3 Review-Body` resolved).
+### P0.1 — All 131 CodeRabbit Findings Verified & Resolved
+- Full finding-by-finding resolution table: [`docs/v3.2/FINDINGS_RESOLUTION_MATRIX.md`](./FINDINGS_RESOLUTION_MATRIX.md) (`30 / 30 Major`, `97 / 97 Minor`, `4 / 4 Review-Body` resolved across Round-1 and Round-2).
 
-### P0.2 — Route Endpoint Connector Graph-Restriction Enforcement (`Finding #14`)
+### P0.2 — Route Endpoint Connector Graph-Restriction Enforcement (`Findings #14, R2-24, R2-38`)
 - **Root Cause Fixed:** Off-graph doorway connector candidates in `src/navigation/WayfindingEngine.js` previously checked geometric obstacles only, allowing connectors on small or dense graphs (`A = (10,10) -> B = (20,10)`) to bypass `oneWay`, `closed`, `restricted`, or wheelchair-inaccessible graph edges with `edgesUsedIds: []` and `geometryValid: true`.
-- **Fix:** Enforced authoritative `explicitNodeId` bindings, pre-filter nearest local node selection (`resolveLocalEntranceNode`), and direct edge-restriction checks (`connectorViolatesEdgeRestrictions`), plus `Set` rehydration for `closedEdges` and `penalizedEdges` in `src/navigation/RouteWorker.js` (`Finding #13`).
-- **Exact Negative Regression Proof (`tests/unit-v32-regressions.test.mjs` §1):**
+- **Fix:** Enforced authoritative `explicitNodeId` bindings, pre-filter nearest local node selection (`resolveLocalEntranceNode`), and interval-projected edge-restriction checks (`connectorViolatesEdgeRestrictions` requiring merged permitted sibling intervals to cover the **entire** disputed span rather than partial overlap), plus `Set` rehydration for `closedEdges` and `penalizedEdges` in `src/navigation/RouteWorker.js` (`Finding #13`, verified via an in-process `RouteWorker.js` harness with `fromWorker === true`).
+- **Exact Negative Regression Proof (`tests/unit-v32-regressions.test.mjs` §1 & §6C):**
   - `A = (10,10) -> B = (20,10)` normal: **Pass (`route !== null`, `edgesUsedIds: ['AB']`, `geometryValid: true`)**.
   - `B -> A` against `oneWay` `A -> B`: **Rejected (`route === null`, `errorReason === 'UNREACHABLE_DESTINATION'`)**.
-  - `A -> B` with edge `AB` closed: **Rejected (`route === null`, `errorReason === 'CLOSED_CORRIDOR'`)**.
+  - `A -> B` with edge `AB` closed (sync & real `RouteWorker.js` path): **Rejected (`route === null`, `fromWorker === true`)**.
+  - `A -> B` closed (`20 m`) with partial `1 m` open sibling `AC`: **Rejected (`route === null`)**.
   - `A -> B` with edge `AB` `accessible: false` under `accessibleOnly: true`: **Rejected (`route === null`, `errorReason === 'NO_ACCESSIBLE_PATH'`)**.
   - `A -> B` through `restrictedAreas` zone: **Rejected (`route === null`)**.
 
-### P0.3 — Genuinely Atomic Single- & Multi-Process Optimistic Concurrency (`Findings #71, #72, #85`)
+### P0.3 — Genuinely Atomic Single- & Multi-Process Optimistic Concurrency (`Findings #71, #72, #85, R2-9, R2-12, R2-13, R2-14`)
 - **Fix (`server.mjs`):**
-  - Serializes the full `read -> validate -> If-Match / expectedRevision precondition check -> revision snapshot -> atomic temp-file rename` critical section per venue via `withVenueWriteLock(venueId, fn)` combining in-process queueing (`inProcessVenueLocks`) and exclusive OS lockfiles (`storage/locks/<venueId>.lock` opened with `'wx'`).
-  - Protects **both** `POST /api/studio/publish` (`/api/venues/:id/publish`) and `POST /api/venues/:id/rollback` equally, requiring valid positive-integer preconditions once a published revision exists.
+  - Serializes the full `read -> validate -> If-Match / expectedRevision precondition check -> revision snapshot -> pre-commit lock-ownership check -> atomic temp-file rename` critical section per venue via `withVenueLock(venueId, fn)` combining in-process queueing and ownership-safe cross-process locks (`link(prepPath, lockPath)` with zero age-based eviction of live PIDs and exclusive per-inode `mkdir(${lockPath}.reclaim.${st.ino})` dead-owner takeover).
+  - Protects **both** `POST /api/studio/publish` (`/api/venues/:id/publish`) and `POST /api/venues/:id/rollback` equally (allowing initial publication of unpublished venues carrying imported revisions while enforcing preconditions once a store exists, honoring numeric `body.revision` rollback targets with `400`/`404` validation, and persisting bounded `actor` labels in `auditTrail`).
   - `readVenueStoreStrict` returns `null` **only** on `ENOENT`; corrupted JSON or unreadable store files return HTTP `500 STORAGE_CORRUPTED_OR_UNREADABLE` without overwriting or discarding retained history.
   - Embeds atomic `auditTrail` entries inside `<venueId>.json` and isolates external `.jsonl` append errors so committed publications return `200 OK` (`auditSynced: false, auditWarning`) instead of a false `500`.
-- **Concurrent Race Proof (`tests/unit-v32-regressions.test.mjs` §3):**
-  - Single-process `Promise.all([publish(If-Match: 2), publish(If-Match: 2)])`: **Exact `1× 200 OK` + `1× 409 REVISION_CONFLICT`**.
-  - Multi-process race across **two separate Node server processes** sharing `NAZZEM_STORAGE_DIR` (`Promise.all([srv1/publish, srv2/publish])` and `Promise.all([srv1/rollback, srv2/rollback])`): **Exact `1× 200 OK` + `1× 409 REVISION_CONFLICT`**.
+- **Concurrent Race Proof (`tests/unit-v32-regressions.test.mjs` §3 & §6F):**
+  - Single-process & multi-process concurrent publish/rollback (`Promise.all` across two Node server processes, including concurrent dead-PID lockfile reclamation): **Exact `1× 200 OK` + `1× 409 REVISION_CONFLICT`**.
+  - Live-owner lock backdated `60s` old: **Protected (`503 VENUE_LOCK_TIMEOUT`, zero eviction)**.
 
-### P0.4 — Map Validation, Millimeter Spatial Grid Bounding & Floor Merges (`Findings #38, #44–#47, #80, #87`)
-- `validateVenueDataset` (`src/data/VenueSchema.js`) checks **both** architectural walls and booth interiors in `edgesCrossingObstacles`, excludes obstacle-crossing edges from BFS walkability, checks doorway wall blockages in `unreachableDestinations`, and treats both `edgesCrossingObstacles` and `unreachableDestinations` as publication blockers by default.
+### P0.4 — Map Validation, Millimeter Spatial Grid Bounding & Floor Merges (`Findings #38, #44–#47, #80, #87, R2-16, R2-22, R2-23`)
+- `validateVenueDataset` (`src/data/VenueSchema.js`) checks **both** architectural walls and booth interiors in `edgesCrossingObstacles`, accepts `WayfindingEngine`'s direct and orthogonal L-jog terminal connectors around partial walls (`R2-16`), and treats both `edgesCrossingObstacles` and `unreachableDestinations` as publication blockers by default.
 - `WayfindingEngine` bounds spatial grid allocation via scale-aware `gridCellSize = Math.max(1e-3, 12 / safeScale, maxVenueSpan / 96)`, `MAX_GRID_CELLS_PER_ITEM = 256` (`oversizedObstaclesByFloor`), and `MAX_GRID_QUERY_CELLS = 256` fallback scans—verified on a `120,000 × 80,000` mm dataset (`coordinateScale: 0.001`) in `tests/unit-v32-regressions.test.mjs` (§2A).
-- `FloorPlanIngestionPipeline.mergeFloorIntoVenue` rejects uncalibrated floor merges (`UNCALIBRATED_FLOOR_MERGE`), rescales imported coordinates/distances by `srcScale / dstScale`, replaces target-floor `restrictedAreas`, allocates collision-free IDs, and updates replaced `defaultOriginId` gates (`tests/unit-v32-regressions.test.mjs` §2E).
+- `FloorPlanIngestionPipeline` retains all floor-gate-accessible walkable components (`R2-22`), rejects uncalibrated floor merges (`UNCALIBRATED_FLOOR_MERGE`), rescales imported coordinates/distances by `srcScale / dstScale` while preserving metric `aisleWidth` for `1.35 m` wheelchair checks (`R2-23`), replaces target-floor `restrictedAreas`, and allocates collision-free IDs (`tests/unit-v32-regressions.test.mjs` §2E & §6D).
 
-### P0.5 — Live Nginx & Forge Atomic Deployment + Automatic Rollback (`Findings #53, #57, #58, #83, #84`)
-- `deploy/forge-deploy.sh` reads `FORGE_SITE_BRANCH`, validates staged public bundles and `health.json` SHA before switching `public_dist`, coordinates supervised backend restarts before polling `BACKEND_HEALTHCHECK_URL`, keeps `storage/` isolated outside `releases/`, and executes **`restore_previous_on_failure`** (restoring `public_dist`, `.release-sha`, and backend SHA while quarantining the failed directory as `*.failed`) whenever post-activation health verification fails.
-- `deploy/nginx-forge.conf` binds `X-Real-IP` and `X-Forwarded-For` to `$remote_addr` (`server.mjs` selects rightmost trusted hop via `TRUSTED_PROXY_HOPS`), deduplicates upstream security headers via `proxy_hide_header`, and serves `/` and `/map/` identically.
-- **Automated Live `/usr/sbin/nginx` Proof:** `tests/unit-v32-nginx-forge.test.mjs` (executed in `npm run test:unit` and GitHub Actions CI).
+### P0.5 — Live Nginx & Forge Atomic Deployment + Automatic Rollback (`Findings #53, #57, #58, #83, #84, R2-1, R2-2, R2-37`)
+- `deploy/forge-deploy.sh` reads `FORGE_SITE_BRANCH`, stages **both** public static bundles (`releases/<stamp>-<sha>` -> `public_dist`) and private versioned backend snapshots (`backend_releases/<stamp>-<sha>` -> `backend_current`), uses a unified `sync_backend` predicate across activation, compensation, and health verification, keeps `storage/` isolated outside `releases/`, and executes **`restore_previous_on_failure`** (restoring `public_dist`, `backend_current`, `.release-sha`, and restarting the supervised daemon on the restored backend code before verifying `BACKEND_HEALTHCHECK_URL`) whenever post-activation health verification fails.
+- `deploy/nginx-forge.conf` documents mandatory `ngx_http_realip_module` (`set_real_ip_from` + `real_ip_header`) for CDN topologies before binding `X-Real-IP` and `X-Forwarded-For` to `$remote_addr` (`TRUSTED_PROXY_HOPS=1`), deduplicates upstream security headers via `proxy_hide_header`, and serves `/` and `/map/` identically.
+- **Automated Live `/usr/sbin/nginx` + Live Supervised `backend_current/server.mjs` Proof:** `tests/unit-v32-nginx-forge.test.mjs` (verifying `releaseMarker: 'release-A-backend-v1'` returns on `/api/health` after Release B fails healthcheck).
 
 ---
 

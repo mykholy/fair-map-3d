@@ -553,7 +553,31 @@ export class WayfindingEngine {
       const overlap = Math.min(eLen, Math.max(tP, tQ)) - Math.max(0, Math.min(tP, tQ));
       if (overlap <= minOverlap) return null;
 
-      return cosTheta;
+      // Project ge.nA and ge.nB onto segment P -> Q (0..segLen) so sibling coverage is verified over the full disputed span
+      const sA = (ge.nA.x - P[0]) * ux + (ge.nA.y - P[1]) * uy;
+      const sB = (ge.nB.x - P[0]) * ux + (ge.nB.y - P[1]) * uy;
+      const spanStart = Math.max(0, Math.min(sA, sB));
+      const spanEnd = Math.min(segLen, Math.max(sA, sB));
+      if (spanEnd - spanStart <= minOverlap) return null;
+
+      return { cosTheta, spanStart, spanEnd };
+    };
+
+    const intervalsCoverSpan = (intervals, targetStart, targetEnd) => {
+      const eps = Math.max(1e-4, 0.02 / safeScale);
+      if (targetEnd - targetStart <= eps) return true;
+      if (intervals.length === 0) return false;
+      const sorted = intervals
+        .map(([a, b]) => [Math.max(targetStart, a), Math.min(targetEnd, b)])
+        .filter(([a, b]) => b > a)
+        .sort((u, v) => u[0] - v[0]);
+      if (sorted.length === 0 || sorted[0][0] > targetStart + eps) return false;
+      let coveredEnd = sorted[0][1];
+      for (let k = 1; k < sorted.length; k++) {
+        if (sorted[k][0] > coveredEnd + eps) return false;
+        if (sorted[k][1] > coveredEnd) coveredEnd = sorted[k][1];
+      }
+      return coveredEnd >= targetEnd - eps;
     };
 
     for (let s = 0; s < polylinePts.length - 1; s++) {
@@ -570,20 +594,19 @@ export class WayfindingEngine {
         );
         if (!isConstrained) continue;
 
-        const cosTheta = segmentOverlapsEdge(P, Q, ge);
-        if (cosTheta === null) continue;
-        if (!edgePermitsDirection(ge, cosTheta)) {
-          // Verify whether a parallel open sibling edge permits this corridor span & direction
-          let permittedBySibling = false;
+        const ov = segmentOverlapsEdge(P, Q, ge);
+        if (ov === null) continue;
+        if (!edgePermitsDirection(ge, ov.cosTheta)) {
+          // Permitted parallel sibling edges must cover the ENTIRE disputed [spanStart, spanEnd] interval
+          const permittedSpans = [];
           for (let j = 0; j < floorEdges.length; j++) {
             if (j === i) continue;
-            const sibCos = segmentOverlapsEdge(P, Q, floorEdges[j]);
-            if (sibCos !== null && edgePermitsDirection(floorEdges[j], sibCos)) {
-              permittedBySibling = true;
-              break;
+            const sibOv = segmentOverlapsEdge(P, Q, floorEdges[j]);
+            if (sibOv !== null && edgePermitsDirection(floorEdges[j], sibOv.cosTheta)) {
+              permittedSpans.push([sibOv.spanStart, sibOv.spanEnd]);
             }
           }
-          if (!permittedBySibling) return true;
+          if (!intervalsCoverSpan(permittedSpans, ov.spanStart, ov.spanEnd)) return true;
         }
       }
     }

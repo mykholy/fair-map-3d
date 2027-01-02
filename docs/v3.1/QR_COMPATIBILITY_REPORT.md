@@ -38,7 +38,7 @@ Every booth, store, clinic, room, facility, gate, zone, and checkpoint receives 
 - **Paginated Print-Ready HTML/PDF Sheets (`exportBulkPrintableQRCards`):** Groups cards into `@media print` sheets (`48` cards/page).
 - **Zero-Dependency PKZIP Bundle (`exportBulkQRZip` / `#stBulkQrZipBtn`):** Generates a CRC-32 verified `.zip` archive containing:
   - `svg/<code>.svg` — individual vector QR files for every navigable entity
-  - `manifest.csv` — UTF-8 CSV manifest (`qrId,code,kind,floorId,nameEn,nameAr,url`)
+  - `manifest.csv` — UTF-8 CSV manifest (`qr_id,entity_id,code,title,floor,is_checkpoint,url`)
   - `signage-sheet.html` — paginated print-ready signage sheet
 
 ### 3.2 Graceful Oversized Payload Handling
@@ -49,7 +49,7 @@ All payload tiers below are rasterized to grayscale pixel images and verified in
 
 | Payload Fixture (`tests/unit-v32-regressions.test.mjs` §4) | Exact UTF-8 Byte Length | QR Version | Clean-Room Pixel Decode | External `/usr/bin/zbarimg` C Optical Scan |
 | :--- | :---: | :---: | :---: | :---: |
-| Canonical Bounded Booth QR (`/?venue=riyadh&qr=qr-riyadh-A-26`) | 55 B | v3-L | **100% Exact Match** | **100% Exact Match (`QR-Code:...`)** |
+| Canonical Bounded Booth QR (`https://map.nazzem.sa/?venue=riyadh&qr=qr-riyadh-A-26`) | 53 B | v3-L | **100% Exact Match** | **100% Exact Match (`QR-Code:...`)** |
 | Long-ID Hashed Permanent QR (`<= 64`-char `qrId` after double normalization) | 96 B | v5-L | **100% Exact Match** | **100% Exact Match** |
 | 18-Stop Exhibition Itinerary Fixture | **382 B** | v13-L | **100% Exact Match** | **100% Exact Match** |
 | Near-Capacity Multi-Stop Itinerary Fixture | **820 B** | v20-L | **100% Exact Match** | **100% Exact Match** |

@@ -330,6 +330,9 @@ export class SpatialAssistant {
           stopIds = favArr;
         }
         const stopTargets = stopIds.map(id => this.state.resolveTarget(id)).filter(Boolean);
+        if (rawStopList && stopTargets.length !== rawStopList.length) {
+          return { ok: false, tool: toolName, error: 'ENTITY_NOT_FOUND' };
+        }
         if (stopTargets.length === 0) {
           return { ok: false, tool: toolName, error: 'NO_STOPS_PROVIDED' };
         }
@@ -684,7 +687,8 @@ export class SpatialAssistant {
       customServerReply &&
       intent.tool !== 'calculate_route' &&
       intent.tool !== 'calculate_multi_stop_route' &&
-      intent.tool !== 'get_nearest_facility'
+      intent.tool !== 'get_nearest_facility' &&
+      intent.tool !== 'get_route_instructions'
     ) {
       return sanitizeMetadataForPrompt(customServerReply);
     }

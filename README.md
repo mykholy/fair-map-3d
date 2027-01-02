@@ -35,8 +35,9 @@
 npm install
 npx playwright install chromium firefox webkit
 
-# (اختياري على Ubuntu/Debian) تثبيت أدوات تحويل PDF وفحص QR و Nginx للاختبارات الكاملة:
-sudo apt-get update && sudo apt-get install -y poppler-utils zbar-tools nginx
+# تثبيت الحزم المطلوبة لتشغيل حزمة الاختبارات الكاملة (npm run test:unit — تشمل فحص Nginx الحي و ZBar و PyYAML و PDF):
+# (ملاحظة: لتشغيل التطبيق نفسه في الإنتاج لا يلزم سوى Node 22، وتبقى poppler-utils اختيارية لتحويل ملفات PDF على الخادم فقط)
+sudo apt-get update && sudo apt-get install -y poppler-utils zbar-tools nginx python3-yaml
 
 # 2. تشغيل الخادم المحلي المحصّن
 # (Static Allowlist + /api/health + /api/venues/:id/published + /api/venues/:id/revisions

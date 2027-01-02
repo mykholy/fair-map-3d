@@ -29,6 +29,7 @@ export class BoothFactory {
     this.lastPreset = { showDecor: true };
     this.lastDark = false;
     this.defaultFloorId = 'F1';
+    this.baseFloorId = 'F1';
     this.floorDetailGroups = new Map();
     this._lod2Built = false;
     this._lod3Built = false;
@@ -39,7 +40,7 @@ export class BoothFactory {
     const fId = floorId || this.defaultFloorId;
     if (!this.floorDetailGroups.has(fId)) this.floorDetailGroups.set(fId, []);
     this.floorDetailGroups.get(fId).push(grp);
-    grp.position.y = (this.explodedOffset && fId !== this.defaultFloorId) ? this.explodedOffset : 0;
+    grp.position.y = (this.explodedOffset && fId !== this.baseFloorId) ? this.explodedOffset : 0;
   }
 
   build({ deferDetail = false } = {}) {
@@ -51,6 +52,7 @@ export class BoothFactory {
 
     const floors = this.data.venue?.floors || [];
     this.defaultFloorId = floors[0]?.id || 'F1';
+    this.baseFloorId = floors.some(f => f.id === 'F1') ? 'F1' : this.defaultFloorId;
     this.floorElevMap = new Map(floors.map(f => [f.id, Number(f.elevation || 0)]));
     this.floorDetailGroups = new Map();
     this.boothIndexById = new Map();
@@ -603,7 +605,7 @@ export class BoothFactory {
     if (!b) return false;
     const fId = b.floorId || this.defaultFloorId;
     const baseElev = this.floorElevMap?.get(fId) ?? ((fId === 'F2') ? 5.5 : 0);
-    const extraElev = (this.explodedOffset && fId !== this.defaultFloorId) ? this.explodedOffset : 0;
+    const extraElev = (this.explodedOffset && fId !== this.baseFloorId) ? this.explodedOffset : 0;
     const isOverview = this.currentLod === 0;
     const h = isOverview ? 1.45 : 0.08;
     const dummy = new THREE.Object3D();
@@ -619,7 +621,7 @@ export class BoothFactory {
   setExploded(enabled, extraOffset = 8.0) {
     this.explodedOffset = enabled ? extraOffset : 0;
     for (const [fId, groups] of this.floorDetailGroups.entries()) {
-      const yOff = (enabled && fId !== this.defaultFloorId) ? extraOffset : 0;
+      const yOff = (enabled && fId !== this.baseFloorId) ? extraOffset : 0;
       for (const g of groups) g.position.y = yOff;
     }
     const prevLod = this.currentLod;
@@ -652,7 +654,7 @@ export class BoothFactory {
       booths.forEach((b, idx) => {
         const fId = b.floorId || this.defaultFloorId;
         const baseElev = this.floorElevMap?.get(fId) ?? ((fId === 'F2') ? 5.5 : 0);
-        const extraElev = (this.explodedOffset && fId !== this.defaultFloorId) ? this.explodedOffset : 0;
+        const extraElev = (this.explodedOffset && fId !== this.baseFloorId) ? this.explodedOffset : 0;
         const elev = baseElev + extraElev;
         const cx = b.x + b.w / 2;
         const cz = b.y + b.d / 2;

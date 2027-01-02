@@ -20,6 +20,7 @@ export class SmartLabelManager {
 
     const floors = this.data.venue?.floors || [];
     this.defaultFloorId = floors[0]?.id || 'F1';
+    this.baseFloorId = floors.some(f => f.id === 'F1') ? 'F1' : this.defaultFloorId;
     this.floorElevMap = new Map(floors.map(f => [f.id, Number(f.elevation || 0)]));
     this.exploded = false;
     this.explodedOffset = 0;
@@ -42,7 +43,7 @@ export class SmartLabelManager {
     const baseElev = this.floorElevMap.has(fId)
       ? this.floorElevMap.get(fId)
       : (fId === 'F2' ? 5.5 : 0);
-    const extra = (this.exploded && fId !== this.defaultFloorId) ? this.explodedOffset : 0;
+    const extra = (this.exploded && fId !== this.baseFloorId) ? this.explodedOffset : 0;
     return baseElev + extra;
   }
 

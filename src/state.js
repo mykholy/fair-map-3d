@@ -409,42 +409,55 @@ export class AppState extends EventTarget {
     const venuePrefix = `QR-${String(this.data.venue?.id || this.venueId || 'riyadh').toUpperCase()}-`;
     const strippedQrUpper = upper.startsWith(venuePrefix) ? upper.slice(venuePrefix.length) : null;
 
-    const matchEntity = (item) => (
-      item.qrId === clean ||
-      item.qrId?.toUpperCase() === upper ||
+    const matchExactQr = (item) => Boolean(
+      item.qrId && (item.qrId === clean || item.qrId.toUpperCase() === upper)
+    );
+    const wrapGate = (gate) => ({
+      kind: 'facility',
+      id: gate.id,
+      item: {
+        ...gate,
+        type: 'gate',
+        code: gate.code || `G-${gate.number || 1}`,
+        entry: gate.entry || [gate.x, gate.y],
+      },
+    });
+
+    // Pass 1: Exact stored permanent qrId ownership across all entity kinds takes strict precedence over ID aliases
+    const qrBooth = this.data.booths.find(matchExactQr);
+    if (qrBooth) return { kind: 'booth', id: qrBooth.id, item: qrBooth };
+
+    const qrFac = this.data.facilities.find(matchExactQr);
+    if (qrFac) return { kind: 'facility', id: qrFac.id, item: qrFac };
+
+    const qrGate = (this.data.venue?.gates || []).find(matchExactQr);
+    if (qrGate) return wrapGate(qrGate);
+
+    const qrZone = (this.data.venue?.zones || []).find(matchExactQr);
+    if (qrZone) return { kind: 'zone', id: qrZone.id, item: qrZone };
+
+    // Pass 2: Canonical entity ID, public code, or legacy QR-prefix alias
+    const matchEntityAlias = (item) => (
       item.id === clean ||
       item.id.toUpperCase() === upper ||
       (strippedQrUpper && item.id.toUpperCase() === strippedQrUpper) ||
       item.code?.toUpperCase() === upper
     );
 
-    const booth = this.data.booths.find(matchEntity);
+    const booth = this.data.booths.find(matchEntityAlias);
     if (booth) return { kind: 'booth', id: booth.id, item: booth };
 
-    const fac = this.data.facilities.find(matchEntity);
+    const fac = this.data.facilities.find(matchEntityAlias);
     if (fac) return { kind: 'facility', id: fac.id, item: fac };
 
     const gate = (this.data.venue?.gates || []).find(g => (
-      g.qrId === clean ||
-      g.qrId?.toUpperCase() === upper ||
       g.id === clean ||
       g.id.toUpperCase() === upper ||
       (strippedQrUpper && g.id.toUpperCase() === strippedQrUpper)
     ));
-    if (gate) {
-      return {
-        kind: 'facility',
-        id: gate.id,
-        item: {
-          ...gate,
-          type: 'gate',
-          code: gate.code || `G-${gate.number || 1}`,
-          entry: gate.entry || [gate.x, gate.y],
-        },
-      };
-    }
+    if (gate) return wrapGate(gate);
 
-    const zone = (this.data.venue?.zones || []).find(matchEntity);
+    const zone = (this.data.venue?.zones || []).find(matchEntityAlias);
     if (zone) return { kind: 'zone', id: zone.id, item: zone };
 
     const ptMatch = clean.match(/^pt:(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)(?:,([A-Za-z0-9_-]+))?$/);

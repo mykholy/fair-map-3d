@@ -364,70 +364,97 @@ export function buildCandidateNavGraph({ width, depth, booths = [], facilities =
     }
   }
 
-  // Retain the primary connected walkable component anchored to the main floor gate (pruning sealed wall cavities)
+  // Retain the main-gate component AND any other gate-accessible components while pruning sealed un-gated wall cavities
   if (nodes.length > 1) {
     const adj = new Map(nodes.map(n => [n.id, []]));
     for (const e of edges) {
       adj.get(e.from)?.push(e.to);
       adj.get(e.to)?.push(e.from);
     }
-    const anchorGate = gates.find(g => (g.floorId || 'F1') === floorId) || gates[0];
-    let rootId = nodes[0].id;
-    if (anchorGate) {
-      let bestD = Infinity;
-      for (const n of nodes) {
-        const d = Math.hypot(n.x - anchorGate.x, n.y - anchorGate.y);
-        if (d < bestD) { bestD = d; rootId = n.id; }
-      }
-    }
-    const visited = new Set([rootId]);
-    const q = [rootId];
-    while (q.length > 0) {
-      const cur = q.shift();
-      for (const nxt of (adj.get(cur) || [])) {
-        if (!visited.has(nxt)) {
-          visited.add(nxt);
-          q.push(nxt);
-        }
-      }
-    }
-    // If anchorGate landed inside a tiny isolated pocket, fall back to largest connected component
-    if (visited.size < nodes.length) {
-      const seenAll = new Set(visited);
-      let bestComp = visited;
-      for (const n of nodes) {
-        if (seenAll.has(n.id)) continue;
-        const comp = new Set([n.id]);
-        const cq = [n.id];
-        seenAll.add(n.id);
-        while (cq.length > 0) {
-          const c = cq.shift();
-          for (const nxt of (adj.get(c) || [])) {
-            if (!comp.has(nxt)) {
-              comp.add(nxt);
-              seenAll.add(nxt);
-              cq.push(nxt);
-            }
+
+    const components = [];
+    const compByNodeId = new Map();
+    for (const n of nodes) {
+      if (compByNodeId.has(n.id)) continue;
+      const comp = new Set([n.id]);
+      compByNodeId.set(n.id, comp);
+      const cq = [n.id];
+      while (cq.length > 0) {
+        const cur = cq.shift();
+        for (const nxt of (adj.get(cur) || [])) {
+          if (!comp.has(nxt)) {
+            comp.add(nxt);
+            compByNodeId.set(nxt, comp);
+            cq.push(nxt);
           }
         }
-        if (comp.size > bestComp.size) bestComp = comp;
       }
-      nodes = nodes.filter(n => bestComp.has(n.id));
-      edges = edges.filter(e => bestComp.has(e.from) && bestComp.has(e.to));
+      components.push(comp);
+    }
+
+    const findBestNodeForPoint = (px, py, pool) => {
+      let bestClear = null, bestClearD = Infinity;
+      let bestAny = null, bestAnyD = Infinity;
+      for (let i = 0; i < pool.length; i++) {
+        const n = pool[i];
+        const d = Math.hypot(n.x - px, n.y - py);
+        if (d < bestAnyD) { bestAnyD = d; bestAny = n; }
+        if (d < bestClearD && !isBlockedSegment(px, py, n.x, n.y)) {
+          bestClearD = d;
+          bestClear = n;
+        }
+      }
+      return bestClear || bestAny;
+    };
+
+    const floorGates = gates.filter(g => (g.floorId || 'F1') === floorId);
+    const activeGates = floorGates.length > 0 ? floorGates : (gates[0] ? [gates[0]] : []);
+    const retainedNodes = new Set();
+
+    for (const g of activeGates) {
+      const gNode = findBestNodeForPoint(g.x, g.y, nodes);
+      const gComp = gNode ? compByNodeId.get(gNode.id) : null;
+      if (gComp && (gComp.size > 1 || nodes.length <= 2)) {
+        for (const nid of gComp) retainedNodes.add(nid);
+      }
+    }
+
+    // Fallback to largest connected component only if zero gates landed in a non-trivial walkable component
+    if (retainedNodes.size === 0 && components.length > 0) {
+      let largest = components[0];
+      for (const comp of components) {
+        if (comp.size > largest.size) largest = comp;
+      }
+      for (const nid of largest) retainedNodes.add(nid);
+    }
+
+    if (retainedNodes.size < nodes.length) {
+      nodes = nodes.filter(n => retainedNodes.has(n.id));
+      edges = edges.filter(e => retainedNodes.has(e.from) && retainedNodes.has(e.to));
     }
   }
 
   const nearestId = (x, y) => {
-    let best = nodes[0]?.id || '';
-    let bestD = Infinity;
+    let bestClear = '';
+    let bestClearD = Infinity;
+    let bestAny = nodes[0]?.id || '';
+    let bestAnyD = Infinity;
     for (let i = 0; i < nodes.length; i++) {
       const n = nodes[i];
       const d = Math.hypot(n.x - x, n.y - y);
-      if (d < bestD) { bestD = d; best = n.id; }
+      if (d < bestAnyD) { bestAnyD = d; bestAny = n.id; }
+      if (d < bestClearD && !isBlockedSegment(x, y, n.x, n.y)) {
+        bestClearD = d;
+        bestClear = n.id;
+      }
     }
-    return best;
+    return bestClear || bestAny;
   };
 
+  for (const g of gates) {
+    if ((g.floorId || 'F1') !== floorId) continue;
+    g.navNodeId = g.navNodeId || nearestId(g.x, g.y);
+  }
   for (const b of floorBooths) {
     const ex = +(b.x + b.w / 2).toFixed(2);
     const ey = +(b.y + b.d + 1.0).toFixed(2);
@@ -855,18 +882,46 @@ export class FloorPlanIngestionPipeline {
       });
     });
 
-    svgRoot.querySelectorAll('circle[data-kind], circle[data-facility-type]').forEach((cNode, idx) => {
+    svgRoot.querySelectorAll('circle[data-kind], circle[data-type], circle[data-facility-type]').forEach((cNode, idx) => {
       const [cx, cy] = toWorld(cNode, parseFloat(cNode.getAttribute('cx')) || 0, parseFloat(cNode.getAttribute('cy')) || 0);
-      const fType = cNode.getAttribute('data-facility-type') || 'info';
-      const label = cNode.getAttribute('data-name') || fType;
+      const cKind = (cNode.getAttribute('data-kind') || cNode.getAttribute('data-type') || '').trim().toLowerCase();
+      const label = cNode.getAttribute('data-name') || cNode.getAttribute('data-label') || '';
+      if (cKind === 'gate' || cKind === 'entrance') {
+        const gNum = gateSeq++;
+        const gid = cNode.getAttribute('id') || `gate-${gNum}`;
+        gates.push({
+          id: gid,
+          number: String(gNum),
+          floorId,
+          nameAr: label || `بوابة ${gNum}`,
+          nameEn: label || `Gate ${gNum}`,
+          shortAr: `بوابة ${gNum}`,
+          shortEn: `Gate ${gNum}`,
+          x: cx,
+          y: cy,
+          side: cy > hallD * 0.5 ? 'south' : 'north',
+          main: gNum === 1,
+        });
+        detections.push({
+          id: gid,
+          category: 'entrance',
+          floorId,
+          geometry: { x: cx, y: cy },
+          sourceRef: `svg:circle#${idx}`,
+          confidence: 0.95,
+          validationStatus: 'verified',
+        });
+        return;
+      }
+      const fType = cNode.getAttribute('data-facility-type') || (cKind && cKind !== 'facility' ? cKind : 'info');
       const fid = cNode.getAttribute('id') || `fac-${fType}-${facSeq++}`;
       facilities.push({
         id: fid,
         floorId,
         type: fType,
         code: `${fType.slice(0, 3).toUpperCase()}-${facSeq}`,
-        nameAr: label,
-        nameEn: label,
+        nameAr: label || fType,
+        nameEn: label || fType,
         x: cx,
         y: cy,
       });
@@ -2091,7 +2146,7 @@ export class FloorPlanIngestionPipeline {
       for (const e of (imp.navgraph?.edges || [])) {
         if (e.dist !== undefined) e.dist = Math.max(0.05, sc(e.dist));
         if (e.weight !== undefined) e.weight = Math.max(0.05, sc(e.weight));
-        if (e.aisleWidth !== undefined) e.aisleWidth = Math.max(0.2, sc(e.aisleWidth));
+        // Leave metric aisleWidth unchanged (WayfindingEngine compares aisleWidth against 1.35 m directly)
       }
       for (const b of (imp.booths || [])) {
         b.x = sc(b.x);

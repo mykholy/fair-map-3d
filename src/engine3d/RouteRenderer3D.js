@@ -42,6 +42,7 @@ export class RouteRenderer3D {
   constructor({ assets, tracker, floors = [] }) {
     this.assets = assets;
     this.tracker = tracker;
+    this.baseFloorId = floors.some(f => f.id === 'F1') ? 'F1' : (floors[0]?.id || 'F1');
     this.floorElevMap = new Map(floors.map(f => [f.id, Number(f.elevation || 0)]));
     this.root = new THREE.Group();
     this.root.name = 'Route3D';
@@ -90,7 +91,7 @@ export class RouteRenderer3D {
   }
 
   getElev(floorId) {
-    const extra = (this.explodedOffset && floorId && floorId !== 'F1') ? this.explodedOffset : 0;
+    const extra = (this.explodedOffset && floorId && floorId !== this.baseFloorId) ? this.explodedOffset : 0;
     if (this.floorElevMap.has(floorId)) return this.floorElevMap.get(floorId) + 0.22 + extra;
     return (floorId === 'F2' ? 5.72 : 0.22) + extra;
   }

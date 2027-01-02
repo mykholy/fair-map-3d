@@ -77,7 +77,7 @@ components:
       properties:
         pdfBase64:
           type: string
-          description: Base64-encoded PDF document or `data:application/pdf;base64,...` URI (up to 15 MB decoded).
+          description: Base64-encoded PDF document or `data:application/pdf;base64,...` URI (8 MiB encoded JSON request-body budget; ~6 MiB decoded PDF binary ceiling allowing for Base64 and JSON overhead).
         page:
           type: integer
           minimum: 1

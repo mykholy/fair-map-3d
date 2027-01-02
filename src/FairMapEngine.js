@@ -300,6 +300,7 @@ export class FairMapEngine {
         if (!loaded || popSeq !== this._popStateSeq) return;
       } else {
         ++this._venueLoadSeq;
+        this._setLoadingStatus(null);
       }
 
       if (popSeq !== this._popStateSeq) return;
@@ -307,7 +308,8 @@ export class FairMapEngine {
       // Capture post-load floor AFTER loadVenue() rebuilds renderers on the default floor (Finding #12)
       const postLoadFloor = this.state.activeFloor;
 
-      // Clear stale route/selection BEFORE parsing the new URL so parsed routeFromId/routeToId survive (Finding #41)
+      // Clear stale route/selection BEFORE parsing the new URL so parsed routeFromId/routeToId survive (Findings #21, #41)
+      this.ui?._cancelPendingUiRoute?.();
       this.state.withUrlSyncSuppressed(() => {
         this.state.lastRouteError = null;
         this.state.routeErrorReason = null;
@@ -573,6 +575,9 @@ export class FairMapEngine {
       this.state.setSelected(this.state.selected, false);
     }
 
+    // Finding #27: Update UI data & cancel requests from the previous dataset BEFORE starting route recomputation!
+    this.ui.setData(nextData);
+
     if (this.state.route) {
       if (this.state.route.isMultiStop) {
         const startT = this.state.resolveTarget(this.state.visitStartId) || this.state.getDefaultOriginTarget();
@@ -593,7 +598,6 @@ export class FairMapEngine {
       }
     }
 
-    this.ui.setData(nextData);
     if (this.studio.showNavGraph) this.ui.syncStudio2DOverlay();
   }
 
@@ -756,6 +760,7 @@ export class FairMapEngine {
   }
 
   clearRoute() {
+    this.ui?._cancelPendingUiRoute?.();
     this.voice?.stop();
     this.state.setRoute(null);
   }
