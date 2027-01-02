@@ -22,6 +22,8 @@ const TRANSITION_PENALTY_METERS = {
 };
 
 const GRID_CELL_SIZE = 12;
+const MAX_GRID_CELLS_PER_ITEM = 256;
+const MAX_GRID_QUERY_CELLS = 256;
 
 export function segmentIntersectsAABB(x1, y1, x2, y2, minX, minY, maxX, maxY) {
   let t0 = 0;
@@ -73,6 +75,7 @@ export class WayfindingEngine {
     this.scale = Number(data.coordinateScale || 1.0);
     this.nodes = new Map(data.navgraph.nodes.map(n => [n.id, n]));
     this.nodesByFloor = new Map();
+    this.rawEdgesByFloor = new Map();
     this.adj = new Map();
 
     for (const n of data.navgraph.nodes) {
@@ -100,7 +103,8 @@ export class WayfindingEngine {
       let solidBlockIds = null;
       let hitsWall = false;
       let hitsRestricted = false;
-      if ((nA.floorId || 'F1') === (nB.floorId || 'F1') && !tr) {
+      const sameFloor = (nA.floorId || 'F1') === (nB.floorId || 'F1');
+      if (sameFloor && !tr) {
         const hits = this.collectSegmentObstacles(nA.x, nA.y, nB.x, nB.y, nA.floorId || 'F1', 0.01);
         for (const h of hits) {
           if (h.kind === 'wall') {
@@ -124,12 +128,19 @@ export class WayfindingEngine {
         restricted: Boolean(e.restricted) || hitsRestricted,
         closed: Boolean(e.closed),
         oneWay: Boolean(e.oneWay),
+        direction: e.direction === 'reverse' ? 'reverse' : 'forward',
         transitionType: tr,
         corridorNameAr: e.corridorNameAr || '',
         corridorNameEn: e.corridorNameEn || '',
         hitsWall,
         solidBlockIds,
       };
+
+      if (sameFloor && !tr) {
+        const ef = nA.floorId || 'F1';
+        if (!this.rawEdgesByFloor.has(ef)) this.rawEdgesByFloor.set(ef, []);
+        this.rawEdgesByFloor.get(ef).push({ ...baseEdge, nA, nB });
+      }
 
       if (e.oneWay) {
         if (e.direction === 'reverse') {
@@ -149,36 +160,31 @@ export class WayfindingEngine {
   buildObstacleIndex() {
     this.obstaclesByFloor = new Map();
     this.spatialGridByFloor = new Map();
-    const maxPad = 0.25;
+    this.oversizedObstaclesByFloor = new Map();
 
-    const pushObs = (floorId, obs) => {
-      const f = floorId || 'F1';
+    const safeScale = (Number.isFinite(this.scale) && this.scale > 0) ? this.scale : 1.0;
+    const rawItems = [];
+    let minCoordX = Infinity, maxCoordX = -Infinity;
+    let minCoordY = Infinity, maxCoordY = -Infinity;
+
+    const stageObs = (floorId, obs) => {
+      if (!Number.isFinite(obs.minX) || !Number.isFinite(obs.minY) || !Number.isFinite(obs.maxX) || !Number.isFinite(obs.maxY)) {
+        return;
+      }
       if (obs.maxX <= obs.minX || obs.maxY <= obs.minY) return;
+      const f = floorId || 'F1';
       obs._stamp = 0;
       if (!this.obstaclesByFloor.has(f)) this.obstaclesByFloor.set(f, []);
       this.obstaclesByFloor.get(f).push(obs);
-
-      if (!this.spatialGridByFloor.has(f)) this.spatialGridByFloor.set(f, new Map());
-      const grid = this.spatialGridByFloor.get(f);
-      const gx0 = Math.floor((obs.minX - maxPad) / GRID_CELL_SIZE);
-      const gx1 = Math.floor((obs.maxX + maxPad) / GRID_CELL_SIZE);
-      const gy0 = Math.floor((obs.minY - maxPad) / GRID_CELL_SIZE);
-      const gy1 = Math.floor((obs.maxY + maxPad) / GRID_CELL_SIZE);
-      for (let gx = gx0; gx <= gx1; gx++) {
-        for (let gy = gy0; gy <= gy1; gy++) {
-          const key = `${gx}:${gy}`;
-          let bucket = grid.get(key);
-          if (!bucket) {
-            bucket = [];
-            grid.set(key, bucket);
-          }
-          bucket.push(obs);
-        }
-      }
+      rawItems.push({ f, obs });
+      if (obs.minX < minCoordX) minCoordX = obs.minX;
+      if (obs.maxX > maxCoordX) maxCoordX = obs.maxX;
+      if (obs.minY < minCoordY) minCoordY = obs.minY;
+      if (obs.maxY > maxCoordY) maxCoordY = obs.maxY;
     };
 
     for (const b of (this.data.booths || [])) {
-      pushObs(b.floorId || 'F1', {
+      stageObs(b.floorId || 'F1', {
         id: b.id,
         kind: 'booth',
         minX: b.x + 0.04,
@@ -191,7 +197,7 @@ export class WayfindingEngine {
 
     for (const z of (this.data.venue?.zones || [])) {
       if (z.walkable) continue;
-      pushObs(z.floorId || 'F1', {
+      stageObs(z.floorId || 'F1', {
         id: z.id,
         kind: 'zone',
         minX: z.x + 0.08,
@@ -204,7 +210,7 @@ export class WayfindingEngine {
 
     for (const w of (this.data.venue?.walls || [])) {
       const pad = Math.max(0.08, (w.thickness || 0.25) * 0.5);
-      pushObs(w.floorId || 'F1', {
+      stageObs(w.floorId || 'F1', {
         id: w.id,
         kind: 'wall',
         minX: Math.min(w.x1, w.x2) - pad,
@@ -216,7 +222,7 @@ export class WayfindingEngine {
     }
 
     for (const ra of (this.data.venue?.restrictedAreas || [])) {
-      pushObs(ra.floorId || 'F1', {
+      stageObs(ra.floorId || 'F1', {
         id: ra.id,
         kind: 'restricted',
         minX: ra.x,
@@ -226,28 +232,105 @@ export class WayfindingEngine {
         restricted: true,
       });
     }
+
+    const hallW = Number(this.data?.venue?.hall?.width) || 0;
+    const hallD = Number(this.data?.venue?.hall?.depth) || 0;
+    const obsSpanX = Number.isFinite(maxCoordX - minCoordX) ? Math.max(0, maxCoordX - minCoordX) : 0;
+    const obsSpanY = Number.isFinite(maxCoordY - minCoordY) ? Math.max(0, maxCoordY - minCoordY) : 0;
+    const maxVenueSpan = Math.max(hallW, hallD, obsSpanX, obsSpanY);
+
+    // Scale-aware cell size (12 m in raw coordinate units, lower-bounded so any venue fits <= ~96x96 cells)
+    this.gridCellSize = Math.max(1e-3, GRID_CELL_SIZE / safeScale, maxVenueSpan / 96);
+    this.gridMaxPad = Math.max(0.25, 0.25 / safeScale);
+
+    const cellSize = this.gridCellSize;
+    const maxPad = this.gridMaxPad;
+
+    for (let i = 0; i < rawItems.length; i++) {
+      const { f, obs } = rawItems[i];
+      if (!this.spatialGridByFloor.has(f)) this.spatialGridByFloor.set(f, new Map());
+      const gx0 = Math.floor((obs.minX - maxPad) / cellSize);
+      const gx1 = Math.floor((obs.maxX + maxPad) / cellSize);
+      const gy0 = Math.floor((obs.minY - maxPad) / cellSize);
+      const gy1 = Math.floor((obs.maxY + maxPad) / cellSize);
+      const cellSpan = (gx1 - gx0 + 1) * (gy1 - gy0 + 1);
+
+      if (!Number.isFinite(cellSpan) || cellSpan <= 0 || cellSpan > MAX_GRID_CELLS_PER_ITEM) {
+        if (!this.oversizedObstaclesByFloor.has(f)) this.oversizedObstaclesByFloor.set(f, []);
+        this.oversizedObstaclesByFloor.get(f).push(obs);
+        continue;
+      }
+
+      const grid = this.spatialGridByFloor.get(f);
+      for (let gx = gx0; gx <= gx1; gx++) {
+        for (let gy = gy0; gy <= gy1; gy++) {
+          const key = `${gx}:${gy}`;
+          let bucket = grid.get(key);
+          if (!bucket) {
+            bucket = [];
+            grid.set(key, bucket);
+          }
+          bucket.push(obs);
+        }
+      }
+    }
   }
 
   collectSegmentObstacles(x1, y1, x2, y2, floorId = 'F1', margin = 0.04) {
-    const grid = this.spatialGridByFloor.get(floorId || 'F1');
-    if (!grid) return [];
-    const stamp = ++this._queryStamp;
-    const gx0 = Math.floor((Math.min(x1, x2) - margin) / GRID_CELL_SIZE);
-    const gx1 = Math.floor((Math.max(x1, x2) + margin) / GRID_CELL_SIZE);
-    const gy0 = Math.floor((Math.min(y1, y2) - margin) / GRID_CELL_SIZE);
-    const gy1 = Math.floor((Math.max(y1, y2) + margin) / GRID_CELL_SIZE);
+    const f = floorId || 'F1';
+    const allFloorObs = this.obstaclesByFloor.get(f);
+    if (!allFloorObs || allFloorObs.length === 0) return [];
+    if (!Number.isFinite(x1) || !Number.isFinite(y1) || !Number.isFinite(x2) || !Number.isFinite(y2) || !Number.isFinite(margin)) {
+      return [];
+    }
+
+    const cellSize = this.gridCellSize || GRID_CELL_SIZE;
+    const clampedMargin = Math.min(margin, this.gridMaxPad || 0.25);
+    const gx0 = Math.floor((Math.min(x1, x2) - clampedMargin) / cellSize);
+    const gx1 = Math.floor((Math.max(x1, x2) + clampedMargin) / cellSize);
+    const gy0 = Math.floor((Math.min(y1, y2) - clampedMargin) / cellSize);
+    const gy1 = Math.floor((Math.max(y1, y2) + clampedMargin) / cellSize);
+    const queryCells = (gx1 - gx0 + 1) * (gy1 - gy0 + 1);
+
     const hits = [];
-    for (let gx = gx0; gx <= gx1; gx++) {
-      for (let gy = gy0; gy <= gy1; gy++) {
-        const bucket = grid.get(`${gx}:${gy}`);
-        if (!bucket) continue;
-        for (let i = 0; i < bucket.length; i++) {
-          const ob = bucket[i];
-          if (ob._stamp === stamp) continue;
-          ob._stamp = stamp;
-          if (segmentIntersectsAABB(x1, y1, x2, y2, ob.minX - margin, ob.minY - margin, ob.maxX + margin, ob.maxY + margin)) {
-            hits.push(ob);
+    // Fallback to direct floor-obstacle scan when range exceeds grid traversal cap (never drop collision checks)
+    if (margin > (this.gridMaxPad || 0.25) || !Number.isFinite(queryCells) || queryCells <= 0 || queryCells > MAX_GRID_QUERY_CELLS) {
+      for (let i = 0; i < allFloorObs.length; i++) {
+        const ob = allFloorObs[i];
+        if (segmentIntersectsAABB(x1, y1, x2, y2, ob.minX - margin, ob.minY - margin, ob.maxX + margin, ob.maxY + margin)) {
+          hits.push(ob);
+        }
+      }
+      return hits;
+    }
+
+    const grid = this.spatialGridByFloor.get(f);
+    const stamp = ++this._queryStamp;
+    if (grid) {
+      for (let gx = gx0; gx <= gx1; gx++) {
+        for (let gy = gy0; gy <= gy1; gy++) {
+          const bucket = grid.get(`${gx}:${gy}`);
+          if (!bucket) continue;
+          for (let i = 0; i < bucket.length; i++) {
+            const ob = bucket[i];
+            if (ob._stamp === stamp) continue;
+            ob._stamp = stamp;
+            if (segmentIntersectsAABB(x1, y1, x2, y2, ob.minX - margin, ob.minY - margin, ob.maxX + margin, ob.maxY + margin)) {
+              hits.push(ob);
+            }
           }
+        }
+      }
+    }
+
+    const oversized = this.oversizedObstaclesByFloor?.get(f);
+    if (oversized) {
+      for (let i = 0; i < oversized.length; i++) {
+        const ob = oversized[i];
+        if (ob._stamp === stamp) continue;
+        ob._stamp = stamp;
+        if (segmentIntersectsAABB(x1, y1, x2, y2, ob.minX - margin, ob.minY - margin, ob.maxX + margin, ob.maxY + margin)) {
+          hits.push(ob);
         }
       }
     }
@@ -255,27 +338,65 @@ export class WayfindingEngine {
   }
 
   segmentHitsObstacle(x1, y1, x2, y2, floorId = 'F1', excludeIds = new Set(), allowRestricted = false, margin = 0.06) {
-    const grid = this.spatialGridByFloor.get(floorId || 'F1');
-    if (!grid) return null;
-    const stamp = ++this._queryStamp;
-    const gx0 = Math.floor((Math.min(x1, x2) - margin) / GRID_CELL_SIZE);
-    const gx1 = Math.floor((Math.max(x1, x2) + margin) / GRID_CELL_SIZE);
-    const gy0 = Math.floor((Math.min(y1, y2) - margin) / GRID_CELL_SIZE);
-    const gy1 = Math.floor((Math.max(y1, y2) + margin) / GRID_CELL_SIZE);
+    const f = floorId || 'F1';
+    const allFloorObs = this.obstaclesByFloor.get(f);
+    if (!allFloorObs || allFloorObs.length === 0) return null;
+    if (!Number.isFinite(x1) || !Number.isFinite(y1) || !Number.isFinite(x2) || !Number.isFinite(y2) || !Number.isFinite(margin)) {
+      return null;
+    }
 
-    for (let gx = gx0; gx <= gx1; gx++) {
-      for (let gy = gy0; gy <= gy1; gy++) {
-        const bucket = grid.get(`${gx}:${gy}`);
-        if (!bucket) continue;
-        for (let i = 0; i < bucket.length; i++) {
-          const ob = bucket[i];
-          if (ob._stamp === stamp) continue;
-          ob._stamp = stamp;
-          if (excludeIds && excludeIds.has(ob.id)) continue;
-          if (ob.restricted && allowRestricted && ob.kind === 'restricted') continue;
-          if (segmentIntersectsAABB(x1, y1, x2, y2, ob.minX - margin, ob.minY - margin, ob.maxX + margin, ob.maxY + margin)) {
-            return ob;
+    const cellSize = this.gridCellSize || GRID_CELL_SIZE;
+    const clampedMargin = Math.min(margin, this.gridMaxPad || 0.25);
+    const gx0 = Math.floor((Math.min(x1, x2) - clampedMargin) / cellSize);
+    const gx1 = Math.floor((Math.max(x1, x2) + clampedMargin) / cellSize);
+    const gy0 = Math.floor((Math.min(y1, y2) - clampedMargin) / cellSize);
+    const gy1 = Math.floor((Math.max(y1, y2) + clampedMargin) / cellSize);
+    const queryCells = (gx1 - gx0 + 1) * (gy1 - gy0 + 1);
+
+    // Fallback to direct floor-obstacle scan when range exceeds grid traversal cap
+    if (margin > (this.gridMaxPad || 0.25) || !Number.isFinite(queryCells) || queryCells <= 0 || queryCells > MAX_GRID_QUERY_CELLS) {
+      for (let i = 0; i < allFloorObs.length; i++) {
+        const ob = allFloorObs[i];
+        if (excludeIds && excludeIds.has(ob.id)) continue;
+        if (ob.restricted && allowRestricted && ob.kind === 'restricted') continue;
+        if (segmentIntersectsAABB(x1, y1, x2, y2, ob.minX - margin, ob.minY - margin, ob.maxX + margin, ob.maxY + margin)) {
+          return ob;
+        }
+      }
+      return null;
+    }
+
+    const grid = this.spatialGridByFloor.get(f);
+    const stamp = ++this._queryStamp;
+    if (grid) {
+      for (let gx = gx0; gx <= gx1; gx++) {
+        for (let gy = gy0; gy <= gy1; gy++) {
+          const bucket = grid.get(`${gx}:${gy}`);
+          if (!bucket) continue;
+          for (let i = 0; i < bucket.length; i++) {
+            const ob = bucket[i];
+            if (ob._stamp === stamp) continue;
+            ob._stamp = stamp;
+            if (excludeIds && excludeIds.has(ob.id)) continue;
+            if (ob.restricted && allowRestricted && ob.kind === 'restricted') continue;
+            if (segmentIntersectsAABB(x1, y1, x2, y2, ob.minX - margin, ob.minY - margin, ob.maxX + margin, ob.maxY + margin)) {
+              return ob;
+            }
           }
+        }
+      }
+    }
+
+    const oversized = this.oversizedObstaclesByFloor?.get(f);
+    if (oversized) {
+      for (let i = 0; i < oversized.length; i++) {
+        const ob = oversized[i];
+        if (ob._stamp === stamp) continue;
+        ob._stamp = stamp;
+        if (excludeIds && excludeIds.has(ob.id)) continue;
+        if (ob.restricted && allowRestricted && ob.kind === 'restricted') continue;
+        if (segmentIntersectsAABB(x1, y1, x2, y2, ob.minX - margin, ob.minY - margin, ob.maxX + margin, ob.maxY + margin)) {
+          return ob;
         }
       }
     }
@@ -305,14 +426,16 @@ export class WayfindingEngine {
 
   findCandidateNodesNear(x, y, floorId = 'F1', excludeIds = new Set(), allowRestricted = false, accessibleOnly = false, maxK = 4) {
     const floorNodes = this.nodesByFloor.get(floorId) || [];
+    const safeScale = (Number.isFinite(this.scale) && this.scale > 0) ? this.scale : 1.0;
+    const radius = Math.max(32, 32 / safeScale);
     const scored = [];
     for (let i = 0; i < floorNodes.length; i++) {
       const n = floorNodes[i];
       if (accessibleOnly && n.accessible === false) continue;
       const d = Math.hypot(n.x - x, n.y - y);
-      if (d <= 32) {
+      if (d <= radius) {
         const directClear = !this.segmentHitsObstacle(x, y, n.x, n.y, floorId, excludeIds, allowRestricted, 0.02);
-        scored.push({ node: n, d, sortKey: directClear ? d : d + 100 });
+        scored.push({ node: n, d, sortKey: directClear ? d : d + 100 * (1 / safeScale) });
       }
     }
     scored.sort((a, b) => a.sortKey - b.sortKey);
@@ -331,6 +454,140 @@ export class WayfindingEngine {
   findNearestNode(x, y, floorId = 'F1', excludeIds = new Set(), allowRestricted = false) {
     const cands = this.findCandidateNodesNear(x, y, floorId, excludeIds, allowRestricted, false, 1);
     return cands[0] || this.data.navgraph.nodes[0] || null;
+  }
+
+  /**
+   * Resolves the single authoritative physical aisle node serving an unlinked doorway or coordinate.
+   * Crucially resolves physical proximity BEFORE applying `accessibleOnly` so an endpoint located at an
+   * inaccessible node cannot leapfrog across the floor to attach directly to a distant accessible node.
+   */
+  resolveLocalEntranceNode(door, target, floorId, excludeIds, allowRestricted, accessibleOnly) {
+    const floorNodes = this.nodesByFloor.get(floorId) || [];
+    if (floorNodes.length === 0) return null;
+    const safeScale = (Number.isFinite(this.scale) && this.scale > 0) ? this.scale : 1.0;
+    const radius = Math.max(32, 32 / safeScale);
+    const penalty = Math.max(100, 100 / safeScale);
+    const scored = [];
+
+    for (let i = 0; i < floorNodes.length; i++) {
+      const n = floorNodes[i];
+      const d = Math.hypot(n.x - door.x, n.y - door.y);
+      if (d <= radius) {
+        const directClear = !this.segmentHitsObstacle(door.x, door.y, n.x, n.y, floorId, excludeIds, allowRestricted, 0.02);
+        scored.push({ node: n, d, sortKey: directClear ? d : d + penalty });
+      }
+    }
+    scored.sort((a, b) => a.sortKey - b.sortKey);
+
+    if (scored.length === 0) {
+      let best = null, bestD = Infinity;
+      for (const n of floorNodes) {
+        const d = Math.hypot(n.x - door.x, n.y - door.y);
+        if (d < bestD) { bestD = d; best = n; }
+      }
+      if (!best) return null;
+      if (accessibleOnly && best.accessible === false) return null;
+      return best;
+    }
+
+    for (let i = 0; i < Math.min(4, scored.length); i++) {
+      const cand = scored[i].node;
+      const entPt = this.getExactEntrancePoint(target, cand, door);
+      const conn = this.buildSafeConnector([cand.x, cand.y, cand.floorId || floorId], entPt, entPt[2], excludeIds, allowRestricted);
+      if (conn.ok) {
+        if (accessibleOnly && cand.accessible === false) return null;
+        return cand;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Verifies that an off-graph doorway connector polyline never travels along a closed, forbidden-restricted,
+   * inaccessible/narrow corridor edge, or counter to a one-way corridor edge.
+   */
+  connectorViolatesEdgeRestrictions(polylinePts, floorId, { accessibleOnly = false, allowRestricted = false, closedSet = null } = {}) {
+    if (!Array.isArray(polylinePts) || polylinePts.length < 2) return false;
+    const floorEdges = this.rawEdgesByFloor?.get(floorId || 'F1');
+    if (!floorEdges || floorEdges.length === 0) return false;
+
+    const safeScale = (Number.isFinite(this.scale) && this.scale > 0) ? this.scale : 1.0;
+    const minOverlap = 0.35 / safeScale;
+
+    const edgePermitsDirection = (ge, cosTheta) => {
+      if (ge.closed || (closedSet && closedSet.has(ge.id))) return false;
+      if (accessibleOnly && (!ge.accessible || ge.aisleWidth < 1.35)) return false;
+      if (!allowRestricted && ge.restricted) return false;
+      if (ge.oneWay) {
+        const allowedSign = ge.direction === 'reverse' ? -1 : 1;
+        if ((cosTheta >= 0 ? 1 : -1) !== allowedSign) return false;
+      }
+      return true;
+    };
+
+    const segmentOverlapsEdge = (P, Q, ge) => {
+      const segDx = Q[0] - P[0];
+      const segDy = Q[1] - P[1];
+      const segLen = Math.hypot(segDx, segDy);
+      if (segLen <= minOverlap) return null;
+
+      const ex = ge.nB.x - ge.nA.x;
+      const ey = ge.nB.y - ge.nA.y;
+      const eLen = Math.hypot(ex, ey);
+      if (eLen <= minOverlap) return null;
+
+      const ux = segDx / segLen;
+      const uy = segDy / segLen;
+      const eux = ex / eLen;
+      const euy = ey / eLen;
+      const cosTheta = ux * eux + uy * euy;
+      if (Math.abs(cosTheta) < 0.85) return null;
+
+      const corridorHalfW = Math.min(1.5 / safeScale, Math.max(0.6 / safeScale, (ge.aisleWidth || 4) * 0.3));
+      const perpP = Math.abs((P[0] - ge.nA.x) * euy - (P[1] - ge.nA.y) * eux);
+      const perpQ = Math.abs((Q[0] - ge.nA.x) * euy - (Q[1] - ge.nA.y) * eux);
+      if (perpP > corridorHalfW || perpQ > corridorHalfW) return null;
+
+      const tP = (P[0] - ge.nA.x) * eux + (P[1] - ge.nA.y) * euy;
+      const tQ = (Q[0] - ge.nA.x) * eux + (Q[1] - ge.nA.y) * euy;
+      const overlap = Math.min(eLen, Math.max(tP, tQ)) - Math.max(0, Math.min(tP, tQ));
+      if (overlap <= minOverlap) return null;
+
+      return cosTheta;
+    };
+
+    for (let s = 0; s < polylinePts.length - 1; s++) {
+      const P = polylinePts[s];
+      const Q = polylinePts[s + 1];
+      for (let i = 0; i < floorEdges.length; i++) {
+        const ge = floorEdges[i];
+        const isConstrained = (
+          ge.closed ||
+          (closedSet && closedSet.has(ge.id)) ||
+          ge.oneWay ||
+          (!allowRestricted && ge.restricted) ||
+          (accessibleOnly && (!ge.accessible || ge.aisleWidth < 1.35))
+        );
+        if (!isConstrained) continue;
+
+        const cosTheta = segmentOverlapsEdge(P, Q, ge);
+        if (cosTheta === null) continue;
+        if (!edgePermitsDirection(ge, cosTheta)) {
+          // Verify whether a parallel open sibling edge permits this corridor span & direction
+          let permittedBySibling = false;
+          for (let j = 0; j < floorEdges.length; j++) {
+            if (j === i) continue;
+            const sibCos = segmentOverlapsEdge(P, Q, floorEdges[j]);
+            if (sibCos !== null && edgePermitsDirection(floorEdges[j], sibCos)) {
+              permittedBySibling = true;
+              break;
+            }
+          }
+          if (!permittedBySibling) return true;
+        }
+      }
+    }
+    return false;
   }
 
   getCandidateEntrances(target, accessibleOnly = false, allowRestricted = false) {
@@ -359,15 +616,15 @@ export class WayfindingEngine {
           : (item.navNodeId && this.nodes.has(item.navNodeId) && e.primary ? item.navNodeId : null);
 
         if (explicitNodeId) {
+          // Authoritative graph node binding: never add alternative corridor nodes that could bypass graph edges!
           const en = this.nodes.get(explicitNodeId);
           if (!accessibleOnly || en?.accessible !== false) {
             results.push({ x: e.x, y: e.y, side: e.side, nodeId: explicitNodeId });
           }
-        }
-        const nearNodes = this.findCandidateNodesNear(e.x, e.y, floorId, exclude, allowRestricted, accessibleOnly, 3);
-        for (const nn of nearNodes) {
-          if (nn.id !== explicitNodeId) {
-            results.push({ x: e.x, y: e.y, side: e.side, nodeId: nn.id });
+        } else {
+          const localNode = this.resolveLocalEntranceNode(e, target, floorId, exclude, allowRestricted, accessibleOnly);
+          if (localNode) {
+            results.push({ x: e.x, y: e.y, side: e.side, nodeId: localNode.id });
           }
         }
       }
@@ -375,20 +632,16 @@ export class WayfindingEngine {
     }
 
     const [ex, ey] = Array.isArray(item.entry) ? item.entry : [item.x ?? 75, item.y ?? 95];
-    const results = [];
+    const side = item.openSides?.[0] || 'south';
     if (item.navNodeId && this.nodes.has(item.navNodeId)) {
       const en = this.nodes.get(item.navNodeId);
       if (!accessibleOnly || en?.accessible !== false) {
-        results.push({ x: ex, y: ey, side: (item.openSides?.[0] || 'south'), nodeId: item.navNodeId });
+        return [{ x: ex, y: ey, side, nodeId: item.navNodeId }];
       }
+      return [];
     }
-    const nearNodes = this.findCandidateNodesNear(ex, ey, floorId, exclude, allowRestricted, accessibleOnly, 3);
-    for (const nn of nearNodes) {
-      if (nn.id !== item.navNodeId) {
-        results.push({ x: ex, y: ey, side: (item.openSides?.[0] || 'south'), nodeId: nn.id });
-      }
-    }
-    return results;
+    const localNode = this.resolveLocalEntranceNode({ x: ex, y: ey, side }, target, floorId, exclude, allowRestricted, accessibleOnly);
+    return localNode ? [{ x: ex, y: ey, side, nodeId: localNode.id }] : [];
   }
 
   getNodeId(target, accessibleOnly = false, allowRestricted = true) {
@@ -398,16 +651,20 @@ export class WayfindingEngine {
 
   getExactEntrancePoint(target, aisleNode, chosenDoor = null) {
     if (!target) return [aisleNode.x, aisleNode.y, aisleNode.floorId || 'F1'];
+    const safeScale = (Number.isFinite(this.scale) && this.scale > 0) ? this.scale : 1.0;
     const item = target.item || target;
     const floorId = item.floorId || 'F1';
     if (target.kind === 'booth' || target.kind === 'zone') {
       const open = chosenDoor?.side ? [chosenDoor.side] : (item.openSides || ['south']);
-      let ex = Math.max(item.x + 0.4, Math.min(item.x + item.w - 0.4, chosenDoor?.x ?? aisleNode.x));
-      let ey = Math.max(item.y + 0.4, Math.min(item.y + item.d - 0.4, chosenDoor?.y ?? aisleNode.y));
-      if (open.includes('south')) ey = +(item.y + item.d + 0.22).toFixed(2);
-      else if (open.includes('north')) ey = +(item.y - 0.22).toFixed(2);
-      else if (open.includes('east')) ex = +(item.x + item.w + 0.22).toFixed(2);
-      else if (open.includes('west')) ex = +(item.x - 0.22).toFixed(2);
+      const padX = Math.min(0.4 / safeScale, (item.w || 1) * 0.25);
+      const padY = Math.min(0.4 / safeScale, (item.d || 1) * 0.25);
+      const out = 0.22 / safeScale;
+      let ex = Math.max(item.x + padX, Math.min(item.x + item.w - padX, chosenDoor?.x ?? aisleNode.x));
+      let ey = Math.max(item.y + padY, Math.min(item.y + item.d - padY, chosenDoor?.y ?? aisleNode.y));
+      if (open.includes('south')) ey = +(item.y + item.d + out).toFixed(2);
+      else if (open.includes('north')) ey = +(item.y - out).toFixed(2);
+      else if (open.includes('east')) ex = +(item.x + item.w + out).toFixed(2);
+      else if (open.includes('west')) ex = +(item.x - out).toFixed(2);
       return [ex, ey, floorId];
     }
     const [fx, fy] = Array.isArray(item.entry) && item.entry.length === 2 ? item.entry : [item.x, item.y];
@@ -419,27 +676,30 @@ export class WayfindingEngine {
    * Explicitly distinguishes coincident endpoints (`{ ok: true, points: [] }`) from blocked connectors (`{ ok: false }`).
    */
   buildSafeConnector(fromPt, toPt, floorId, excludeIds, allowRestricted) {
+    const safeScale = (Number.isFinite(this.scale) && this.scale > 0) ? this.scale : 1.0;
     const dist = Math.hypot(toPt[0] - fromPt[0], toPt[1] - fromPt[1]);
-    if (dist <= 0.3) {
+    const distMeters = dist * safeScale;
+    if (distMeters <= 0.3) {
       return { ok: true, points: [], dist: 0 };
     }
-    if (dist > 28) {
+    if (distMeters > 28) {
       return { ok: false, points: [], dist };
     }
-    if (!this.segmentHitsObstacle(fromPt[0], fromPt[1], toPt[0], toPt[1], floorId, excludeIds, allowRestricted, 0.02)) {
+    const clearance = 0.02 / safeScale;
+    if (!this.segmentHitsObstacle(fromPt[0], fromPt[1], toPt[0], toPt[1], floorId, excludeIds, allowRestricted, clearance)) {
       return { ok: true, points: [toPt], dist };
     }
     // Orthogonal L-jog 1: (toX, fromY) -> (toX, toY)
     const elbowA = [toPt[0], fromPt[1], floorId];
-    if (!this.segmentHitsObstacle(fromPt[0], fromPt[1], elbowA[0], elbowA[1], floorId, excludeIds, allowRestricted, 0.02) &&
-        !this.segmentHitsObstacle(elbowA[0], elbowA[1], toPt[0], toPt[1], floorId, excludeIds, allowRestricted, 0.02)) {
+    if (!this.segmentHitsObstacle(fromPt[0], fromPt[1], elbowA[0], elbowA[1], floorId, excludeIds, allowRestricted, clearance) &&
+        !this.segmentHitsObstacle(elbowA[0], elbowA[1], toPt[0], toPt[1], floorId, excludeIds, allowRestricted, clearance)) {
       const jogDist = Math.abs(toPt[0] - fromPt[0]) + Math.abs(toPt[1] - fromPt[1]);
       return { ok: true, points: [elbowA, toPt], dist: jogDist };
     }
     // Orthogonal L-jog 2: (fromX, toY) -> (toX, toY)
     const elbowB = [fromPt[0], toPt[1], floorId];
-    if (!this.segmentHitsObstacle(fromPt[0], fromPt[1], elbowB[0], elbowB[1], floorId, excludeIds, allowRestricted, 0.02) &&
-        !this.segmentHitsObstacle(elbowB[0], elbowB[1], toPt[0], toPt[1], floorId, excludeIds, allowRestricted, 0.02)) {
+    if (!this.segmentHitsObstacle(fromPt[0], fromPt[1], elbowB[0], elbowB[1], floorId, excludeIds, allowRestricted, clearance) &&
+        !this.segmentHitsObstacle(elbowB[0], elbowB[1], toPt[0], toPt[1], floorId, excludeIds, allowRestricted, clearance)) {
       const jogDist = Math.abs(toPt[0] - fromPt[0]) + Math.abs(toPt[1] - fromPt[1]);
       return { ok: true, points: [elbowB, toPt], dist: jogDist };
     }
@@ -818,8 +1078,9 @@ export class WayfindingEngine {
       return { route: null, errorReason: 'MISSING_ENTRANCE' };
     }
 
-    // Filter doorways up front to ONLY those with valid collision-free connectors to their candidate graph node!
+    // Filter doorways up front to ONLY those with valid collision-free AND graph-restriction-compliant connectors!
     const validStarts = [];
+    let rejectedByGraphRestriction = false;
     for (const sd of startDoors.slice(0, 8)) {
       const n0 = this.nodes.get(sd.nodeId);
       if (!n0) continue;
@@ -830,6 +1091,11 @@ export class WayfindingEngine {
         const prefixPts = startConn.points.length === 2
           ? [startEntrance, startConn.points[0]]
           : (startConn.points.length === 1 ? [startEntrance] : []);
+        const startChain = [...prefixPts, [n0.x, n0.y, n0.floorId || 'F1']];
+        if (this.connectorViolatesEdgeRestrictions(startChain, startEntrance[2], { accessibleOnly, allowRestricted, closedSet })) {
+          rejectedByGraphRestriction = true;
+          continue;
+        }
         validStarts.push({ door: sd, node: n0, entrancePt: startEntrance, prefixPts, connDist: startConn.dist });
       }
     }
@@ -841,11 +1107,21 @@ export class WayfindingEngine {
       const endEntrance = this.getExactEntrancePoint(toTarget, nLast, ed);
       const endConn = this.buildSafeConnector([nLast.x, nLast.y, nLast.floorId || 'F1'], endEntrance, endEntrance[2], excludeIds, allowRestricted);
       if (endConn.ok) {
+        const endChain = [[nLast.x, nLast.y, nLast.floorId || 'F1'], ...endConn.points];
+        if (this.connectorViolatesEdgeRestrictions(endChain, endEntrance[2], { accessibleOnly, allowRestricted, closedSet })) {
+          rejectedByGraphRestriction = true;
+          continue;
+        }
         validEnds.push({ door: ed, node: nLast, entrancePt: endEntrance, suffixPts: endConn.points, connDist: endConn.dist });
       }
     }
 
     if (validStarts.length === 0 || validEnds.length === 0) {
+      if (rejectedByGraphRestriction) {
+        if (accessibleOnly) return { route: null, errorReason: 'NO_ACCESSIBLE_PATH' };
+        if (closedSet && closedSet.size > 0) return { route: null, errorReason: 'CORRIDOR_CLOSED' };
+        return { route: null, errorReason: 'UNREACHABLE_DESTINATION' };
+      }
       return { route: null, errorReason: 'BLOCKED_CONNECTOR' };
     }
 
@@ -1204,49 +1480,223 @@ export class WayfindingEngine {
     }
   }
 
-  async computeRouteAsync(fromTarget, toTarget, lang = 'ar', options = {}) {
+  _serializeWorkerOptions(options = {}) {
+    const clean = { ...options };
+    delete clean.signal;
+    return {
+      ...clean,
+      closedEdges: options.closedEdges ? [...options.closedEdges] : null,
+      penalizedEdges: options.penalizedEdges ? [...options.penalizedEdges] : null,
+    };
+  }
+
+  async _runWorkerRequest(messagePayload, options, syncFallback, cancelledResult) {
+    if (options?.signal?.aborted) {
+      return cancelledResult();
+    }
     const worker = this._ensureWorker();
     if (!worker) {
-      return this.computeRouteDetailed(fromTarget, toTarget, lang, options);
+      await Promise.resolve();
+      if (options?.signal?.aborted) {
+        return cancelledResult();
+      }
+      return syncFallback();
     }
+
+    let bootTimer = null;
     try {
       await Promise.race([
         this._workerReadyPromise,
-        new Promise((_, rej) => setTimeout(() => rej(new Error('WORKER_BOOT_TIMEOUT')), 2500)),
+        new Promise((_, rej) => {
+          bootTimer = setTimeout(() => rej(new Error('WORKER_BOOT_TIMEOUT')), 2500);
+        }),
       ]);
+      if (bootTimer) clearTimeout(bootTimer);
+      if (options?.signal?.aborted) {
+        return cancelledResult();
+      }
+      if (!this._worker) {
+        return cancelledResult();
+      }
       if (!this._workerDataSynced) this._syncWorkerDataset();
+
       const reqId = ++this._workerSeq;
-      const serialOpts = {
-        ...options,
-        closedEdges: options.closedEdges ? [...options.closedEdges] : null,
-        penalizedEdges: options.penalizedEdges ? [...options.penalizedEdges] : null,
-      };
-      return await new Promise((resolve, reject) => {
+      const rawRes = await new Promise((resolve, reject) => {
+        let onAbort = null;
         const timer = setTimeout(() => {
+          if (onAbort && options?.signal) options.signal.removeEventListener('abort', onAbort);
           this._workerPending.delete(reqId);
           reject(new Error('WORKER_REQUEST_TIMEOUT'));
         }, 4000);
-        this._workerPending.set(reqId, { resolve, reject, timer });
+
+        if (options?.signal) {
+          onAbort = () => {
+            clearTimeout(timer);
+            this._workerPending.delete(reqId);
+            resolve({ __cancelled: true, reason: 'ABORT_SIGNAL' });
+          };
+          options.signal.addEventListener('abort', onAbort, { once: true });
+        }
+
+        this._workerPending.set(reqId, {
+          resolve: (val) => {
+            if (onAbort && options?.signal) options.signal.removeEventListener('abort', onAbort);
+            resolve(val);
+          },
+          reject: (err) => {
+            if (onAbort && options?.signal) options.signal.removeEventListener('abort', onAbort);
+            reject(err);
+          },
+          timer,
+        });
+
         worker.postMessage({
-          type: 'COMPUTE_ROUTE',
+          ...messagePayload,
           reqId,
-          fromTarget,
-          toTarget,
-          lang,
-          options: serialOpts,
+          options: this._serializeWorkerOptions(options),
         });
       });
-    } catch {
-      return this.computeRouteDetailed(fromTarget, toTarget, lang, options);
+
+      if (rawRes && rawRes.__cancelled) {
+        return cancelledResult();
+      }
+      return { value: rawRes, fromWorker: true, usedFallback: false, cancelled: false };
+    } catch (err) {
+      if (bootTimer) clearTimeout(bootTimer);
+      if (err?.code === 'WORKER_CANCELLED' || options?.signal?.aborted) {
+        return cancelledResult();
+      }
+      return syncFallback();
     }
   }
 
-  terminateWorker() {
+  async computeRouteAsync(fromTarget, toTarget, lang = 'ar', options = {}, execOpts = null) {
+    const mergedOptions = execOpts?.signal ? { ...options, signal: execOpts.signal } : options;
+    const out = await this._runWorkerRequest(
+      { type: 'COMPUTE_ROUTE', fromTarget, toTarget, lang },
+      mergedOptions,
+      () => ({
+        value: this.computeRouteDetailed(fromTarget, toTarget, lang, mergedOptions),
+        fromWorker: false,
+        usedFallback: true,
+        cancelled: false,
+      }),
+      () => ({
+        value: { route: null, errorReason: 'CANCELLED' },
+        fromWorker: false,
+        usedFallback: false,
+        cancelled: true,
+      })
+    );
+    return {
+      ...(out.value || { route: null, errorReason: 'UNKNOWN' }),
+      fromWorker: out.fromWorker,
+      usedFallback: out.usedFallback,
+      cancelled: out.cancelled,
+    };
+  }
+
+  async computeAlternativeRoutesAsync(fromTarget, toTarget, lang = 'ar', options = {}, execOpts = null) {
+    const mergedOptions = execOpts?.signal ? { ...options, signal: execOpts.signal } : options;
+    const primaryOut = await this.computeRouteAsync(fromTarget, toTarget, lang, mergedOptions);
+    if (primaryOut.cancelled) {
+      return {
+        routes: [],
+        errorReason: 'CANCELLED',
+        fromWorker: false,
+        usedFallback: false,
+        cancelled: true,
+      };
+    }
+    if (!primaryOut.route) {
+      return {
+        routes: [],
+        errorReason: primaryOut.errorReason || 'UNREACHABLE_DESTINATION',
+        fromWorker: primaryOut.fromWorker,
+        usedFallback: primaryOut.usedFallback,
+        cancelled: false,
+      };
+    }
+
+    const altOut = await this._runWorkerRequest(
+      { type: 'COMPUTE_ALTERNATIVES', fromTarget, toTarget, lang },
+      mergedOptions,
+      () => ({
+        value: this.computeAlternativeRoutes(fromTarget, toTarget, lang, mergedOptions),
+        fromWorker: false,
+        usedFallback: true,
+        cancelled: false,
+      }),
+      () => ({
+        value: [],
+        fromWorker: false,
+        usedFallback: false,
+        cancelled: true,
+      })
+    );
+
+    if (altOut.cancelled) {
+      return {
+        routes: [],
+        errorReason: 'CANCELLED',
+        fromWorker: false,
+        usedFallback: false,
+        cancelled: true,
+      };
+    }
+    const routes = Array.isArray(altOut.value) && altOut.value.length > 0 ? altOut.value : [primaryOut.route];
+    return {
+      routes,
+      errorReason: null,
+      fromWorker: Boolean(primaryOut.fromWorker && altOut.fromWorker),
+      usedFallback: Boolean(primaryOut.usedFallback || altOut.usedFallback),
+      cancelled: false,
+    };
+  }
+
+  async computeMultiStopRouteAsync(startTarget, stopTargets, roundTrip = false, lang = 'ar', options = {}, execOpts = null) {
+    const mergedOptions = execOpts?.signal ? { ...options, signal: execOpts.signal } : options;
+    const out = await this._runWorkerRequest(
+      { type: 'COMPUTE_MULTI_STOP', startTarget, stopTargets, roundTrip, lang },
+      mergedOptions,
+      () => ({
+        value: this.computeMultiStopRoute(startTarget, stopTargets, roundTrip, lang, mergedOptions),
+        fromWorker: false,
+        usedFallback: true,
+        cancelled: false,
+      }),
+      () => ({
+        value: null,
+        fromWorker: false,
+        usedFallback: false,
+        cancelled: true,
+      })
+    );
+    return {
+      route: out.value || null,
+      errorReason: out.cancelled ? 'CANCELLED' : (out.value ? null : 'UNREACHABLE_DESTINATION'),
+      fromWorker: out.fromWorker,
+      usedFallback: out.usedFallback,
+      cancelled: out.cancelled,
+    };
+  }
+
+  cancelPendingWorkerRequests(reason = 'WORKER_CANCELLED') {
     for (const p of this._workerPending.values()) {
       if (p.timer) clearTimeout(p.timer);
+      p.resolve({ __cancelled: true, reason });
     }
     this._workerPending.clear();
+  }
+
+  terminateWorker() {
+    this.cancelPendingWorkerRequests('WORKER_TERMINATED');
     if (this._worker) {
+      const cancelErr = new Error('WORKER_CANCELLED');
+      cancelErr.code = 'WORKER_CANCELLED';
+      this._rejectWorkerReady?.(cancelErr);
+      this._resolveWorkerReady = null;
+      this._rejectWorkerReady = null;
       this._worker.terminate();
       this._worker = null;
       this._workerReadyPromise = null;

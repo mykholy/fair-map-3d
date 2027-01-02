@@ -57,6 +57,7 @@
       { "id": "on9", "x": 96, "y": 56, "floorId": "F1" },
       { "id": "on10", "x": 60, "y": 72, "floorId": "F1" },
       { "id": "on_f2_1", "x": 60, "y": 20, "floorId": "F2" },
+      { "id": "on_f2_mid", "x": 64, "y": 44, "floorId": "F2" },
       { "id": "on_f2_2", "x": 52, "y": 44, "floorId": "F2" }
     ],
     "edges": [
@@ -70,7 +71,8 @@
       { "id": "oe8", "from": "on4", "to": "on8", "dist": 22, "aisleWidth": 6, "floorId": "F1" },
       { "id": "oe9", "from": "on8", "to": "on10", "dist": 8, "aisleWidth": 6, "floorId": "F1" },
       { "id": "oe_elv", "from": "on1", "to": "on_f2_1", "dist": 6, "aisleWidth": 3, "floorId": "F1", "transitionType": "elevator", "accessible": true },
-      { "id": "oe_f2_1", "from": "on_f2_1", "to": "on_f2_2", "dist": 25, "aisleWidth": 5, "floorId": "F2" }
+      { "id": "oe_f2_1", "from": "on_f2_1", "to": "on_f2_mid", "dist": 24.3, "aisleWidth": 5, "floorId": "F2" },
+      { "id": "oe_f2_2", "from": "on_f2_mid", "to": "on_f2_2", "dist": 12, "aisleWidth": 5, "floorId": "F2" }
     ]
   }
 }

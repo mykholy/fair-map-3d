@@ -95,6 +95,58 @@ export function sanitizeId(value, fallback = '') {
   return str.replace(/[^\w\u0600-\u06FF.:-]+/g, '-').slice(0, 80) || fallback;
 }
 
+export const MAX_QR_ID_LENGTH = 64;
+
+function hashDeterministicQrToken(input) {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  const s = String(input || '');
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    h1 ^= c;
+    h1 = Math.imul(h1, 0x01000193) >>> 0;
+    h2 ^= (c + i);
+    h2 = Math.imul(h2, 0x85ebca6b) >>> 0;
+  }
+  return (h1.toString(36).padStart(7, '0') + h2.toString(36).padStart(7, '0')).slice(0, 12);
+}
+
+function sanitizeQrTokenRaw(value) {
+  const str = String(value ?? '').trim();
+  if (!str) return '';
+  return str.replace(/[^\w\u0600-\u06FF.:-]+/g, '-');
+}
+
+/**
+ * Allocates a permanent, collision-free QR identifier bounded strictly to `<= 64` chars
+ * (well below the 80-char URL parameter sanitizer limit) and idempotent across repeated normalizations.
+ */
+export function allocatePermanentQrId(venueId, kind, entityId, existingQrId = '', usedQrIds = null) {
+  const rawExisting = sanitizeQrTokenRaw(existingQrId);
+  if (rawExisting && rawExisting.length <= MAX_QR_ID_LENGTH && (!usedQrIds || !usedQrIds.has(rawExisting))) {
+    if (usedQrIds) usedQrIds.add(rawExisting);
+    return rawExisting;
+  }
+
+  const rawDefault = sanitizeQrTokenRaw(`qr-${venueId || 'venue'}-${entityId || kind || 'item'}`);
+  if (rawDefault && rawDefault.length <= MAX_QR_ID_LENGTH && (!usedQrIds || !usedQrIds.has(rawDefault))) {
+    if (usedQrIds) usedQrIds.add(rawDefault);
+    return rawDefault;
+  }
+
+  const digest = hashDeterministicQrToken(`${venueId}:${kind}:${entityId}:${rawExisting}`);
+  const prefixBase = (rawExisting || rawDefault || 'qr-item').slice(0, MAX_QR_ID_LENGTH - 1 - digest.length).replace(/[-:.]+$/, '') || 'qr';
+  let cand = `${prefixBase}-${digest}`;
+  let collisionIdx = 2;
+  while (usedQrIds && usedQrIds.has(cand)) {
+    const sfx = `-${collisionIdx++}`;
+    const trimmed = prefixBase.slice(0, Math.max(2, MAX_QR_ID_LENGTH - 1 - digest.length - sfx.length)).replace(/[-:.]+$/, '') || 'qr';
+    cand = `${trimmed}-${digest}${sfx}`;
+  }
+  if (usedQrIds) usedQrIds.add(cand);
+  return cand;
+}
+
 export function inferBoothTemplate(b, venueType = 'exhibition') {
   if (b.template && BOOTH_TEMPLATES[b.template]) return b.template;
   const openCount = (b.openSides || ['south']).length;
@@ -156,10 +208,7 @@ export function buildDefaultEntrances(x, y, w, d, openSides, explicitEntry, navN
 function isGeneratedEntranceRecord(e) {
   if (!e || typeof e !== 'object') return true;
   if (e.authored === true) return false;
-  if (e.generated === true) return true;
-  if (e.label || e.labelAr || e.labelEn) return false;
-  if (e.accessible === false) return false;
-  return /^ent-(north|south|east|west)-\d+$/i.test(String(e.id || ''));
+  return e.generated === true;
 }
 
 function normalizeEntrances(rawEntrances, x, y, w, d, openSides, explicitEntry, navNodeId) {
@@ -167,6 +216,7 @@ function normalizeEntrances(rawEntrances, x, y, w, d, openSides, explicitEntry, 
     const hasAuthored = rawEntrances.some(e => !isGeneratedEntranceRecord(e));
     if (hasAuthored) {
       return rawEntrances.map((e, i) => {
+        const isGen = isGeneratedEntranceRecord(e);
         const out = {
           id: sanitizeId(e.id, `ent-${i + 1}`),
           x: Number.isFinite(Number(e.x)) ? Number(e.x) : +(x + w / 2).toFixed(2),
@@ -175,7 +225,7 @@ function normalizeEntrances(rawEntrances, x, y, w, d, openSides, explicitEntry, 
           accessible: e.accessible !== false,
           primary: i === 0 ? e.primary !== false : Boolean(e.primary),
           navNodeId: e.navNodeId ? sanitizeId(e.navNodeId) : null,
-          authored: !isGeneratedEntranceRecord(e),
+          ...(isGen ? { generated: true } : { authored: true }),
         };
         if (e.label) out.label = String(e.label);
         if (e.labelAr) out.labelAr = String(e.labelAr);
@@ -183,7 +233,7 @@ function normalizeEntrances(rawEntrances, x, y, w, d, openSides, explicitEntry, 
         return out;
       });
     }
-    // All previous entrances were auto-generated: verify if geometry/openSides/entry changed, and regenerate cleanly!
+    // All previous entrances were explicitly marked generated: regenerate cleanly when geometry/openSides change!
   }
   return buildDefaultEntrances(x, y, w, d, openSides, explicitEntry, navNodeId);
 }
@@ -283,6 +333,7 @@ export function normalizeVenueDataset(rawInput) {
     ? 'shop'
     : (venueType === 'hospital' ? 'clinic' : (venueType === 'office' ? 'office' : 'booth'));
 
+  const usedQrIds = new Set();
   const rawUnits = raw.booths || raw.units || venueMeta.booths || venueMeta.units || [];
   const booths = rawUnits.map((b, idx) => {
     const id = sanitizeId(b.id || b.code, `U-${idx + 1}`);
@@ -307,7 +358,7 @@ export function normalizeVenueDataset(rawInput) {
     return {
       ...b,
       id,
-      qrId: sanitizeId(b.qrId, `qr-${venueId}-${id}`),
+      qrId: allocatePermanentQrId(venueId, 'booth', id, b.qrId, usedQrIds),
       code,
       index: idx,
       entityType: b.entityType || defaultUnitKind,
@@ -407,7 +458,7 @@ export function normalizeVenueDataset(rawInput) {
     return {
       ...z,
       id,
-      qrId: sanitizeId(z.qrId, `qr-${venueId}-${id}`),
+      qrId: allocatePermanentQrId(venueId, 'zone', id, z.qrId, usedQrIds),
       code: String(z.code || id.toUpperCase()),
       entityType: z.entityType || 'room',
       floorId: ensureFloor(z.floorId),
@@ -436,7 +487,7 @@ export function normalizeVenueDataset(rawInput) {
     return {
       ...g,
       id,
-      qrId: sanitizeId(g.qrId, `qr-${venueId}-${id}`),
+      qrId: allocatePermanentQrId(venueId, 'gate', id, g.qrId, usedQrIds),
       code: String(g.code || `G${g.number || idx + 1}`),
       number: String(g.number || idx + 1),
       entityType: gateKind === 'emergency' ? 'exit' : 'entrance',
@@ -448,13 +499,16 @@ export function normalizeVenueDataset(rawInput) {
       accessible: g.accessible !== false,
     };
   });
+  const gateQrById = new Map(gates.map(g => [g.id, g.qrId]));
 
   const facilities = (raw.facilities || venueMeta.facilities || []).map((f, idx) => {
     const id = sanitizeId(f.id, `fac-${idx + 1}`);
+    const mirroredGateQr = (f.type === 'gate' || !f.qrId || f.qrId === gateQrById.get(id)) ? gateQrById.get(id) : null;
+    const qrId = mirroredGateQr || allocatePermanentQrId(venueId, 'facility', id, f.qrId, usedQrIds);
     return {
       ...f,
       id,
-      qrId: sanitizeId(f.qrId, `qr-${venueId}-${id}`),
+      qrId,
       code: String(f.code || id.toUpperCase()),
       entityType: f.type === 'gate' ? 'entrance' : 'facility',
       floorId: ensureFloor(f.floorId),
@@ -697,7 +751,7 @@ function segmentCrossesBox(x1, y1, x2, y2, minX, minY, maxX, maxY) {
 /**
  * Comprehensive Spatial & Topological Validator (Phase 5, Phase 9 & CI QA)
  */
-export function validateVenueDataset(dataset) {
+export function validateVenueDataset(dataset, options = {}) {
   const overlaps = [];
   const outOfBounds = [];
   const invalidPolygons = [];
@@ -743,8 +797,13 @@ export function validateVenueDataset(dataset) {
 
   // 2. Out-of-bounds & AABB overlap check
   const booths = dataset.booths;
+  const boothsByFloor = new Map();
   for (let i = 0; i < booths.length; i++) {
     const a = booths[i];
+    const bf = a.floorId || 'F1';
+    if (!boothsByFloor.has(bf)) boothsByFloor.set(bf, []);
+    boothsByFloor.get(bf).push(a);
+
     if (a.x < 0 || a.y < 0 || a.x + a.w > width || a.y + a.d > depth) {
       outOfBounds.push({ id: a.id, x: a.x, y: a.y, w: a.w, d: a.d });
     }
@@ -756,7 +815,7 @@ export function validateVenueDataset(dataset) {
     }
   }
 
-  // 3. Directed & cross-floor navigation graph topology + wall-crossing check
+  // 3. Directed & cross-floor navigation graph topology + wall & booth obstacle-crossing check
   const nodeMap = new Map(dataset.navgraph.nodes.map(n => [n.id, n]));
   const adj = new Map();
   for (const n of dataset.navgraph.nodes) adj.set(n.id, []);
@@ -788,15 +847,36 @@ export function validateVenueDataset(dataset) {
     if (na.floorId !== nb.floorId && !e.transitionType) {
       invalidFloorConnections.push({ edgeId: e.id, reason: 'cross_floor_missing_transition_type' });
     }
-    if (na.floorId === nb.floorId) {
+    let crossesObstacle = false;
+    if (na.floorId === nb.floorId && !e.transitionType) {
       for (const wBox of (wallsByFloor.get(na.floorId) || [])) {
         if (segmentCrossesBox(na.x, na.y, nb.x, nb.y, wBox.minX, wBox.minY, wBox.maxX, wBox.maxY)) {
           edgesCrossingObstacles.push({ edgeId: e.id, obstacleId: wBox.id, obstacleKind: 'wall' });
+          crossesObstacle = true;
           break;
         }
       }
+      if (!crossesObstacle) {
+        for (const b of (boothsByFloor.get(na.floorId) || [])) {
+          const boundToEndpoint = (
+            b.navNodeId === e.from ||
+            b.navNodeId === e.to ||
+            (Array.isArray(b.entrances) && b.entrances.some(ent => ent.navNodeId === e.from || ent.navNodeId === e.to))
+          );
+          if (boundToEndpoint) continue;
+          const minX = b.x + 0.15;
+          const minY = b.y + 0.15;
+          const maxX = b.x + b.w - 0.15;
+          const maxY = b.y + b.d - 0.15;
+          if (maxX > minX && maxY > minY && segmentCrossesBox(na.x, na.y, nb.x, nb.y, minX, minY, maxX, maxY)) {
+            edgesCrossingObstacles.push({ edgeId: e.id, obstacleId: b.id, obstacleKind: 'booth' });
+            crossesObstacle = true;
+            break;
+          }
+        }
+      }
     }
-    if (e.closed) continue;
+    if (e.closed || crossesObstacle) continue;
     if (e.oneWay) {
       if (e.direction === 'reverse') adj.get(e.to)?.push(e.from);
       else adj.get(e.from)?.push(e.to);
@@ -828,6 +908,15 @@ export function validateVenueDataset(dataset) {
       if (!visited.has(n.id)) disconnectedNodes.push(n.id);
     }
 
+    const connectorBlockedByWall = (x1, y1, x2, y2, floorId) => {
+      for (const wBox of (wallsByFloor.get(floorId || 'F1') || [])) {
+        if (segmentCrossesBox(x1, y1, x2, y2, wBox.minX, wBox.minY, wBox.maxX, wBox.maxY)) {
+          return true;
+        }
+      }
+      return false;
+    };
+
     const findClosest = (x, y, floorId) => {
       let best = null, bestD = Infinity;
       for (const n of dataset.navgraph.nodes) {
@@ -839,8 +928,21 @@ export function validateVenueDataset(dataset) {
     };
 
     for (const b of dataset.booths) {
-      const nid = (b.navNodeId && nodeMap.has(b.navNodeId)) ? b.navNodeId : findClosest(b.entry[0], b.entry[1], b.floorId);
-      if (!nid || !visited.has(nid)) {
+      const entList = Array.isArray(b.entrances) && b.entrances.length > 0
+        ? b.entrances
+        : [{ x: b.entry?.[0] ?? b.x, y: b.entry?.[1] ?? b.y, navNodeId: b.navNodeId }];
+      let hasReachableDoor = false;
+      for (const ent of entList) {
+        const nid = (ent.navNodeId && nodeMap.has(ent.navNodeId))
+          ? ent.navNodeId
+          : ((b.navNodeId && nodeMap.has(b.navNodeId)) ? b.navNodeId : findClosest(ent.x, ent.y, b.floorId));
+        const nObj = nid ? nodeMap.get(nid) : null;
+        if (nObj && visited.has(nid) && !connectorBlockedByWall(ent.x, ent.y, nObj.x, nObj.y, b.floorId)) {
+          hasReachableDoor = true;
+          break;
+        }
+      }
+      if (!hasReachableDoor) {
         unreachableDestinations.push(b.id);
       }
     }
@@ -848,6 +950,8 @@ export function validateVenueDataset(dataset) {
     warnings.push('Navigation graph has zero nodes.');
   }
 
+  const blockOnObstacleEdges = options.allowObstacleEdges !== true;
+  const blockOnUnreachable = options.allowUnreachableDestinations !== true;
   const valid = (
     overlaps.length === 0 &&
     outOfBounds.length === 0 &&
@@ -855,7 +959,9 @@ export function validateVenueDataset(dataset) {
     missingEntrances.length === 0 &&
     duplicateIds.length === 0 &&
     disconnectedNodes.length === 0 &&
+    (!blockOnUnreachable || unreachableDestinations.length === 0) &&
     invalidFloorConnections.length === 0 &&
+    (!blockOnObstacleEdges || edgesCrossingObstacles.length === 0) &&
     !missingScaleCalibration
   );
 

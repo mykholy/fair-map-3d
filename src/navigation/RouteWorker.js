@@ -7,6 +7,19 @@ import { WayfindingEngine } from './WayfindingEngine.js';
 
 let engine = null;
 
+function normalizeWorkerOptions(rawOpts = {}) {
+  const opts = rawOpts && typeof rawOpts === 'object' ? rawOpts : {};
+  return {
+    ...opts,
+    closedEdges: Array.isArray(opts.closedEdges)
+      ? (opts.closedEdges.length > 0 ? new Set(opts.closedEdges) : null)
+      : (opts.closedEdges instanceof Set ? opts.closedEdges : null),
+    penalizedEdges: Array.isArray(opts.penalizedEdges)
+      ? (opts.penalizedEdges.length > 0 ? new Set(opts.penalizedEdges) : null)
+      : (opts.penalizedEdges instanceof Set ? opts.penalizedEdges : null),
+  };
+}
+
 self.onmessage = (event) => {
   const msg = event.data || {};
   try {
@@ -21,20 +34,22 @@ self.onmessage = (event) => {
       return;
     }
 
+    const options = normalizeWorkerOptions(msg.options);
+
     if (msg.type === 'COMPUTE_ROUTE') {
-      const result = engine.computeRouteDetailed(msg.fromTarget, msg.toTarget, msg.lang || 'ar', msg.options || {});
+      const result = engine.computeRouteDetailed(msg.fromTarget, msg.toTarget, msg.lang || 'ar', options);
       self.postMessage({ reqId: msg.reqId, ok: true, result });
       return;
     }
 
     if (msg.type === 'COMPUTE_ALTERNATIVES') {
-      const result = engine.computeAlternativeRoutes(msg.fromTarget, msg.toTarget, msg.lang || 'ar', msg.options || {});
+      const result = engine.computeAlternativeRoutes(msg.fromTarget, msg.toTarget, msg.lang || 'ar', options);
       self.postMessage({ reqId: msg.reqId, ok: true, result });
       return;
     }
 
     if (msg.type === 'COMPUTE_MULTI_STOP') {
-      const result = engine.computeMultiStopRoute(msg.startTarget, msg.stopTargets, msg.roundTrip, msg.lang || 'ar', msg.options || {});
+      const result = engine.computeMultiStopRoute(msg.startTarget, msg.stopTargets, msg.roundTrip, msg.lang || 'ar', options);
       self.postMessage({ reqId: msg.reqId, ok: true, result });
       return;
     }

@@ -703,11 +703,11 @@ export function generateBulkQRZipBytes(items, { venueName = 'Nazzem Spatial', pa
 }
 
 /**
- * Independent 2D geometric bounding-box rasterizer + finder-pattern verifier for QR SVGs.
- * Parses SVG `<path>` subpaths via generic SVG command scanning (`M x,y h w v h`), verifies all 3
- * 7×7 ISO/IEC 18004 finder patterns + timing patterns independently, and decodes the unmasked payload.
+ * Internal SVG `<path>` module rasterizer and structural round-trip verifier.
+ * (Note: shares module-internal `decodeQRMatrix`; independent external QR verification is performed
+ * separately in tests against rendered raster images without importing `src/qr.js` tables.)
  */
-export function decodeQRSvgIndependentRaster(svgMarkup) {
+export function decodeQRSvgRoundTrip(svgMarkup) {
   const vbMatch = String(svgMarkup).match(/viewBox="0\s+0\s+(\d+)\s+(\d+)"/);
   if (!vbMatch) throw new Error('Invalid SVG viewBox');
   const gridW = Number(vbMatch[1]);
@@ -725,14 +725,12 @@ export function decodeQRSvgIndependentRaster(svgMarkup) {
     if (cmd === 'M') {
       cx = Math.round(Number(tokens[idx++]));
       cy = Math.round(Number(tokens[idx++]));
-      // Expect unit module subpath
       if (cy >= 0 && cy < gridH && cx >= 0 && cx < gridW) {
         bitmap[cy][cx] = 1;
       }
     }
   }
 
-  // Locate top-left finder pattern corner dynamically (do NOT hardcode quiet-zone width!)
   let quiet = -1;
   for (let q = 0; q <= 8; q++) {
     if (bitmap[q]?.[q] === 1 && bitmap[q]?.[q + 6] === 1 && bitmap[q + 6]?.[q] === 1 && bitmap[q + 3]?.[q + 3] === 1 && bitmap[q + 1]?.[q + 1] === 0) {
@@ -749,9 +747,10 @@ export function decodeQRSvgIndependentRaster(svgMarkup) {
     return row;
   });
 
-  // Verify top-right and bottom-left 7x7 finder patterns independently
   if (mat[0][n - 1] !== 1 || mat[0][n - 7] !== 1 || mat[n - 1][0] !== 1 || mat[n - 7][0] !== 1) {
     throw new Error('Secondary ISO 18004 Finder patterns corrupted');
   }
   return decodeQRMatrix(mat);
 }
+
+export const decodeQRSvgIndependentRaster = decodeQRSvgRoundTrip;

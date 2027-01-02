@@ -249,9 +249,27 @@ function classifySemanticLabel(label = '', fallbackType = 'unit') {
  * Generates an orthogonal candidate walkable navigation graph around extracted booths/rooms and gates.
  * Finding #33: Enforces MAX_GENERATED_NODES budget adaptively BEFORE allocating nodes and uses O(1) indexed Map lookups!
  */
-export function buildCandidateNavGraph({ width, depth, booths = [], facilities = [], gates = [], floorId = 'F1' }) {
-  const nodes = [];
-  const edges = [];
+function segCrossesBox(x1, y1, x2, y2, minX, minY, maxX, maxY) {
+  let t0 = 0;
+  let t1 = 1;
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const checks = [[-dx, x1 - minX], [dx, maxX - x1], [-dy, y1 - minY], [dy, maxY - y1]];
+  for (const [p, q] of checks) {
+    if (Math.abs(p) < 1e-8) {
+      if (q < 0) return false;
+    } else {
+      const r = q / p;
+      if (p < 0) { if (r > t1) return false; if (r > t0) t0 = r; }
+      else { if (r < t0) return false; if (r < t1) t1 = r; }
+    }
+  }
+  return t0 <= t1;
+}
+
+export function buildCandidateNavGraph({ width, depth, booths = [], facilities = [], gates = [], walls = [], floorId = 'F1' }) {
+  let nodes = [];
+  let edges = [];
   const margin = Math.min(3, Math.max(0.8, Math.min(width, depth) * 0.06));
   const innerW = Math.max(2, width - margin * 2);
   const innerD = Math.max(2, depth - margin * 2);
@@ -261,10 +279,44 @@ export function buildCandidateNavGraph({ width, depth, booths = [], facilities =
   const step = Math.max(baseStep, budgetStep);
 
   const floorBooths = booths.filter(b => (b.floorId || 'F1') === floorId);
-  const isInsideBooth = (x, y) => {
+  const floorWallBoxes = (walls || [])
+    .filter(w => (w.floorId || 'F1') === floorId)
+    .map(w => {
+      const pad = (w.thickness || 0.25) * 0.5;
+      return {
+        minX: Math.min(w.x1, w.x2) - pad,
+        minY: Math.min(w.y1, w.y2) - pad,
+        maxX: Math.max(w.x1, w.x2) + pad,
+        maxY: Math.max(w.y1, w.y2) + pad,
+      };
+    });
+
+  const isBlockedPoint = (x, y) => {
     for (let i = 0; i < floorBooths.length; i++) {
       const b = floorBooths[i];
       if (x > b.x - 0.45 && x < b.x + b.w + 0.45 && y > b.y - 0.45 && y < b.y + b.d + 0.45) {
+        return true;
+      }
+    }
+    for (let i = 0; i < floorWallBoxes.length; i++) {
+      const wb = floorWallBoxes[i];
+      if (x >= wb.minX - 0.15 && x <= wb.maxX + 0.15 && y >= wb.minY - 0.15 && y <= wb.maxY + 0.15) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const isBlockedSegment = (x1, y1, x2, y2) => {
+    for (let i = 0; i < floorBooths.length; i++) {
+      const b = floorBooths[i];
+      if (b.w > 0.3 && b.d > 0.3 && segCrossesBox(x1, y1, x2, y2, b.x + 0.12, b.y + 0.12, b.x + b.w - 0.12, b.y + b.d - 0.12)) {
+        return true;
+      }
+    }
+    for (let i = 0; i < floorWallBoxes.length; i++) {
+      const wb = floorWallBoxes[i];
+      if (segCrossesBox(x1, y1, x2, y2, wb.minX, wb.minY, wb.maxX, wb.maxY)) {
         return true;
       }
     }
@@ -281,14 +333,14 @@ export function buildCandidateNavGraph({ width, depth, booths = [], facilities =
     for (let c = 0; c <= cols; c++) {
       if (nodes.length >= MAX_GENERATED_NODES) break;
       const x = +(margin + (c / cols) * innerW).toFixed(2);
-      if (isInsideBooth(x, y)) continue;
+      if (isBlockedPoint(x, y)) continue;
       const nodeObj = { id: `${floorId}-auto-n${nSeq++}`, x, y, floorId, type: 'aisle' };
       nodes.push(nodeObj);
       gridNodeMap.set(`${r},${c}`, nodeObj);
     }
   }
 
-  // Ensure at least 2 fallback corridor nodes if dense rooms covered the coarse grid
+  // Ensure at least 1 fallback corridor node if dense rooms covered the coarse grid
   if (nodes.length === 0) {
     const fallbackNode = { id: `${floorId}-auto-n1`, x: +(width * 0.5).toFixed(2), y: +(depth - margin).toFixed(2), floorId, type: 'aisle' };
     nodes.push(fallbackNode);
@@ -303,18 +355,65 @@ export function buildCandidateNavGraph({ width, depth, booths = [], facilities =
       const rn = gridNodeMap.get(`${r},${c + 1}`);
       const dn = gridNodeMap.get(`${r + 1},${c}`);
 
-      if (rn) {
-        const mx = (curNode.x + rn.x) * 0.5, my = (curNode.y + rn.y) * 0.5;
-        if (!isInsideBooth(mx, my)) {
-          edges.push({ id: `${floorId}-auto-e${eSeq++}`, from: curNode.id, to: rn.id, floorId, aisleWidth: 4.0 });
+      if (rn && !isBlockedSegment(curNode.x, curNode.y, rn.x, rn.y)) {
+        edges.push({ id: `${floorId}-auto-e${eSeq++}`, from: curNode.id, to: rn.id, floorId, aisleWidth: 4.0 });
+      }
+      if (dn && !isBlockedSegment(curNode.x, curNode.y, dn.x, dn.y)) {
+        edges.push({ id: `${floorId}-auto-e${eSeq++}`, from: curNode.id, to: dn.id, floorId, aisleWidth: 4.0 });
+      }
+    }
+  }
+
+  // Retain the primary connected walkable component anchored to the main floor gate (pruning sealed wall cavities)
+  if (nodes.length > 1) {
+    const adj = new Map(nodes.map(n => [n.id, []]));
+    for (const e of edges) {
+      adj.get(e.from)?.push(e.to);
+      adj.get(e.to)?.push(e.from);
+    }
+    const anchorGate = gates.find(g => (g.floorId || 'F1') === floorId) || gates[0];
+    let rootId = nodes[0].id;
+    if (anchorGate) {
+      let bestD = Infinity;
+      for (const n of nodes) {
+        const d = Math.hypot(n.x - anchorGate.x, n.y - anchorGate.y);
+        if (d < bestD) { bestD = d; rootId = n.id; }
+      }
+    }
+    const visited = new Set([rootId]);
+    const q = [rootId];
+    while (q.length > 0) {
+      const cur = q.shift();
+      for (const nxt of (adj.get(cur) || [])) {
+        if (!visited.has(nxt)) {
+          visited.add(nxt);
+          q.push(nxt);
         }
       }
-      if (dn) {
-        const mx = (curNode.x + dn.x) * 0.5, my = (curNode.y + dn.y) * 0.5;
-        if (!isInsideBooth(mx, my)) {
-          edges.push({ id: `${floorId}-auto-e${eSeq++}`, from: curNode.id, to: dn.id, floorId, aisleWidth: 4.0 });
+    }
+    // If anchorGate landed inside a tiny isolated pocket, fall back to largest connected component
+    if (visited.size < nodes.length) {
+      const seenAll = new Set(visited);
+      let bestComp = visited;
+      for (const n of nodes) {
+        if (seenAll.has(n.id)) continue;
+        const comp = new Set([n.id]);
+        const cq = [n.id];
+        seenAll.add(n.id);
+        while (cq.length > 0) {
+          const c = cq.shift();
+          for (const nxt of (adj.get(c) || [])) {
+            if (!comp.has(nxt)) {
+              comp.add(nxt);
+              seenAll.add(nxt);
+              cq.push(nxt);
+            }
+          }
         }
+        if (comp.size > bestComp.size) bestComp = comp;
       }
+      nodes = nodes.filter(n => bestComp.has(n.id));
+      edges = edges.filter(e => bestComp.has(e.from) && bestComp.has(e.to));
     }
   }
 
@@ -498,14 +597,30 @@ export class FloorPlanIngestionPipeline {
     const facilities = [];
     const gates = [];
 
-    // Extract walls (<line> or elements with class/data-kind="wall")
-    svgRoot.querySelectorAll('line, [data-kind="wall"], .wall').forEach((node, idx) => {
+    const parseSvgPointsList = (pointsAttr, elemMatrix) => {
+      const numTokens = String(pointsAttr || '').match(/[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/g) || [];
+      const outPts = [];
+      for (let ti = 0; ti + 1 < numTokens.length; ti += 2) {
+        const px = Number(numTokens[ti]);
+        const py = Number(numTokens[ti + 1]);
+        if (!Number.isFinite(px) || !Number.isFinite(py)) continue;
+        const [tx, ty] = matApply(elemMatrix, px, py);
+        if (Number.isFinite(tx) && Number.isFinite(ty)) {
+          outPts.push([+(tx * scale).toFixed(2), +(ty * scale).toFixed(2)]);
+        }
+      }
+      return outPts;
+    };
+
+    // Extract walls (<line>, <polyline>, or elements with class/data-kind="wall")
+    svgRoot.querySelectorAll('line, polyline, [data-kind="wall"], .wall').forEach((node, idx) => {
       if (walls.length >= MAX_GENERATED_WALLS) return;
-      if (node.tagName.toLowerCase() === 'line') {
+      const tag = node.tagName.toLowerCase();
+      if (tag === 'line') {
         const [x1, y1] = toWorld(node, parseFloat(node.getAttribute('x1')) || 0, parseFloat(node.getAttribute('y1')) || 0);
         const [x2, y2] = toWorld(node, parseFloat(node.getAttribute('x2')) || 0, parseFloat(node.getAttribute('y2')) || 0);
         const w = {
-          id: node.getAttribute('id') || `${floorId}-wall-${idx + 1}`,
+          id: node.getAttribute('id') || `${floorId}-wall-${walls.length + 1}`,
           floorId,
           x1,
           y1,
@@ -524,6 +639,36 @@ export class FloorPlanIngestionPipeline {
           confidence: 0.96,
           validationStatus: 'verified',
         });
+      } else if (tag === 'polyline') {
+        const m = getElementCumulativeMatrix(node, svgRoot, rootMatrix);
+        const polyPts = parseSvgPointsList(node.getAttribute('points'), m);
+        const baseId = node.getAttribute('id') || `${floorId}-polywall-${idx + 1}`;
+        for (let k = 0; k < polyPts.length - 1; k++) {
+          if (walls.length >= MAX_GENERATED_WALLS) break;
+          const [x1, y1] = polyPts[k];
+          const [x2, y2] = polyPts[k + 1];
+          if (Math.hypot(x2 - x1, y2 - y1) < 0.05) continue;
+          const w = {
+            id: polyPts.length === 2 ? baseId : `${baseId}-${k + 1}`,
+            floorId,
+            x1,
+            y1,
+            x2,
+            y2,
+            thickness: 0.25,
+            height: 3.2,
+          };
+          walls.push(w);
+          detections.push({
+            id: w.id,
+            category: 'wall',
+            floorId,
+            geometry: w,
+            sourceRef: `svg:polyline#${idx + 1}:${k + 1}`,
+            confidence: 0.95,
+            validationStatus: 'verified',
+          });
+        }
       }
     });
 
@@ -569,12 +714,7 @@ export class FloorPlanIngestionPipeline {
           polygon = corners;
         }
       } else {
-        const pairMatches = (shape.getAttribute('points') || '').trim().match(/-?\d+(?:\.\d+)?(?:\s*,\s*|\s+)-?\d+(?:\.\d+)?/g) || [];
-        const pts = pairMatches.map(pair => {
-          const [px, py] = pair.trim().split(/[\s,]+/).map(Number);
-          const [tx, ty] = matApply(m, px, py);
-          return [+(tx * scale).toFixed(2), +(ty * scale).toFixed(2)];
-        }).filter(p => Number.isFinite(p[0]) && Number.isFinite(p[1]));
+        const pts = parseSvgPointsList(shape.getAttribute('points'), m);
         if (pts.length < 3) return;
         const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
         const minX = Math.min(...xs), maxX = Math.max(...xs);
@@ -757,7 +897,7 @@ export class FloorPlanIngestionPipeline {
       });
     }
 
-    const navgraph = buildCandidateNavGraph({ width: hallW, depth: hallD, booths, facilities, gates, floorId });
+    const navgraph = buildCandidateNavGraph({ width: hallW, depth: hallD, booths, facilities, gates, walls, floorId });
     return this.packageIngestionResult({
       venueName: options.venueName || svgRoot.getAttribute('data-venue-name') || 'Imported SVG Venue',
       venueType,
@@ -936,7 +1076,7 @@ export class FloorPlanIngestionPipeline {
     if (gates.length === 0) {
       gates.push({ id: 'gate-1', number: '1', floorId, nameAr: 'المدخل 1', nameEn: 'Gate 1', shortAr: 'مدخل 1', shortEn: 'Gate 1', x: +(hallW / 2).toFixed(2), y: +(hallD - 2).toFixed(2), side: 'south', main: true });
     }
-    const navgraph = buildCandidateNavGraph({ width: hallW, depth: hallD, booths, facilities, gates, floorId });
+    const navgraph = buildCandidateNavGraph({ width: hallW, depth: hallD, booths, facilities, gates, walls, floorId });
 
     return this.packageIngestionResult({
       venueName: options.venueName || fc.metadata?.nameEn || 'Imported GeoJSON Venue',
@@ -1073,7 +1213,7 @@ export class FloorPlanIngestionPipeline {
 
     const gates = [{ id: 'gate-1', number: '1', floorId, nameAr: 'مدخل 1', nameEn: 'Gate 1', shortAr: 'مدخل 1', shortEn: 'Gate 1', x: +(hallW / 2).toFixed(2), y: +(hallD - 2).toFixed(2), side: 'south', main: true }];
     const facilities = [];
-    const navgraph = buildCandidateNavGraph({ width: hallW, depth: hallD, booths, facilities, gates, floorId });
+    const navgraph = buildCandidateNavGraph({ width: hallW, depth: hallD, booths, facilities, gates, walls, floorId });
 
     return this.packageIngestionResult({
       venueName: options.venueName || 'Imported DXF Plan',
@@ -1437,7 +1577,7 @@ export class FloorPlanIngestionPipeline {
     }
 
     const gates = [{ id: 'gate-1', number: '1', floorId, nameAr: 'مدخل 1', nameEn: 'Gate 1', shortAr: 'مدخل 1', shortEn: 'Gate 1', x: +(hallW / 2).toFixed(2), y: +(hallD - 2).toFixed(2), side: 'south', main: true }];
-    const navgraph = buildCandidateNavGraph({ width: hallW, depth: hallD, booths, facilities, gates, floorId });
+    const navgraph = buildCandidateNavGraph({ width: hallW, depth: hallD, booths, facilities, gates, walls, floorId });
 
     const packaged = this.packageIngestionResult({
       venueName: options.venueName || 'Raster Floor-Plan Import',
@@ -1556,17 +1696,151 @@ export class FloorPlanIngestionPipeline {
       } catch { /* fall through to built-in pure-JS uncompressed vector PDF parser */ }
     }
 
-    // Path C: Pure-JS uncompressed PDF vector graphics & text stream parser (`re`, `m`/`l`, `BT..Tj..ET`)
+    // Path C: Pure-JS page-scoped uncompressed PDF vector graphics & text stream parser (`re`, `m`/`l`, `BT..Tj..ET`)
     const latin = new TextDecoder('latin1').decode(pdfBytes);
-    const mbMatch = latin.match(/\/MediaBox\s*\[\s*(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s*\]/);
-    const pageW = mbMatch ? Math.max(10, Number(mbMatch[3]) - Number(mbMatch[1])) : 600;
-    const pageH = mbMatch ? Math.max(10, Number(mbMatch[4]) - Number(mbMatch[2])) : 400;
+    const requestedPage = Math.max(1, Math.floor(Number(options.page || 1)));
+
+    const objMap = new Map();
+    const objList = [];
+    const objRe = /(\d+)\s+(\d+)\s+obj\b([\s\S]*?)endobj/g;
+    let om;
+    while ((om = objRe.exec(latin)) !== null) {
+      const id = Number(om[1]);
+      const body = om[3];
+      objMap.set(id, body);
+      objList.push({ id, body });
+    }
+
+    const extractStreams = (src) => {
+      const out = [];
+      if (!src) return out;
+      const sRe = /stream\r?\n([\s\S]*?)\r?\nendstream/g;
+      let m;
+      while ((m = sRe.exec(src)) !== null) out.push(m[1]);
+      return out;
+    };
+
+    const parseMediaBox = (src) => {
+      if (!src) return null;
+      const m = src.match(/\/MediaBox\s*\[\s*(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s*\]/);
+      if (!m) return null;
+      return {
+        w: Math.max(10, Number(m[3]) - Number(m[1])),
+        h: Math.max(10, Number(m[4]) - Number(m[2])),
+      };
+    };
+
+    // Resolve ordered /Type /Page objects via /Pages /Kids tree when present, else indirect object order
+    const isPageDict = (body) => /\/Type\s*\/Page(?![A-Za-z])/.test(body);
+    const isPagesTree = (body) => /\/Type\s*\/Pages\b/.test(body);
+    const orderedPageIds = [];
+    const visitedTreeIds = new Set();
+
+    const walkPagesNode = (objId, depth = 0) => {
+      if (depth > 10 || visitedTreeIds.has(objId)) return;
+      visitedTreeIds.add(objId);
+      const body = objMap.get(objId);
+      if (!body) return;
+      if (isPageDict(body)) {
+        orderedPageIds.push(objId);
+        return;
+      }
+      if (isPagesTree(body)) {
+        const kidsMatch = body.match(/\/Kids\s*\[([\s\S]*?)\]/);
+        if (kidsMatch) {
+          const refRe = /(\d+)\s+\d+\s+R/g;
+          let km;
+          while ((km = refRe.exec(kidsMatch[1])) !== null) {
+            walkPagesNode(Number(km[1]), depth + 1);
+          }
+        }
+      }
+    };
+
+    const catalogObj = objList.find(o => /\/Type\s*\/Catalog\b/.test(o.body));
+    const rootPagesMatch = catalogObj?.body.match(/\/Pages\s+(\d+)\s+\d+\s+R/);
+    if (rootPagesMatch) {
+      walkPagesNode(Number(rootPagesMatch[1]), 0);
+    } else {
+      const topPages = objList.find(o => isPagesTree(o.body) && !/\/Parent\s+\d+\s+\d+\s+R/.test(o.body))
+        || objList.find(o => isPagesTree(o.body));
+      if (topPages) walkPagesNode(topPages.id, 0);
+    }
+    if (orderedPageIds.length === 0) {
+      for (const o of objList) {
+        if (isPageDict(o.body)) orderedPageIds.push(o.id);
+      }
+    }
+
+    let pageW = 600;
+    let pageH = 400;
+    let pageStreams = [];
+
+    if (orderedPageIds.length > 0) {
+      if (requestedPage > orderedPageIds.length) {
+        throw new Error(`PDF_PAGE_OUT_OF_RANGE: Requested page ${requestedPage} exceeds document page count (${orderedPageIds.length}).`);
+      }
+      const selectedPageId = orderedPageIds[requestedPage - 1];
+      const pageBody = objMap.get(selectedPageId) || '';
+
+      // Resolve page-specific MediaBox (walking /Parent chain for inherited MediaBox)
+      let mb = parseMediaBox(pageBody);
+      let parentCur = pageBody;
+      let hop = 0;
+      while (!mb && parentCur && hop++ < 8) {
+        const pm = parentCur.match(/\/Parent\s+(\d+)\s+\d+\s+R/);
+        if (!pm) break;
+        parentCur = objMap.get(Number(pm[1])) || '';
+        mb = parseMediaBox(parentCur);
+      }
+      if (!mb) {
+        const anyPages = objList.find(o => isPagesTree(o.body));
+        mb = parseMediaBox(anyPages?.body);
+      }
+      if (mb) {
+        pageW = mb.w;
+        pageH = mb.h;
+      }
+
+      const contentsArrMatch = pageBody.match(/\/Contents\s*\[([\s\S]*?)\]/);
+      const contentsRefMatch = !contentsArrMatch ? pageBody.match(/\/Contents\s+(\d+)\s+\d+\s+R/) : null;
+      if (contentsArrMatch) {
+        const refRe = /(\d+)\s+\d+\s+R/g;
+        let cm;
+        while ((cm = refRe.exec(contentsArrMatch[1])) !== null) {
+          const cBody = objMap.get(Number(cm[1])) || '';
+          if (/\/Filter\b/.test(cBody)) {
+            throw new Error('UNSUPPORTED_FORMAT_PDF_STREAM: Compressed PDF content stream requires server /api/ingest/pdf or a registered pdfPageRenderer.');
+          }
+          pageStreams.push(...extractStreams(cBody));
+        }
+      } else if (contentsRefMatch) {
+        const cBody = objMap.get(Number(contentsRefMatch[1])) || '';
+        if (/\/Filter\b/.test(cBody)) {
+          throw new Error('UNSUPPORTED_FORMAT_PDF_STREAM: Compressed PDF content stream requires server /api/ingest/pdf or a registered pdfPageRenderer.');
+        }
+        pageStreams.push(...extractStreams(cBody));
+      } else {
+        if (/\/Filter\b/.test(pageBody)) {
+          throw new Error('UNSUPPORTED_FORMAT_PDF_STREAM: Compressed PDF content stream requires server /api/ingest/pdf or a registered pdfPageRenderer.');
+        }
+        pageStreams.push(...extractStreams(pageBody));
+      }
+    } else {
+      const allStreams = extractStreams(latin);
+      if (requestedPage > 1 || allStreams.length > 1) {
+        throw new Error('UNSUPPORTED_FORMAT_PDF_MULTIPAGE_FALLBACK: Multi-stream PDF without explicit /Page dictionary cannot be split safely.');
+      }
+      const mb = parseMediaBox(latin);
+      if (mb) {
+        pageW = mb.w;
+        pageH = mb.h;
+      }
+      pageStreams = allStreams;
+    }
 
     const svgShapes = [];
-    const streamRe = /stream\r?\n([\s\S]*?)\r?\nendstream/g;
-    let sm;
-    while ((sm = streamRe.exec(latin)) !== null) {
-      const content = sm[1];
+    for (const content of pageStreams) {
       // Extract PDF rectangles: `x y w h re` (PDF origin is bottom-left -> flip Y to top-left!)
       const reOp = /(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+re\b/g;
       let rm;
@@ -1710,8 +1984,7 @@ export class FloorPlanIngestionPipeline {
       sectionsMap.set('A', { id: 'A', floorId, nameAr: 'القسم A', nameEn: 'Section A', color: '#6495c4', center: [hallW / 2, hallD / 2], count: 0 });
     }
 
-    // Finding #27: All parser geometry is already converted into metres!
-    // Always store coordinateScale: 1.0 on the normalized dataset so WayfindingEngine never multiplies scale twice.
+    // All converted plan geometry is expressed in metres (`coordinateScale: 1.0`) while recording sourceCoordinateScale.
     const rawDataset = {
       schemaVersion: '3.1.0',
       coordinateScale: 1.0,
@@ -1759,14 +2032,122 @@ export class FloorPlanIngestionPipeline {
 
   /**
    * Merges an imported single-floor dataset into an existing multi-floor venue dataset.
-   * Findings #29, #30, #31:
-   * - Replaces ALL targetFloorId floor-owned layers (booths, facilities, walls, gates, sections, walkableAreas, zones, floor.backgroundPlan)
-   * - Namespaces imported navgraph node & edge IDs with `${targetFloorId}_` and rewrites edge/entity/entrance references
-   * - Inspects BOTH endpoints (`e.from` and `e.to`) of existing edges and reconnects surviving cross-floor portals to the replacement floor graph!
+   * v3.2 Hardening:
+   * - Reconciles calibration & `coordinateScale` units (rejecting uncalibrated imports unless `options.allowUncalibrated === true`,
+   *   converting all imported geometry/distances by `impScale / targetScale`, and never letting uncalibrated imports inherit calibration)
+   * - Replaces ALL targetFloorId floor-owned layers including `restrictedAreas`
+   * - Uses collision-free ID allocation maps for nodes, edges, and entities so `X` and `F2-X` (or `n1` and `F2_n1`) stay distinct
+   * - Updates `venue.defaultOriginId` when a replaced target-floor gate owned the default origin
    */
-  static mergeFloorIntoVenue(existingData, importedData, targetFloorId = 'F2') {
+  static mergeFloorIntoVenue(existingData, importedData, targetFloorId = 'F2', options = {}) {
+    if (!existingData || !importedData) {
+      throw new Error('INVALID_FLOOR_MERGE_INPUT: Both existingData and importedData are required.');
+    }
     const copy = JSON.parse(JSON.stringify(existingData));
     const imp = JSON.parse(JSON.stringify(importedData));
+
+    const targetScale = Number(copy.coordinateScale ?? copy.venue?.coordinateScale ?? 1.0);
+    const impScale = Number(imp.coordinateScale ?? imp.venue?.coordinateScale ?? 1.0);
+    if (!Number.isFinite(targetScale) || targetScale <= 0 || !Number.isFinite(impScale) || impScale <= 0) {
+      throw new Error('INCOMPATIBLE_COORDINATE_SCALE: Invalid coordinateScale encountered during floor merge.');
+    }
+
+    const impCalibrated = !(imp.scaleCalibrated === false || imp.venue?.scaleCalibrated === false);
+    if (!impCalibrated) {
+      if (options?.allowUncalibrated === true) {
+        copy.scaleCalibrated = false;
+        if (copy.venue) copy.venue.scaleCalibrated = false;
+      } else {
+        throw new Error('UNCALIBRATED_FLOOR_MERGE: Cannot merge an uncalibrated floor plan without calibrating dimensions first.');
+      }
+    }
+
+    const unitFactor = impScale / targetScale;
+    const sc = (val) => Number.isFinite(Number(val)) ? +(Number(val) * unitFactor).toFixed(4) : val;
+    const scalePointPair = (pt) => (Array.isArray(pt) && pt.length >= 2) ? [sc(pt[0]), sc(pt[1]), ...pt.slice(2)] : pt;
+    const scalePolygon = (poly) => Array.isArray(poly) ? poly.map(scalePointPair) : poly;
+
+    if (Math.abs(unitFactor - 1) > 1e-9) {
+      if (imp.venue?.hall) {
+        if (imp.venue.hall.width) imp.venue.hall.width = sc(imp.venue.hall.width);
+        if (imp.venue.hall.depth) imp.venue.hall.depth = sc(imp.venue.hall.depth);
+      }
+      for (const fl of (imp.venue?.floors || [])) {
+        if (fl.backgroundPlan) {
+          fl.backgroundPlan.x = sc(fl.backgroundPlan.x ?? 0);
+          fl.backgroundPlan.y = sc(fl.backgroundPlan.y ?? 0);
+          if (fl.backgroundPlan.width) fl.backgroundPlan.width = sc(fl.backgroundPlan.width);
+          if (fl.backgroundPlan.height) fl.backgroundPlan.height = sc(fl.backgroundPlan.height);
+          if (fl.backgroundPlan.depth) fl.backgroundPlan.depth = sc(fl.backgroundPlan.depth);
+        }
+      }
+      for (const s of (imp.venue?.sections || [])) {
+        if (Array.isArray(s.center)) s.center = scalePointPair(s.center);
+      }
+      for (const n of (imp.navgraph?.nodes || [])) {
+        n.x = sc(n.x);
+        n.y = sc(n.y);
+      }
+      for (const e of (imp.navgraph?.edges || [])) {
+        if (e.dist !== undefined) e.dist = Math.max(0.05, sc(e.dist));
+        if (e.weight !== undefined) e.weight = Math.max(0.05, sc(e.weight));
+        if (e.aisleWidth !== undefined) e.aisleWidth = Math.max(0.2, sc(e.aisleWidth));
+      }
+      for (const b of (imp.booths || [])) {
+        b.x = sc(b.x);
+        b.y = sc(b.y);
+        b.w = sc(b.w);
+        b.d = sc(b.d);
+        if (b.entry) b.entry = scalePointPair(b.entry);
+        if (b.polygon) b.polygon = scalePolygon(b.polygon);
+        if (Array.isArray(b.entrances)) {
+          b.entrances = b.entrances.map(ent => ({ ...ent, x: sc(ent.x), y: sc(ent.y) }));
+        }
+      }
+      for (const g of (imp.venue?.gates || [])) {
+        g.x = sc(g.x);
+        g.y = sc(g.y);
+        if (g.entry) g.entry = scalePointPair(g.entry);
+      }
+      for (const f of (imp.facilities || [])) {
+        f.x = sc(f.x);
+        f.y = sc(f.y);
+        if (f.entry) f.entry = scalePointPair(f.entry);
+        if (Array.isArray(f.entrances)) {
+          f.entrances = f.entrances.map(ent => ({ ...ent, x: sc(ent.x), y: sc(ent.y) }));
+        }
+      }
+      for (const w of (imp.venue?.walls || [])) {
+        w.x1 = sc(w.x1);
+        w.y1 = sc(w.y1);
+        w.x2 = sc(w.x2);
+        w.y2 = sc(w.y2);
+        if (w.thickness) w.thickness = Math.max(0.1, sc(w.thickness));
+      }
+      for (const wa of (imp.venue?.walkableAreas || [])) {
+        wa.x = sc(wa.x);
+        wa.y = sc(wa.y);
+        wa.w = sc(wa.w);
+        wa.d = sc(wa.d);
+        if (wa.polygon) wa.polygon = scalePolygon(wa.polygon);
+      }
+      for (const z of (imp.venue?.zones || [])) {
+        z.x = sc(z.x);
+        z.y = sc(z.y);
+        z.w = sc(z.w);
+        z.d = sc(z.d);
+        if (z.entry) z.entry = scalePointPair(z.entry);
+        if (Array.isArray(z.entrances)) {
+          z.entrances = z.entrances.map(ent => ({ ...ent, x: sc(ent.x), y: sc(ent.y) }));
+        }
+      }
+      for (const ra of (imp.venue?.restrictedAreas || [])) {
+        ra.x = sc(ra.x);
+        ra.y = sc(ra.y);
+        ra.w = sc(ra.w);
+        ra.d = sc(ra.d);
+      }
+    }
 
     let targetFloorObj = copy.venue.floors.find(f => f.id === targetFloorId);
     if (!targetFloorObj) {
@@ -1788,6 +2169,15 @@ export class FloorPlanIngestionPipeline {
     } else {
       delete targetFloorObj.backgroundPlan;
     }
+
+    // Track whether the removed floor owned `venue.defaultOriginId`
+    const prevDefaultOriginId = copy.venue?.defaultOriginId || '';
+    const removedDefaultOrigin = Boolean(
+      prevDefaultOriginId && (
+        (copy.venue?.gates || []).some(g => (g.floorId || 'F1') === targetFloorId && g.id === prevDefaultOriginId) ||
+        (copy.facilities || []).some(f => (f.floorId || 'F1') === targetFloorId && f.id === prevDefaultOriginId)
+      )
+    );
 
     // Track old nodes on targetFloorId and preserve cross-floor portals so F1<->F2 transitions survive!
     const oldNodeById = new Map((copy.navgraph?.nodes || []).map(n => [n.id, n]));
@@ -1812,7 +2202,21 @@ export class FloorPlanIngestionPipeline {
       }
     }
 
-    // Finding #31 & #30: Remove ALL stale target-floor records across every layer and any edge touching removed nodes
+    // Preserve other floors' restrictedAreas (materializing zone-derived restrictions before removing target floor zones)
+    const priorRestricted = Array.isArray(copy.venue.restrictedAreas)
+      ? copy.venue.restrictedAreas
+      : (copy.venue.zones || []).filter(z => z.restricted).map(z => ({
+          id: `ra-${z.id}`,
+          floorId: z.floorId || 'F1',
+          x: z.x,
+          y: z.y,
+          w: z.w,
+          d: z.d,
+          reasonAr: z.noteAr || 'منطقة مقيدة للمصرح لهم',
+          reasonEn: z.noteEn || 'Restricted authorized area',
+        }));
+
+    // Remove ALL stale target-floor records across every layer and any edge touching removed nodes
     copy.booths = (copy.booths || []).filter(b => (b.floorId || 'F1') !== targetFloorId);
     copy.facilities = (copy.facilities || []).filter(f => (f.floorId || 'F1') !== targetFloorId);
     copy.venue.walls = (copy.venue.walls || []).filter(w => (w.floorId || 'F1') !== targetFloorId);
@@ -1820,6 +2224,7 @@ export class FloorPlanIngestionPipeline {
     copy.venue.sections = (copy.venue.sections || []).filter(s => (s.floorId || 'F1') !== targetFloorId);
     copy.venue.walkableAreas = (copy.venue.walkableAreas || []).filter(wa => (wa.floorId || 'F1') !== targetFloorId);
     copy.venue.zones = (copy.venue.zones || []).filter(z => (z.floorId || 'F1') !== targetFloorId);
+    copy.venue.restrictedAreas = priorRestricted.filter(ra => (ra.floorId || 'F1') !== targetFloorId);
     copy.navgraph.nodes = (copy.navgraph?.nodes || []).filter(n => !removedNodeIds.has(n.id));
     copy.navgraph.edges = (copy.navgraph?.edges || []).filter(e =>
       (e.floorId || 'F1') !== targetFloorId &&
@@ -1827,29 +2232,56 @@ export class FloorPlanIngestionPipeline {
       !removedNodeIds.has(e.to)
     );
 
-    // Finding #29: Namespace imported navgraph node & edge IDs with `${targetFloorId}_`
+    const makeIdAllocator = (usedSet, prefix) => {
+      const map = new Map();
+      return (rawId, fallbackBase = 'item') => {
+        const key = String(rawId ?? '');
+        if (key && map.has(key)) return map.get(key);
+        const base = key
+          ? (key.startsWith(prefix) ? key : `${prefix}${key}`)
+          : `${prefix}${fallbackBase}`;
+        let cand = base;
+        let sfx = 2;
+        while (usedSet.has(cand)) {
+          cand = `${base}-${sfx++}`;
+        }
+        usedSet.add(cand);
+        if (key) map.set(key, cand);
+        return cand;
+      };
+    };
+
+    // Collision-free navgraph node & edge allocation with `${targetFloorId}_` namespace
     const nodePrefix = `${targetFloorId}_`;
+    const usedNodeIds = new Set(copy.navgraph.nodes.map(n => n.id));
+    const allocNodeId = makeIdAllocator(usedNodeIds, nodePrefix);
     const nodeIdMap = new Map();
     const newFloorNodes = [];
 
-    for (const n of (imp.navgraph?.nodes || [])) {
-      const remappedId = String(n.id).startsWith(nodePrefix) ? n.id : `${nodePrefix}${n.id}`;
+    for (let i = 0; i < (imp.navgraph?.nodes || []).length; i++) {
+      const n = imp.navgraph.nodes[i];
+      const remappedId = allocNodeId(n.id, `n${i + 1}`);
       nodeIdMap.set(n.id, remappedId);
       const nextNode = { ...n, id: remappedId, floorId: targetFloorId };
       copy.navgraph.nodes.push(nextNode);
       newFloorNodes.push(nextNode);
     }
 
-    for (const e of (imp.navgraph?.edges || [])) {
-      const remappedEdgeId = String(e.id).startsWith(nodePrefix) ? e.id : `${nodePrefix}${e.id}`;
-      const fromId = nodeIdMap.get(e.from) || e.from;
-      const toId = nodeIdMap.get(e.to) || e.to;
+    const usedEdgeIds = new Set([
+      ...copy.navgraph.edges.map(e => e.id),
+      ...survivingPortals.map(p => p.edge.id),
+    ]);
+    const allocEdgeId = makeIdAllocator(usedEdgeIds, nodePrefix);
+
+    for (let i = 0; i < (imp.navgraph?.edges || []).length; i++) {
+      const e = imp.navgraph.edges[i];
       if (nodeIdMap.has(e.from) && nodeIdMap.has(e.to)) {
+        const remappedEdgeId = allocEdgeId(e.id, `e${i + 1}`);
         copy.navgraph.edges.push({
           ...e,
           id: remappedEdgeId,
-          from: fromId,
-          to: toId,
+          from: nodeIdMap.get(e.from),
+          to: nodeIdMap.get(e.to),
           floorId: targetFloorId,
         });
       }
@@ -1865,7 +2297,7 @@ export class FloorPlanIngestionPipeline {
       return bestId;
     };
 
-    // Finding #30: Reconnect cross-floor portals to the replacement graph on targetFloorId
+    // Reconnect cross-floor portals to the replacement graph on targetFloorId
     if (newFloorNodes.length > 0) {
       for (const portal of survivingPortals) {
         const replacementNodeId = nearestNewNodeId(portal.x, portal.y);
@@ -1880,27 +2312,47 @@ export class FloorPlanIngestionPipeline {
       }
     }
 
-    const prefixEntity = (rawId) => String(rawId).startsWith(`${targetFloorId}-`) ? rawId : `${targetFloorId}-${rawId}`;
+    // Collision-free entity ID allocators across surviving + imported layers
+    const usedEntityIds = new Set([
+      ...copy.booths.map(b => b.id),
+      ...copy.facilities.map(f => f.id),
+      ...copy.venue.gates.map(g => g.id),
+      ...copy.venue.zones.map(z => z.id),
+      ...copy.venue.walls.map(w => w.id),
+      ...copy.venue.walkableAreas.map(wa => wa.id),
+      ...copy.venue.restrictedAreas.map(ra => ra.id),
+    ]);
+    const allocBoothId = makeIdAllocator(usedEntityIds, `${targetFloorId}-`);
+    const allocGateId = makeIdAllocator(usedEntityIds, `${targetFloorId}-`);
+    const allocFacId = makeIdAllocator(usedEntityIds, `${targetFloorId}-`);
+    const allocWallId = makeIdAllocator(usedEntityIds, `${targetFloorId}-`);
+    const allocWalkId = makeIdAllocator(usedEntityIds, `${targetFloorId}-`);
+    const allocZoneId = makeIdAllocator(usedEntityIds, `${targetFloorId}-`);
+    const allocRestrId = makeIdAllocator(usedEntityIds, `${targetFloorId}-`);
 
-    // Merge sections (prefix section ID if another floor already owns the same section ID)
+    // Merge sections (collision-free across floors)
     const existingSecIds = new Set(copy.venue.sections.map(s => s.id));
     const secIdMap = new Map();
     for (const s of (imp.venue?.sections || [])) {
-      const nextSecId = existingSecIds.has(s.id) ? `${targetFloorId}-${s.id}` : s.id;
+      let nextSecId = existingSecIds.has(s.id) ? `${targetFloorId}-${s.id}` : s.id;
+      let sfx = 2;
+      while (existingSecIds.has(nextSecId)) nextSecId = `${targetFloorId}-${s.id}-${sfx++}`;
       secIdMap.set(s.id, nextSecId);
       existingSecIds.add(nextSecId);
       copy.venue.sections.push({ ...s, id: nextSecId, floorId: targetFloorId });
     }
 
-    for (const b of (imp.booths || [])) {
+    for (let i = 0; i < (imp.booths || []).length; i++) {
+      const b = imp.booths[i];
       b.floorId = targetFloorId;
-      b.id = prefixEntity(b.id);
+      b.id = allocBoothId(b.id, `unit-${i + 1}`);
+      delete b.qrId; // Let normalizeVenueDataset allocate fresh permanent QR ID for the merged entity ID
       if (secIdMap.has(b.section)) b.section = secIdMap.get(b.section);
       b.navNodeId = nodeIdMap.get(b.navNodeId) || nearestNewNodeId(b.entry?.[0] ?? b.x, b.entry?.[1] ?? b.y);
       if (Array.isArray(b.entrances)) {
-        b.entrances = b.entrances.map(ent => ({
+        b.entrances = b.entrances.map((ent, ei) => ({
           ...ent,
-          id: `${b.id}-ent-${ent.side || 'main'}`,
+          id: `${b.id}-ent-${ent.side || 'main'}-${ei + 1}`,
           navNodeId: nodeIdMap.get(ent.navNodeId) || nearestNewNodeId(ent.x, ent.y),
         }));
       }
@@ -1908,43 +2360,101 @@ export class FloorPlanIngestionPipeline {
     }
 
     const gateIdMap = new Map();
-    for (const g of (imp.venue?.gates || [])) {
-      const nextGateId = prefixEntity(g.id);
+    const importedFloorGates = [];
+    for (let i = 0; i < (imp.venue?.gates || []).length; i++) {
+      const g = imp.venue.gates[i];
+      const nextGateId = allocGateId(g.id, `gate-${i + 1}`);
       gateIdMap.set(g.id, nextGateId);
-      copy.venue.gates.push({ ...g, id: nextGateId, floorId: targetFloorId });
+      const nextGate = { ...g, id: nextGateId, floorId: targetFloorId };
+      delete nextGate.qrId;
+      copy.venue.gates.push(nextGate);
+      importedFloorGates.push(nextGate);
     }
 
-    for (const f of (imp.facilities || [])) {
+    const importedFloorFacilities = [];
+    for (let i = 0; i < (imp.facilities || []).length; i++) {
+      const f = imp.facilities[i];
       f.floorId = targetFloorId;
-      f.id = gateIdMap.get(f.id) || prefixEntity(f.id);
+      f.id = gateIdMap.has(f.id) ? gateIdMap.get(f.id) : allocFacId(f.id, `fac-${i + 1}`);
+      delete f.qrId;
       f.navNodeId = nodeIdMap.get(f.navNodeId) || nearestNewNodeId(f.x, f.y);
       if (Array.isArray(f.entrances)) {
-        f.entrances = f.entrances.map(ent => ({
+        f.entrances = f.entrances.map((ent, ei) => ({
           ...ent,
-          id: `${f.id}-ent`,
+          id: `${f.id}-ent-${ei + 1}`,
           navNodeId: nodeIdMap.get(ent.navNodeId) || nearestNewNodeId(ent.x, ent.y),
         }));
       }
       copy.facilities.push(f);
+      importedFloorFacilities.push(f);
     }
 
-    for (const w of (imp.venue?.walls || [])) {
-      copy.venue.walls.push({ ...w, id: prefixEntity(w.id), floorId: targetFloorId });
-    }
-    for (const wa of (imp.venue?.walkableAreas || [])) {
-      copy.venue.walkableAreas.push({ ...wa, id: prefixEntity(wa.id), floorId: targetFloorId });
-    }
-    for (const z of (imp.venue?.zones || [])) {
-      copy.venue.zones.push({ ...z, id: prefixEntity(z.id), floorId: targetFloorId });
+    if (removedDefaultOrigin) {
+      const mappedSameGate = gateIdMap.get(prevDefaultOriginId);
+      const replacementOrigin = mappedSameGate
+        || importedFloorGates.find(g => g.main && !g.emergency)?.id
+        || importedFloorGates.find(g => !g.emergency)?.id
+        || importedFloorFacilities.find(f => f.type === 'gate' && !f.emergency)?.id
+        || importedFloorFacilities[0]?.id
+        || copy.venue.gates.find(g => g.main && !g.emergency)?.id
+        || copy.venue.gates[0]?.id
+        || copy.facilities[0]?.id;
+      if (replacementOrigin) {
+        copy.venue.defaultOriginId = replacementOrigin;
+      }
     }
 
-    // Expand hall envelope if imported floor is larger
+    for (let i = 0; i < (imp.venue?.walls || []).length; i++) {
+      const w = imp.venue.walls[i];
+      copy.venue.walls.push({ ...w, id: allocWallId(w.id, `wall-${i + 1}`), floorId: targetFloorId });
+    }
+    for (let i = 0; i < (imp.venue?.walkableAreas || []).length; i++) {
+      const wa = imp.venue.walkableAreas[i];
+      copy.venue.walkableAreas.push({ ...wa, id: allocWalkId(wa.id, `walk-${i + 1}`), floorId: targetFloorId });
+    }
+
+    const importedFloorZones = [];
+    for (let i = 0; i < (imp.venue?.zones || []).length; i++) {
+      const z = imp.venue.zones[i];
+      const nextZone = { ...z, id: allocZoneId(z.id, `zone-${i + 1}`), floorId: targetFloorId };
+      delete nextZone.qrId;
+      copy.venue.zones.push(nextZone);
+      importedFloorZones.push(nextZone);
+    }
+
+    // Replace target-floor restrictedAreas from imported floor's explicit restrictedAreas or restricted zones
+    const rawImpRestricted = Array.isArray(imp.venue?.restrictedAreas) && imp.venue.restrictedAreas.length > 0
+      ? imp.venue.restrictedAreas
+      : importedFloorZones.filter(z => z.restricted || z.type === 'admin' || z.type === 'operations').map(z => ({
+          id: `ra-${z.id}`,
+          x: z.x,
+          y: z.y,
+          w: z.w,
+          d: z.d,
+          reasonAr: z.noteAr || 'منطقة مقيدة للمصرح لهم',
+          reasonEn: z.noteEn || 'Restricted authorized area',
+        }));
+
+    for (let i = 0; i < rawImpRestricted.length; i++) {
+      const ra = rawImpRestricted[i];
+      copy.venue.restrictedAreas.push({
+        ...ra,
+        id: allocRestrId(ra.id, `ra-${i + 1}`),
+        floorId: targetFloorId,
+      });
+    }
+
+    // Expand hall envelope if imported floor (converted to target coordinate units) is larger
     if (imp.venue?.hall) {
       copy.venue.hall.width = Math.max(copy.venue.hall.width || 60, imp.venue.hall.width || 60);
       copy.venue.hall.depth = Math.max(copy.venue.hall.depth || 40, imp.venue.hall.depth || 40);
     }
 
-    return normalizeVenueDataset(copy);
+    const merged = normalizeVenueDataset(copy);
+    if (copy.venue?.scaleCalibrated === false) {
+      merged.venue.scaleCalibrated = false;
+    }
+    return merged;
   }
 
   /**
