@@ -19,7 +19,7 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { appendFile, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, open, readdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -33,15 +33,17 @@ const PORT = Number(process.env.PORT || 4173);
 const HOST = process.env.HOST || '127.0.0.1';
 const NODE_ENV = process.env.NODE_ENV || 'development';
 const TRUST_PROXY = process.env.TRUST_PROXY === '1';
+const TRUSTED_PROXY_HOPS = Math.max(1, Math.floor(Number(process.env.TRUSTED_PROXY_HOPS || 1)) || 1);
 
 const STORAGE_DIR = resolve(process.env.NAZZEM_STORAGE_DIR || join(ROOT, 'storage'));
 const PUBLISHED_DIR = join(STORAGE_DIR, 'published');
 const AUDIT_DIR = join(STORAGE_DIR, 'audit');
+const LOCKS_DIR = join(STORAGE_DIR, 'locks');
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024; // 2 MB JSON API ceiling
 const MAX_PDF_BODY_BYTES = 8 * 1024 * 1024; // 8 MB base64 PDF upload ceiling
 
-const ALLOWED_EXACT_FILES = new Set(['/index.html', '/styles.css', '/sw.js']);
+const ALLOWED_EXACT_FILES = new Set(['/index.html', '/styles.css', '/sw.js', '/health.json']);
 const ALLOWED_DIR_PREFIXES = ['/src/', '/vendor/', '/data/'];
 
 const ALLOWED_AI_TOOLS = new Set([
@@ -116,6 +118,7 @@ async function resolveCommitSha() {
 
 await mkdir(PUBLISHED_DIR, { recursive: true });
 await mkdir(AUDIT_DIR, { recursive: true });
+await mkdir(LOCKS_DIR, { recursive: true });
 const COMMIT_SHA = await resolveCommitSha();
 const booksCatalog = JSON.parse(await readFile(join(ROOT, 'data', 'books.json'), 'utf8'));
 
@@ -157,9 +160,17 @@ const rateBuckets = new Map();
 
 function getClientIp(req) {
   if (TRUST_PROXY) {
+    const xRealIp = req.headers['x-real-ip'];
     const xff = req.headers['x-forwarded-for'];
     if (typeof xff === 'string' && xff.trim()) {
-      return xff.split(',')[0].trim();
+      const hops = xff.split(',').map(s => s.trim()).filter(Boolean);
+      if (hops.length > 0) {
+        const trustedIdx = Math.max(0, hops.length - TRUSTED_PROXY_HOPS);
+        return hops[trustedIdx];
+      }
+    }
+    if (typeof xRealIp === 'string' && xRealIp.trim()) {
+      return xRealIp.trim();
     }
   }
   return req.socket?.remoteAddress || '127.0.0.1';
@@ -266,25 +277,187 @@ function venueAuditFile(venueId) {
   return join(AUDIT_DIR, `${venueId}.jsonl`);
 }
 
+function venueLockFile(venueId) {
+  return join(LOCKS_DIR, `${venueId}.lock`);
+}
+
+// In-process async queue layered with OS-level atomic `wx` lockfile for multi-process safety
+const inProcessVenueQueues = new Map();
+
+function isPidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err?.code === 'EPERM';
+  }
+}
+
+async function acquireCrossProcessVenueLock(venueId, timeoutMs = 8000) {
+  const lockPath = venueLockFile(venueId);
+  const token = `${process.pid}:${Date.now()}:${crypto.randomBytes(6).toString('hex')}`;
+  const deadline = Date.now() + timeoutMs;
+
+  while (Date.now() < deadline) {
+    try {
+      const fh = await open(lockPath, 'wx');
+      try {
+        await fh.writeFile(JSON.stringify({ pid: process.pid, token, acquiredAt: Date.now() }), 'utf8');
+      } finally {
+        await fh.close();
+      }
+      return async () => {
+        try {
+          const curRaw = await readFile(lockPath, 'utf8').catch(() => '');
+          if (!curRaw || curRaw.includes(token)) {
+            await unlink(lockPath).catch(() => {});
+          }
+        } catch {
+          // Ignore lock cleanup errors
+        }
+      };
+    } catch (err) {
+      if (err?.code !== 'EEXIST') {
+        const lockErr = new Error(`STORAGE_LOCK_FAILED: Unable to acquire lock for venue "${venueId}".`);
+        lockErr.statusCode = 500;
+        lockErr.errorCode = 'STORAGE_LOCK_FAILED';
+        throw lockErr;
+      }
+      // Recover stale lock left behind by a crashed worker process
+      try {
+        const st = await stat(lockPath);
+        const ageMs = Date.now() - st.mtimeMs;
+        let deadOwner = false;
+        if (ageMs > 1200) {
+          const rawMeta = await readFile(lockPath, 'utf8').catch(() => '');
+          try {
+            const meta = JSON.parse(rawMeta);
+            if (meta?.pid && !isPidAlive(Number(meta.pid))) deadOwner = true;
+          } catch {
+            if (ageMs > 3000) deadOwner = true;
+          }
+        }
+        if (deadOwner || ageMs > 15_000) {
+          await unlink(lockPath).catch(() => {});
+          continue;
+        }
+      } catch {
+        // Lock was just released by another holder; retry immediately
+        continue;
+      }
+      await new Promise(r => setTimeout(r, 15 + Math.floor(Math.random() * 20)));
+    }
+  }
+
+  const timeoutErr = new Error(`VENUE_LOCK_TIMEOUT: Timed out waiting for concurrent update lock on "${venueId}".`);
+  timeoutErr.statusCode = 503;
+  timeoutErr.errorCode = 'VENUE_LOCK_TIMEOUT';
+  throw timeoutErr;
+}
+
+async function withVenueLock(venueId, taskFn) {
+  const prev = inProcessVenueQueues.get(venueId) || Promise.resolve();
+  let releaseInProcess;
+  const gate = new Promise(r => { releaseInProcess = r; });
+  const tail = prev.then(() => gate, () => gate);
+  inProcessVenueQueues.set(venueId, tail);
+
+  await prev.catch(() => {});
+  let releaseFileLock = null;
+  try {
+    releaseFileLock = await acquireCrossProcessVenueLock(venueId);
+    return await taskFn();
+  } finally {
+    if (releaseFileLock) await releaseFileLock();
+    releaseInProcess();
+    if (inProcessVenueQueues.get(venueId) === tail) {
+      inProcessVenueQueues.delete(venueId);
+    }
+  }
+}
+
 async function readVenueStore(venueId) {
   try {
     const raw = await readFile(venueStoreFile(venueId), 'utf8');
-    return JSON.parse(raw);
-  } catch {
-    return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new SyntaxError('Malformed venue store root');
+    }
+    return parsed;
+  } catch (err) {
+    if (err && err.code === 'ENOENT') {
+      return null;
+    }
+    const storageErr = new Error(
+      `STORAGE_CORRUPTED_OR_UNREADABLE: Venue store "${venueId}" could not be read (${err?.code || err?.name || 'PARSE_ERROR'}).`
+    );
+    storageErr.statusCode = 500;
+    storageErr.errorCode = 'STORAGE_CORRUPTED_OR_UNREADABLE';
+    throw storageErr;
   }
 }
 
 async function writeVenueStoreAtomic(venueId, payload) {
   const target = venueStoreFile(venueId);
-  const tmp = `${target}.${process.pid}.${Date.now()}.tmp`;
+  const tmp = `${target}.${process.pid}.${Date.now()}.${crypto.randomBytes(4).toString('hex')}.tmp`;
   await writeFile(tmp, JSON.stringify(payload, null, 2), 'utf8');
   await rename(tmp, target);
 }
 
 async function appendAuditEntry(venueId, entry) {
-  const line = JSON.stringify({ timestamp: new Date().toISOString(), venueId, ...entry }) + '\n';
+  const line = JSON.stringify({ venueId, ...entry }) + '\n';
   await appendFile(venueAuditFile(venueId), line, 'utf8');
+}
+
+function checkRevisionPrecondition(req, body, existing) {
+  const currentRevision = existing ? Number(existing.currentRevision || 1) : 1;
+  const rawPrecond = req.headers['if-match'] ?? body?.expectedRevision;
+  const hasPrecond = rawPrecond !== undefined && rawPrecond !== null && String(rawPrecond).trim() !== '';
+
+  if (!hasPrecond) {
+    if (existing) {
+      return {
+        ok: false,
+        status: 409,
+        payload: {
+          ok: false,
+          error: 'REVISION_PRECONDITION_REQUIRED',
+          currentRevision,
+        },
+      };
+    }
+    return { ok: true, currentRevision, expectedRevision: 1 };
+  }
+
+  const cleaned = String(rawPrecond).replace(/^W\//i, '').replace(/"/g, '').trim();
+  if (!/^\d+$/.test(cleaned) || Number(cleaned) < 1) {
+    return {
+      ok: false,
+      status: 400,
+      payload: {
+        ok: false,
+        error: 'INVALID_REVISION_PRECONDITION',
+        currentRevision,
+      },
+    };
+  }
+
+  const expectedRev = Number(cleaned);
+  if (expectedRev !== currentRevision) {
+    return {
+      ok: false,
+      status: 409,
+      payload: {
+        ok: false,
+        error: 'REVISION_CONFLICT',
+        currentRevision,
+        expectedRevision: expectedRev,
+      },
+    };
+  }
+
+  return { ok: true, currentRevision, expectedRevision: expectedRev };
 }
 
 async function handlePublishVenue(req, res, explicitVenueId = null) {
@@ -306,85 +479,95 @@ async function handlePublishVenue(req, res, explicitVenueId = null) {
   }
   normalized.venue.id = venueId;
 
-  // Server-side topological & calibration validation gate (Phase 5)
+  // Server-side topological, obstacle-edge & calibration validation gate
   const report = validateVenueDataset(normalized);
   if (!report.valid) {
     sendJson(res, 422, { ok: false, error: 'VALIDATION_FAILED', report });
     return;
   }
 
-  const existing = await readVenueStore(venueId);
-  const currentRevision = existing ? Number(existing.currentRevision || 1) : 1;
+  const outcome = await withVenueLock(venueId, async () => {
+    const existing = await readVenueStore(venueId);
+    const precond = checkRevisionPrecondition(req, body, existing);
+    if (!precond.ok) return precond;
 
-  // Optimistic Concurrency Control (If-Match header or body.expectedRevision)
-  const ifMatchRaw = req.headers['if-match'] ?? body.expectedRevision;
-  if (ifMatchRaw !== undefined && ifMatchRaw !== null && String(ifMatchRaw).trim() !== '') {
-    const expectedRev = Number(String(ifMatchRaw).replace(/"/g, '').trim());
-    if (Number.isFinite(expectedRev) && existing && expectedRev !== currentRevision) {
-      sendJson(res, 409, {
-        ok: false,
-        error: 'REVISION_CONFLICT',
-        currentRevision,
-        expectedRevision: expectedRev,
-      });
-      return;
-    }
-  }
+    const currentRevision = precond.currentRevision;
+    const nextRevision = existing ? currentRevision + 1 : Math.max(2, Number(normalized.venue.revision || 1) + 1);
+    normalized.revision = nextRevision;
+    normalized.venue.revision = nextRevision;
 
-  const nextRevision = existing ? currentRevision + 1 : Math.max(2, Number(normalized.venue.revision || 1) + 1);
-  normalized.revision = nextRevision;
-  normalized.venue.revision = nextRevision;
+    const publishedAt = new Date().toISOString();
+    const versionId = `srv-r${nextRevision}-${Date.now()}`;
+    const label = String(body.label || `Revision ${nextRevision}`).slice(0, 120);
+    const datasetJson = JSON.stringify(normalized);
+    const sha256 = crypto.createHash('sha256').update(datasetJson).digest('hex');
 
-  const publishedAt = new Date().toISOString();
-  const versionId = `srv-r${nextRevision}-${Date.now()}`;
-  const label = String(body.label || `Revision ${nextRevision}`).slice(0, 120);
-  const datasetJson = JSON.stringify(normalized);
-  const sha256 = crypto.createHash('sha256').update(datasetJson).digest('hex');
-
-  const revisionEntry = {
-    versionId,
-    revision: nextRevision,
-    label,
-    publishedAt,
-    sha256,
-    entityCount: normalized.booths.length + normalized.facilities.length,
-    dataset: normalized,
-  };
-
-  const history = existing?.revisions ? [revisionEntry, ...existing.revisions].slice(0, 20) : [revisionEntry];
-  const storePayload = {
-    venueId,
-    currentRevision: nextRevision,
-    currentVersionId: versionId,
-    updatedAt: publishedAt,
-    current: revisionEntry,
-    revisions: history,
-  };
-
-  await writeVenueStoreAtomic(venueId, storePayload);
-  await appendAuditEntry(venueId, {
-    action: 'publish',
-    versionId,
-    revision: nextRevision,
-    label,
-    sha256,
-    ip: getClientIp(req),
-  });
-
-  sendJson(res, 200, {
-    ok: true,
-    persistenceMode: 'server-persisted',
-    venueId,
-    revision: nextRevision,
-    version: {
+    const revisionEntry = {
       versionId,
       revision: nextRevision,
       label,
       publishedAt,
       sha256,
-      entityCount: revisionEntry.entityCount,
-    },
+      entityCount: normalized.booths.length + normalized.facilities.length,
+      dataset: normalized,
+    };
+
+    const auditRecord = {
+      timestamp: publishedAt,
+      action: 'publish',
+      versionId,
+      revision: nextRevision,
+      label,
+      sha256,
+      ip: getClientIp(req),
+    };
+
+    const history = existing?.revisions ? [revisionEntry, ...existing.revisions].slice(0, 20) : [revisionEntry];
+    const auditTrail = [auditRecord, ...(Array.isArray(existing?.auditTrail) ? existing.auditTrail : [])].slice(0, 50);
+    const storePayload = {
+      venueId,
+      currentRevision: nextRevision,
+      currentVersionId: versionId,
+      updatedAt: publishedAt,
+      current: revisionEntry,
+      revisions: history,
+      auditTrail,
+    };
+
+    await writeVenueStoreAtomic(venueId, storePayload);
+
+    let auditSynced = true;
+    let auditWarning = null;
+    try {
+      await appendAuditEntry(venueId, auditRecord);
+    } catch (auditErr) {
+      auditSynced = false;
+      auditWarning = `AUDIT_LOG_WRITE_FAILED: Revision ${nextRevision} committed in atomic store auditTrail (${auditErr?.code || 'IO_ERROR'}).`;
+    }
+
+    return {
+      ok: true,
+      status: 200,
+      payload: {
+        ok: true,
+        persistenceMode: 'server-persisted',
+        venueId,
+        revision: nextRevision,
+        auditSynced,
+        ...(auditWarning ? { auditWarning } : {}),
+        version: {
+          versionId,
+          revision: nextRevision,
+          label,
+          publishedAt,
+          sha256,
+          entityCount: revisionEntry.entityCount,
+        },
+      },
+    };
   });
+
+  sendJson(res, outcome.status, outcome.payload);
 }
 
 async function handleRollbackVenue(req, res, venueId) {
@@ -393,70 +576,95 @@ async function handleRollbackVenue(req, res, venueId) {
     return;
   }
   const body = await readJsonBody(req, res, 64 * 1024);
-  const existing = await readVenueStore(venueId);
-  if (!existing || !Array.isArray(existing.revisions) || existing.revisions.length === 0) {
-    sendJson(res, 404, { ok: false, error: 'NO_PUBLISHED_REVISIONS' });
-    return;
-  }
 
-  const targetRev = body.versionId
-    ? existing.revisions.find(r => r.versionId === body.versionId || Number(r.revision) === Number(body.versionId))
-    : (existing.revisions[1] || existing.revisions[0]);
+  const outcome = await withVenueLock(venueId, async () => {
+    const existing = await readVenueStore(venueId);
+    if (!existing || !Array.isArray(existing.revisions) || existing.revisions.length === 0) {
+      return { ok: false, status: 404, payload: { ok: false, error: 'NO_PUBLISHED_REVISIONS' } };
+    }
 
-  if (!targetRev?.dataset) {
-    sendJson(res, 404, { ok: false, error: 'TARGET_REVISION_NOT_FOUND' });
-    return;
-  }
+    const precond = checkRevisionPrecondition(req, body, existing);
+    if (!precond.ok) return precond;
 
-  const nextRevision = Number(existing.currentRevision || 1) + 1;
-  const restoredDataset = normalizeVenueDataset(JSON.parse(JSON.stringify(targetRev.dataset)));
-  restoredDataset.venue.id = venueId;
-  restoredDataset.revision = nextRevision;
-  restoredDataset.venue.revision = nextRevision;
+    const targetRev = body.versionId
+      ? existing.revisions.find(r => r.versionId === body.versionId || Number(r.revision) === Number(body.versionId))
+      : (existing.revisions[1] || existing.revisions[0]);
 
-  const publishedAt = new Date().toISOString();
-  const versionId = `srv-rb${nextRevision}-${Date.now()}`;
-  const label = `Rollback to ${targetRev.versionId} (r${targetRev.revision})`;
-  const sha256 = crypto.createHash('sha256').update(JSON.stringify(restoredDataset)).digest('hex');
+    if (!targetRev?.dataset) {
+      return { ok: false, status: 404, payload: { ok: false, error: 'TARGET_REVISION_NOT_FOUND' } };
+    }
 
-  const revisionEntry = {
-    versionId,
-    revision: nextRevision,
-    rolledBackFrom: targetRev.versionId,
-    label,
-    publishedAt,
-    sha256,
-    entityCount: restoredDataset.booths.length + restoredDataset.facilities.length,
-    dataset: restoredDataset,
-  };
+    const nextRevision = precond.currentRevision + 1;
+    const restoredDataset = normalizeVenueDataset(JSON.parse(JSON.stringify(targetRev.dataset)));
+    restoredDataset.venue.id = venueId;
+    restoredDataset.revision = nextRevision;
+    restoredDataset.venue.revision = nextRevision;
 
-  const storePayload = {
-    venueId,
-    currentRevision: nextRevision,
-    currentVersionId: versionId,
-    updatedAt: publishedAt,
-    current: revisionEntry,
-    revisions: [revisionEntry, ...existing.revisions].slice(0, 20),
-  };
+    const publishedAt = new Date().toISOString();
+    const versionId = `srv-rb${nextRevision}-${Date.now()}`;
+    const label = `Rollback to ${targetRev.versionId} (r${targetRev.revision})`;
+    const sha256 = crypto.createHash('sha256').update(JSON.stringify(restoredDataset)).digest('hex');
 
-  await writeVenueStoreAtomic(venueId, storePayload);
-  await appendAuditEntry(venueId, {
-    action: 'rollback',
-    versionId,
-    rolledBackTo: targetRev.versionId,
-    revision: nextRevision,
-    sha256,
-    ip: getClientIp(req),
+    const revisionEntry = {
+      versionId,
+      revision: nextRevision,
+      rolledBackFrom: targetRev.versionId,
+      label,
+      publishedAt,
+      sha256,
+      entityCount: restoredDataset.booths.length + restoredDataset.facilities.length,
+      dataset: restoredDataset,
+    };
+
+    const auditRecord = {
+      timestamp: publishedAt,
+      action: 'rollback',
+      versionId,
+      rolledBackTo: targetRev.versionId,
+      revision: nextRevision,
+      sha256,
+      ip: getClientIp(req),
+    };
+
+    const auditTrail = [auditRecord, ...(Array.isArray(existing.auditTrail) ? existing.auditTrail : [])].slice(0, 50);
+    const storePayload = {
+      venueId,
+      currentRevision: nextRevision,
+      currentVersionId: versionId,
+      updatedAt: publishedAt,
+      current: revisionEntry,
+      revisions: [revisionEntry, ...existing.revisions].slice(0, 20),
+      auditTrail,
+    };
+
+    await writeVenueStoreAtomic(venueId, storePayload);
+
+    let auditSynced = true;
+    let auditWarning = null;
+    try {
+      await appendAuditEntry(venueId, auditRecord);
+    } catch (auditErr) {
+      auditSynced = false;
+      auditWarning = `AUDIT_LOG_WRITE_FAILED: Rollback revision ${nextRevision} committed in atomic store auditTrail (${auditErr?.code || 'IO_ERROR'}).`;
+    }
+
+    return {
+      ok: true,
+      status: 200,
+      payload: {
+        ok: true,
+        venueId,
+        versionId,
+        revision: nextRevision,
+        rolledBackTo: targetRev.versionId,
+        auditSynced,
+        ...(auditWarning ? { auditWarning } : {}),
+        dataset: restoredDataset,
+      },
+    };
   });
 
-  sendJson(res, 200, {
-    ok: true,
-    venueId,
-    versionId,
-    revision: nextRevision,
-    rolledBackTo: targetRev.versionId,
-    dataset: restoredDataset,
-  });
+  sendJson(res, outcome.status, outcome.payload);
 }
 
 // ---------------------------------------------------------------------------
@@ -744,7 +952,7 @@ const server = http.createServer(async (req, res) => {
     sendJson(res, 200, {
       status: 'ok',
       engine: 'nazzem-spatial-engine',
-      version: '3.1.0',
+      version: '3.2.0',
       env: NODE_ENV,
       commitSha: COMMIT_SHA,
       storageDriver: 'file-atomic',
@@ -774,20 +982,28 @@ const server = http.createServer(async (req, res) => {
     const subAction = venueMatch[2];
 
     if (subAction === 'published' && req.method === 'GET') {
-      const store = await readVenueStore(venueId);
-      if (!store?.current?.dataset) {
-        sendJson(res, 200, { ok: true, published: false, venueId, dataset: null });
-        return;
+      try {
+        const store = await readVenueStore(venueId);
+        if (!store?.current?.dataset) {
+          sendJson(res, 200, { ok: true, published: false, venueId, dataset: null });
+          return;
+        }
+        sendJson(res, 200, {
+          ok: true,
+          published: true,
+          venueId,
+          revision: store.currentRevision,
+          versionId: store.currentVersionId,
+          updatedAt: store.updatedAt,
+          dataset: store.current.dataset,
+        });
+      } catch (err) {
+        sendJson(res, err.statusCode || 500, {
+          ok: false,
+          error: err.errorCode || 'STORAGE_CORRUPTED_OR_UNREADABLE',
+          detail: err.message,
+        });
       }
-      sendJson(res, 200, {
-        ok: true,
-        published: true,
-        venueId,
-        revision: store.currentRevision,
-        versionId: store.currentVersionId,
-        updatedAt: store.updatedAt,
-        dataset: store.current.dataset,
-      });
       return;
     }
 
@@ -796,14 +1012,22 @@ const server = http.createServer(async (req, res) => {
         sendJson(res, 401, { ok: false, error: 'UNAUTHORIZED' });
         return;
       }
-      const store = await readVenueStore(venueId);
-      const revisions = (store?.revisions || []).map(({ dataset, ...meta }) => meta);
-      sendJson(res, 200, {
-        ok: true,
-        venueId,
-        currentRevision: store?.currentRevision || 1,
-        revisions,
-      });
+      try {
+        const store = await readVenueStore(venueId);
+        const revisions = (store?.revisions || []).map(({ dataset, ...meta }) => meta);
+        sendJson(res, 200, {
+          ok: true,
+          venueId,
+          currentRevision: store?.currentRevision || 1,
+          revisions,
+        });
+      } catch (err) {
+        sendJson(res, err.statusCode || 500, {
+          ok: false,
+          error: err.errorCode || 'STORAGE_CORRUPTED_OR_UNREADABLE',
+          detail: err.message,
+        });
+      }
       return;
     }
 

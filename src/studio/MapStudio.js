@@ -16,7 +16,8 @@
  * - Versioned Draft → Validate → Publish → Rollback workflow (honestly scoped to versioned browser draft storage
  *   unless an authenticated backend endpoint + admin token are configured).
  */
-import { BOOTH_TEMPLATES, VENUE_TYPES, normalizeVenueDataset, validateVenueDataset } from '../data/VenueSchema.js';
+import { BOOTH_TEMPLATES, VENUE_TYPES, allocatePermanentQrId, normalizeVenueDataset, validateVenueDataset } from '../data/VenueSchema.js';
+import { VenueLoader } from '../data/VenueLoader.js';
 import { generateBulkQRPrintableHtml, generateBulkQRZipBytes } from '../qr.js';
 
 const STUDIO_STORAGE_PREFIX = 'nazzem_studio_v3_';
@@ -66,6 +67,32 @@ export class MapStudio {
     this.activeGuides = [];
     this._dragSnapshotPushed = false;
     this._dragState = null;
+
+    // Server revision state tracked outside undo/redo snapshots so Undo never reverts If-Match preconditions (#48)
+    this._acknowledgedRevisions = new Map();
+    this.lastConflict = null;
+  }
+
+  recordAcknowledgedRevision(venueId, revision) {
+    const num = Number(revision);
+    if (!venueId || !Number.isInteger(num) || num < 1) return;
+    this._acknowledgedRevisions.set(String(venueId), num);
+  }
+
+  getAcknowledgedRevision(venueId) {
+    if (!venueId) return null;
+    return this._acknowledgedRevisions.has(String(venueId))
+      ? this._acknowledgedRevisions.get(String(venueId))
+      : null;
+  }
+
+  _stampAcknowledgedRevision(dataset) {
+    const vid = dataset?.venue?.id;
+    const ack = this.getAcknowledgedRevision(vid);
+    if (ack !== null && dataset?.venue) {
+      dataset.venue.revision = ack;
+    }
+    return dataset;
   }
 
   // -------------------------------------------------------------------------
@@ -178,7 +205,7 @@ export class MapStudio {
   undo() {
     if (!this.canUndo()) return false;
     this.redoStack.push(cloneDataset(this.getData()));
-    const prev = normalizeVenueDataset(this.undoStack.pop());
+    const prev = this._stampAcknowledgedRevision(normalizeVenueDataset(this.undoStack.pop()));
     this.syncClosedEdges(prev);
     // Finding #87: Reconcile activeFloor with restored floors
     this._reconcileActiveFloor(prev);
@@ -190,7 +217,7 @@ export class MapStudio {
   redo() {
     if (!this.canRedo()) return false;
     this.undoStack.push(cloneDataset(this.getData()));
-    const next = normalizeVenueDataset(this.redoStack.pop());
+    const next = this._stampAcknowledgedRevision(normalizeVenueDataset(this.redoStack.pop()));
     this.syncClosedEdges(next);
     // Finding #87: Reconcile activeFloor with restored floors
     this._reconcileActiveFloor(next);
@@ -1144,14 +1171,15 @@ export class MapStudio {
     const targetVenueId = snapshot.venue?.id || this.state.venueId || 'default';
     // Finding #36: Capture immutable storageKey alongside venue snapshot before awaiting server request
     const capturedStorageKey = this.getStorageKey(targetVenueId);
+    const ackRev = this.getAcknowledgedRevision(targetVenueId);
     const baseRevision = expectedRevision !== null && expectedRevision !== undefined
       ? Number(expectedRevision)
-      : (snapshot.venue?.revision !== undefined ? Number(snapshot.venue.revision) : null);
+      : (ackRev !== null ? ackRev : (snapshot.venue?.revision !== undefined ? Number(snapshot.venue.revision) : null));
 
     const versionMeta = {
       versionId: `v${Date.now()}`,
       venueId: targetVenueId,
-      revision: (Number(snapshot.venue?.revision) || 1),
+      revision: (Number.isFinite(baseRevision) && baseRevision >= 1 ? baseRevision : (Number(snapshot.venue?.revision) || 1)),
       label: label || `Version ${new Date().toISOString().slice(0, 19).replace('T', ' ')}`,
       publishedAt: new Date().toISOString(),
       persistenceMode: 'browser-local-draft',
@@ -1184,28 +1212,46 @@ export class MapStudio {
         const payload = await res.json().catch(() => ({}));
         if (res.ok && payload.ok) {
           serverPersisted = true;
+          this.lastConflict = null;
           versionMeta.persistenceMode = payload.persistenceMode || 'server-persisted';
           if (payload.version?.versionId) versionMeta.versionId = payload.version.versionId;
           if (Number.isFinite(payload.revision)) {
             versionMeta.revision = payload.revision;
             snapshot.venue.revision = payload.revision;
+            this.recordAcknowledgedRevision(targetVenueId, payload.revision);
             if (this.getData()?.venue?.id === targetVenueId) {
               this.getData().venue.revision = payload.revision;
             }
           }
+          VenueLoader.saveOfflineSnapshot(snapshot, `published:${targetVenueId}`);
         } else if (res.status === 401 || res.status === 403) {
-          return { ok: false, error: 'UNAUTHORIZED_PUBLISH' };
+          return { ok: false, status: res.status, error: 'UNAUTHORIZED_PUBLISH' };
         } else if (res.status === 409) {
+          this.lastConflict = {
+            venueId: targetVenueId,
+            currentRevision: payload.currentRevision ?? null,
+            error: payload.error || 'REVISION_CONFLICT',
+            detectedAt: new Date().toISOString(),
+          };
           return {
             ok: false,
-            error: 'REVISION_CONFLICT',
+            status: 409,
+            error: payload.error || 'REVISION_CONFLICT',
             currentRevision: payload.currentRevision ?? null,
           };
         } else if (res.status === 422) {
           return {
             ok: false,
+            status: 422,
             error: 'VALIDATION_FAILED',
             report: payload.report || report,
+          };
+        } else if (res.status !== 404) {
+          // Never mask 400 / 413 / 429 / 500 server failures as a successful browser-local-draft publish
+          return {
+            ok: false,
+            status: res.status,
+            error: payload.error || `HTTP_${res.status}`,
           };
         }
       } catch {
@@ -1238,6 +1284,7 @@ export class MapStudio {
       versionId: versionMeta.versionId,
       revision: versionMeta.revision,
       persistenceMode: versionMeta.persistenceMode,
+      auditSynced: true,
     });
     return { ok: true, version: versionMeta, revision: versionMeta.revision, report };
   }
@@ -1251,7 +1298,7 @@ export class MapStudio {
     if (!target?.dataset) return false;
 
     this.pushSnapshot();
-    const normalized = normalizeVenueDataset(target.dataset);
+    const normalized = this._stampAcknowledgedRevision(normalizeVenueDataset(target.dataset));
     this.syncClosedEdges(normalized);
     this._reconcileActiveFloor(normalized);
     this.applyDataChange(normalized);
@@ -1259,35 +1306,129 @@ export class MapStudio {
     return true;
   }
 
-  async rollbackServerVersion(versionId = null) {
+  async rollbackServerVersion(versionId = null, { revision = null, expectedRevision = null } = {}) {
     const adminToken = this.getAdminToken?.() || null;
-    const venueId = this.getData()?.venue?.id || this.state.venueId || 'riyadh';
+    const originVenueId = this.getData()?.venue?.id || this.state.venueId || 'riyadh';
     if (!adminToken) {
       return { ok: false, error: 'UNAUTHORIZED_ROLLBACK' };
     }
-    const res = await fetch(`./api/venues/${encodeURIComponent(venueId)}/rollback`, {
+    const ackRev = expectedRevision !== null && expectedRevision !== undefined
+      ? Number(expectedRevision)
+      : (this.getAcknowledgedRevision(originVenueId) ?? (this.getData()?.venue?.revision !== undefined ? Number(this.getData().venue.revision) : null));
+
+    const headers = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${adminToken}`,
+    };
+    if (ackRev !== null && Number.isFinite(ackRev)) {
+      headers['If-Match'] = String(ackRev);
+    }
+
+    const res = await fetch(`./api/venues/${encodeURIComponent(originVenueId)}/rollback`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${adminToken}`,
-      },
-      body: JSON.stringify({ versionId }),
+      headers,
+      body: JSON.stringify({
+        versionId,
+        ...(revision !== null && revision !== undefined ? { revision: Number(revision) } : {}),
+        ...(ackRev !== null && Number.isFinite(ackRev) ? { expectedRevision: ackRev } : {}),
+      }),
     });
     const payload = await res.json().catch(() => ({}));
-    if (!res.ok || !payload.ok || !payload.dataset) {
-      return { ok: false, error: payload.error || `HTTP_${res.status}` };
+    if (res.status === 409) {
+      this.lastConflict = {
+        venueId: originVenueId,
+        currentRevision: payload.currentRevision ?? null,
+        error: payload.error || 'REVISION_CONFLICT',
+        detectedAt: new Date().toISOString(),
+      };
+      return {
+        ok: false,
+        status: 409,
+        error: payload.error || 'REVISION_CONFLICT',
+        currentRevision: payload.currentRevision ?? null,
+      };
     }
+    if (!res.ok || !payload.ok || !payload.dataset) {
+      return { ok: false, status: res.status, error: payload.error || `HTTP_${res.status}` };
+    }
+
+    this.lastConflict = null;
+    this.recordAcknowledgedRevision(originVenueId, payload.revision);
+    const normalized = this._stampAcknowledgedRevision(normalizeVenueDataset(payload.dataset));
+    VenueLoader.saveOfflineSnapshot(normalized, `published:${originVenueId}`);
+
+    // Finding #49: Do not overwrite another venue's active state if the operator switched venues while rollback was in flight!
+    const activeVenueId = this.getData()?.venue?.id || this.state.venueId || 'riyadh';
+    if (activeVenueId !== originVenueId) {
+      return {
+        ok: true,
+        appliedLocally: false,
+        venueId: originVenueId,
+        revision: payload.revision,
+        versionId: payload.versionId,
+        dataset: normalized,
+      };
+    }
+
     this.pushSnapshot();
-    const normalized = normalizeVenueDataset(payload.dataset);
     this.syncClosedEdges(normalized);
     this._reconcileActiveFloor(normalized);
     this.applyDataChange(normalized);
     this.emitStudioChanged('rollback_server_version', {
-      venueId,
+      venueId: originVenueId,
       versionId: payload.versionId,
       revision: payload.revision,
     });
-    return { ok: true, revision: payload.revision, versionId: payload.versionId, dataset: normalized };
+    return {
+      ok: true,
+      appliedLocally: true,
+      venueId: originVenueId,
+      revision: payload.revision,
+      versionId: payload.versionId,
+      dataset: normalized,
+    };
+  }
+
+  /**
+   * Resolves a 409 REVISION_CONFLICT by fetching the latest committed server revision for the venue,
+   * preserving the operator's local edits on the undo stack before syncing to server head.
+   */
+  async syncWithServerHead(venueIdOverride = null) {
+    const targetVenueId = venueIdOverride || this.getData()?.venue?.id || this.state.venueId || 'riyadh';
+    try {
+      const res = await fetch(`./api/venues/${encodeURIComponent(targetVenueId)}/published`, {
+        headers: { Accept: 'application/json' },
+        cache: 'no-store',
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok || !payload?.published || !payload?.dataset) {
+        return { ok: false, error: payload?.error || `HTTP_${res.status}` };
+      }
+      const normalized = normalizeVenueDataset(payload.dataset);
+      if (Number.isFinite(payload.revision)) {
+        normalized.venue.revision = payload.revision;
+      }
+      this.recordAcknowledgedRevision(targetVenueId, normalized.venue.revision);
+      this.lastConflict = null;
+      VenueLoader.saveOfflineSnapshot(normalized, `published:${targetVenueId}`);
+
+      const activeVenueId = this.getData()?.venue?.id || this.state.venueId || 'riyadh';
+      if (activeVenueId !== targetVenueId) {
+        return { ok: true, appliedLocally: false, revision: normalized.venue.revision, dataset: normalized };
+      }
+
+      this.pushSnapshot();
+      this.syncClosedEdges(normalized);
+      this._reconcileActiveFloor(normalized);
+      this.applyDataChange(normalized);
+      this.emitStudioChanged('sync_server_head', {
+        venueId: targetVenueId,
+        revision: normalized.venue.revision,
+      });
+      return { ok: true, appliedLocally: true, revision: normalized.venue.revision, dataset: normalized };
+    } catch (err) {
+      return { ok: false, error: err?.message || 'NETWORK_ERROR' };
+    }
   }
 
   async fetchServerRevisions() {
@@ -1317,10 +1458,11 @@ export class MapStudio {
     const floorNames = new Map((data.venue.floors || []).map(f => [f.id, `${f.nameAr} / ${f.nameEn}`]));
     const items = [];
     const gateIds = new Set();
+    const usedQrIds = new Set();
 
     for (const g of (data.venue.gates || [])) {
       gateIds.add(g.id);
-      const qrId = g.qrId || `qr-${venueId}-${g.id}`;
+      const qrId = allocatePermanentQrId(venueId, 'gate', g.id, g.qrId, usedQrIds);
       items.push({
         id: g.id,
         qrId,
@@ -1335,7 +1477,7 @@ export class MapStudio {
 
     // Finding #86: Export ALL units (no silent .slice(0, 120) cap!)
     for (const b of data.booths) {
-      const qrId = b.qrId || `qr-${venueId}-${b.id}`;
+      const qrId = allocatePermanentQrId(venueId, 'booth', b.id, b.qrId, usedQrIds);
       items.push({
         id: b.id,
         qrId,
@@ -1350,7 +1492,7 @@ export class MapStudio {
 
     for (const f of data.facilities) {
       if (gateIds.has(f.id)) continue;
-      const qrId = f.qrId || `qr-${venueId}-${f.id}`;
+      const qrId = allocatePermanentQrId(venueId, 'facility', f.id, f.qrId, usedQrIds);
       items.push({
         id: f.id,
         qrId,
